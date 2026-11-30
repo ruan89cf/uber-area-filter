@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Textos das telas que estavam escritos direto no codigo (movidos em 22/11/2026). -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="card_algo_deu_errado_agora_toque">🐞 Algo deu errado? Toque para marcar</string>
+    <string name="card_salvo_nos_favoritos">💖 Salvo nos favoritos</string>
+    <string name="card_algo_deu_errado_agora_toque_2">🐞 Algo deu errado? Toque para marcar</string>
+    <string name="card_marcado_depois_conte_o_que">✓ Marcado! Depois conte o que aconteceu.</string>
+    <string name="bloco_desligando_a_leitura_de_tela">Desligando a leitura de tela…</string>
+    <string name="comum_filtro_ligado">Filtro ligado.</string>
+    <string name="off_botao_off_escondido_religue_pelo">Botão OFF escondido. Para religar, use o atalho “Filtro” nas Configurações rápidas ou abra o app.</string>
+    <string name="off_filtro_religado">Filtro religado</string>
+    <string name="off_ative_ligeirinho_na_acessibilidade">Ative o Ligeirinho na Acessibilidade</string>
+    <string name="servico_filtro_desligado_leitura_de_tela">Filtro desligado. Para religar, use o atalho “Filtro” nas Configurações rápidas ou abra o app.</string>
+    <string name="servico_problema_marcado_depois_conte_o">Problema marcado. Depois conte o que aconteceu.</string>
+    <string name="conta_modo_previa_testando_fluxo_de">Prévia: tela de quem está chegando</string>
+    <string name="conta_lucro_liquido">Lucro líquido</string>
+    <string name="conta_bruto_gasolina">"Bruto %1$s  ·  Combustível %2$s"</string>
+    <string name="conta_enviar_registros_logs_para_ajudar">Enviar registros para o suporte</string>
+    <string name="conta_plano_trimestral">Plano Trimestral</string>
+    <string name="conta_mes">%1$s / mês</string>
+    <string name="conta_plano_mensal">Plano Essencial</string>
+    <string name="conta_plano_profissional">Plano Profissional</string>
+    <string name="conta_plano_diario">Plano Diário</string>
+    <string name="conta_dia">%1$s / dia</string>
+    <string name="conta_baixando">Baixando…</string>
+    <string name="conta_baixando_2">Baixando… %1$d%%</string>
+    <string name="conta_baixar_e_instalar">Baixar e instalar</string>
+    <string name="conta_instalar">Instalar</string>
+    <string name="comum_voltar">Voltar</string>
+    <string name="conta_ui_minimo_8_caracteres">Pelo menos 8 caracteres</string>
+    <string name="conta_ui_continuar_com_google">Continuar com o Google</string>
+    <string name="ganhos_ganhos">Ganhos</string>
+    <string name="ganhos_bruto_gasolina_liquido">Bruto · Combustível · Líquido</string>
+    <string name="ganhos_lancar">+ Lançar</string>
+    <string name="favoritos_erro_ao_abrir_gps">Não deu para abrir o GPS.</string>
+    <string name="painel_ruas_da_area_conferidas_dentro" tools:ignore="PluralsCandidate">Ruas da área conferidas: %1$d dentro e %2$d na divisa</string>
+    <string name="painel_zonas_desligadas_o_app_so">Zonas desligadas: o app só recusa o que está fora dos filtros.</string>
+    <string name="painel_toque_em_iniciar_no_shizuku">No Shizuku, toque em “Iniciar” (Depuração por Wi-Fi) e volte aqui.</string>
+    <string name="painel_no_shizuku_abra_apps_autorizados">No Shizuku, abra “Apps autorizados” e ligue o Ligeirinho.</string>
+    <string name="painel_logs_apagados">Registros apagados.</string>
+    <string name="painel_zonas_ligadas_o_app_volta">Zonas ligadas: o app volta a conferir embarque e destino.</string>
+    <string name="painel_leitura_de_tela_desligada_pode">Leitura de tela desligada. Pode usar o app do banco.</string>
+    <string name="painel_desenhe_pelo_menos_uma_zona">Desenhe pelo menos uma zona verde no mapa para escolher a cor dela.</string>
+    <string name="painel_cores_das_zonas_salvas">Cores das zonas salvas.</string>
+    <string name="painel_desenhe_pelo_menos_uma_zona_2">Desenhe pelo menos uma zona verde no mapa primeiro.</string>
+    <string name="painel_nenhuma_zona_marcada_aceite_entre">Nenhuma zona marcada: aceite entre zonas desligado.</string>
+    <string name="painel_aceite_entre_zonas">Aceite entre zonas: %1$s</string>
+    <string name="painel_configuracoes_salvas">Alterações salvas.</string>
+    <string name="painel_sem_print_salvo_para_esta">Esta corrida não tem foto. Ligue “Salvar foto de cada corrida” no Histórico.</string>
+    <string name="painel_nao_foi_possivel_abrir_o">Não deu para abrir a foto.</string>
+    <string name="painel_adicionado_aos_permitidos">Liberado: %1$s</string>
+    <string name="painel_bloqueado">Bloqueado: %1$s</string>
+    <string name="painel_salvo_nos_passageiros_fixos">Salvo nos passageiros fixos (%1$s)</string>
+    <string name="painel_pausa_encerrada_o_filtro_volta">Pausa encerrada: o filtro volta a aceitar e recusar.</string>
+    <string name="painel_pausa_o_app_so_le">Pausa: o app só lê as ofertas, sem aceitar nem recusar.</string>
+    <string name="painel_leitura_das_corridas_ligada">Leitura das corridas ligada.</string>
+    <string name="painel_ja_pareado_conectando_sem_codigo">Já pareado! Conectando sem código…</string>
+    <string name="painel_toque_7_vezes_em_numero">Toque 7 vezes em “Número da versão” (ou “Número de compilação”) para liberar o modo desenvolvedor.</string>
+    <string name="painel_permita_notificacoes_e_toque_em">Permita as notificações e toque em Parear de novo.</string>
+    <string name="painel_cores_e_tamanho_restaurados_ao">Cores e tamanho voltaram ao padrão.</string>
+    <string name="painel_hex_invalido_use_o_formato">Cor inválida. Use o formato #RRGGBB.</string>
+    <string name="painel_para_ver_a_previa_aqui">Para testar o card aqui, permita “Sobrepor a outros apps” e volte.</string>
+    <string name="painel_falha_ao_exportar_logs">Não deu para salvar os registros.</string>
+    <string name="painel_registros_salvos_em">Registros salvos em %1$s</string>
+    <string name="painel_nenhum_app_disponivel_para_compartilhar">Nenhum app disponível para compartilhar.</string>
+    <string name="painel_teste_gratis_faltam_ate">Teste grátis: faltam %1$d %2$s (até %3$s)</string>
+    <string name="painel_recursos_liberados_assine_agora_e">Assine agora e os dias que faltam somam no plano.</string>
+    <string name="mapa_localizacao_indisponivel_ligue_o_gps">Não achei sua localização. Ligue o GPS e permita a localização.</string>
+    <string name="mapa_adicione_pelo_menos_uma_zona">Desenhe pelo menos uma zona no mapa.</string>
+    <string name="mapa_ruas_gravadas_zona_de">Ruas gravadas: zona %1$d de %2$d</string>
+    <string name="mapa_suas_zonas">Suas zonas</string>
+    <string name="mapa_onde_voce_aceita_corrida">Onde você aceita corrida</string>
+    <string name="apresentacao_ja_tenho_conta">Já tenho conta</string>
+    <string name="config_celular_android">%1$s · Android %2$s. Siga de cima para baixo: a lista se atualiza sozinha quando você volta.</string>
+    <string name="config_religar_o_motor_sozinho_depois">Religar sozinho depois de reiniciar o celular (precisa de Wi-Fi)</string>
+    <string name="novidades_o_app_novo_ainda_nao">A versão nova ainda não saiu. Quando sair, este botão baixa ela.</string>
+    <string name="novidades_versao">Versão %1$s</string>
+    <string name="zonas_troca_voce_ainda_nao_desenhou_zonas">Você ainda não desenhou zonas para enviar.</string>
+    <string name="zonas_troca_nao_consegui_criar_o_arquivo">Não deu para criar o arquivo das zonas: %1$s</string>
+    <string name="conta_bruto_gasolina_outros">"Bruto %1$s  ·  Combustível %2$s  ·  Outros %3$s"</string>
+    <string name="novidades_versao_data">Versão %1$s · %2$s</string>
+    <string name="config_passo_numero">%1$d.</string>
+    <string name="painel_combustivel_botao">%1$s ▾</string>
+    <string name="painel_combustivel_preco_hint">Preço R$/%1$s</string>
+    <string name="painel_combustivel_km_hint">Faz km/%1$s</string>
+    <string name="card_coracao_texto">%1$s\n%2$s</string>
+    <string name="painel_perfil_descricao">Meu perfil e painel</string>
+    <string name="painel_teste_titulo">Teste grátis</string>
+    <string name="painel_teste_detalhe">Assine agora e os dias que faltam somam no plano.</string>
+    <string name="painel_teste_ver_planos">Ver planos</string>
+
+    <!-- Area salva: uma frase com tres numeros, cada parte com o seu plural -->
+    <string name="painel_area_salva">Área salva: %1$s, %2$s e %3$s.</string>
+    <plurals name="painel_area_zonas_liberadas">
+        <item quantity="one">%d zona liberada</item>
+        <item quantity="other">%d zonas liberadas</item>
+    </plurals>
+    <plurals name="painel_area_zonas_proibidas">
+        <item quantity="one">%d proibida</item>
+        <item quantity="other">%d proibidas</item>
+    </plurals>
+    <plurals name="painel_area_ruas">
+        <item quantity="one">%d rua</item>
+        <item quantity="other">%d ruas</item>
+    </plurals>
+    <plurals name="painel_favoritos_recuperados">
+        <item quantity="one">%d favorito recuperado ou corrigido pela sua conta</item>
+        <item quantity="other">%d favoritos recuperados ou corrigidos pela sua conta</item>
+    </plurals>
+    <plurals name="painel_mostrar_mais_corridas">
+        <item quantity="one">Mostrar mais %1$d (%2$d corrida)</item>
+        <item quantity="other">Mostrar mais %1$d (%2$d corridas)</item>
+    </plurals>
+    <plurals name="mapa_varrendo_ruas">
+        <item quantity="one">Conferindo as ruas de %d zona liberada…</item>
+        <item quantity="other">Conferindo as ruas de %d zonas liberadas…</item>
+    </plurals>
+    <plurals name="zonas_troca_salvas">
+        <item quantity="one">Zonas salvas: %1$d nova%2$s. O app confere as ruas delas (precisa de internet).</item>
+        <item quantity="other">Zonas salvas: %1$d novas%2$s. O app confere as ruas delas (precisa de internet).</item>
+    </plurals>
+</resources>

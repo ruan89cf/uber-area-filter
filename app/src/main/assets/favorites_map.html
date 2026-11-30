@@ -7,58 +7,97 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <style>
+        /* Fonte do app (Inter), servida localmente pelo app */
+        @font-face{font-family:'Inter';src:url('https://font.local/inter-regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
+        @font-face{font-family:'Inter';src:url('https://font.local/inter-medium.ttf') format('truetype');font-weight:500;font-style:normal;font-display:swap}
+        @font-face{font-family:'Inter';src:url('https://font.local/inter-semibold.ttf') format('truetype');font-weight:600;font-style:normal;font-display:swap}
+        @font-face{font-family:'Inter';src:url('https://font.local/inter-bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
+        :root {
+            color-scheme: light;
+            --bg: #F7F9FC;
+            --surface: #FFFFFF;
+            --surface-2: #EEF2F8;
+            --line: #E2E8F0;
+            --text: #0F172A;
+            --muted: #5B677D;
+            --rose: #2563EB;
+            --rose-soft: #EBF2FF;
+            --amber: #D97706;
+            --ok: #059669;
+            --blue: #2563EB;
+            --bad-bg: #FFE4E6;
+            --bad: #E11D48;
+        }
+        :root[data-theme="dark"] {
+            color-scheme: dark;
+            --bg: #080A0F;
+            --surface: #11151E;
+            --surface-2: #181E2B;
+            --line: #1E2636;
+            --text: #F4F7FC;
+            --muted: #8B97AD;
+            --rose: #3B82F6;
+            --rose-soft: #162642;
+            --amber: #F59E0B;
+            --ok: #10B981;
+            --blue: #3B82F6;
+            --bad-bg: #2E121B;
+            --bad: #F43F5E;
+        }
         html, body {
             margin: 0;
             padding: 0;
             width: 100%;
             height: 100%;
-            font-family: sans-serif;
-            background: #121212;
-            color: #f5f5f5;
+            font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500; font-size: 14.5px;
+            background: var(--bg);
+            color: var(--text);
             display: flex;
             flex-direction: column;
             overflow: hidden;
         }
         #map {
             width: 100%;
-            height: 45%;
-            border-bottom: 2px solid #e91e63;
+            height: 44%;
+            border-bottom: 1px solid var(--line);
         }
         #listContainer {
             width: 100%;
-            height: 55%;
+            height: 56%;
             overflow-y: auto;
-            padding: 12px;
+            padding: 14px 16px;
             box-sizing: border-box;
         }
         .header-bar {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 10px;
+            margin-bottom: 12px;
         }
         .header-title {
-            font-size: 16px;
-            font-weight: bold;
-            color: #ff80ab;
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--text);
+            letter-spacing: -0.01em;
         }
         .header-sub {
-            font-size: 11px;
-            color: #aaa;
+            font-size: 13px;
+            color: var(--muted);
+            margin-top: 2px;
         }
         .fav-card {
-            background: #1e1e1e;
-            border: 1px solid #333;
-            border-left: 4px solid #e91e63;
-            border-radius: 12px;
-            padding: 11px 12px;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-left: 4px solid var(--rose);
+            border-radius: 16px;
+            padding: 14px;
             margin-bottom: 11px;
             cursor: pointer;
-            transition: border-color 0.2s;
+            transition: border-color 0.2s, background-color 0.2s;
         }
         .fav-card.selected {
-            border-color: #ff80ab;
-            background: #281b22;
+            border-color: var(--rose);
+            background: var(--rose-soft);
         }
         .fav-top {
             display: flex;
@@ -67,94 +106,102 @@
             margin-bottom: 6px;
         }
         .fav-time {
-            font-size: 17px;
-            font-weight: bold;
-            color: #ff80ab;
+            font-size: 18px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            color: var(--rose);
         }
         .fav-date {
-            font-size: 12px;
-            color: #ffd54f;
-            font-weight: bold;
+            font-size: 13px;
+            color: var(--amber);
+            font-weight: 600;
         }
         .fav-meta {
-            font-size: 12px;
-            color: #ccc;
-            margin-bottom: 6px;
+            font-size: 13.5px;
+            color: var(--muted);
+            margin-bottom: 8px;
         }
         .fav-route {
-            font-size: 13px;
+            font-size: 14px;
             line-height: 1.45;
-            color: #e0e0e0;
-            margin-bottom: 9px;
-            background: #161616;
-            padding: 7px 9px;
-            border-radius: 8px;
+            color: var(--text);
+            margin-bottom: 10px;
+            background: var(--surface-2);
+            padding: 10px 11px;
+            border-radius: 10px;
         }
         .fav-actions {
             display: flex;
-            gap: 6px;
+            gap: 8px;
             flex-wrap: wrap;
         }
         .btn {
             border: none;
-            border-radius: 8px;
-            padding: 8px 10px;
-            font-size: 12px;
-            font-weight: bold;
+            border-radius: 12px;
+            padding: 10px 12px;
+            font-family: inherit;
+            font-size: 13.5px;
+            font-weight: 600;
             cursor: pointer;
         }
         .btn-nav-pickup {
-            background: #1b5e20;
+            background: var(--ok);
             color: #fff;
             flex: 1;
         }
         .btn-nav-drop {
-            background: #0d47a1;
+            background: var(--blue);
             color: #fff;
             flex: 1;
         }
         .btn-del {
-            background: #421c1c;
-            color: #ff8a80;
+            background: var(--bad-bg);
+            color: var(--bad);
         }
         .pin-pickup {
-            background: #1b5e20;
+            background: #05944F;
             color: #fff;
-            border: 2px solid #69f0ae;
+            border: 2px solid #A6F0C6;
             border-radius: 14px;
-            padding: 2px 7px;
+            padding: 2px 8px;
             font-size: 11px;
-            font-weight: bold;
+            font-weight: 700;
             white-space: nowrap;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.6);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.45);
         }
         .pin-dropoff {
-            background: #b71c1c;
+            background: #D0101F;
             color: #fff;
-            border: 2px solid #ff8a80;
+            border: 2px solid #FFD9DC;
             border-radius: 14px;
-            padding: 2px 7px;
+            padding: 2px 8px;
             font-size: 11px;
-            font-weight: bold;
+            font-weight: 700;
             white-space: nowrap;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.6);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.45);
         }
         .empty-msg {
             text-align: center;
-            color: #999;
-            margin-top: 26px;
-            font-size: 13px;
+            color: var(--muted);
+            margin-top: 28px;
+            font-size: 13.5px;
             line-height: 1.5;
         }
     </style>
+    <script>
+        (function(){
+            var t = new URLSearchParams(location.search).get('theme');
+            document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+        })();
+    </script>
 </head>
 <body>
     <div id="map"></div>
     <div id="listContainer">
         <div class="header-bar">
             <div>
-                <div class="header-title">❤️ Passageiros e Horários Favoritos</div>
-                <div class="header-sub">Toque em um favorito para ver de onde para onde foi no mapa + alertas 30/20/10 min antes</div>
+                <div class="header-title">Passageiros fixos</div>
+                <div class="header-sub">Toque num passageiro para ver o trajeto no mapa. O app avisa 30, 20 e 10 min antes do horário.</div>
             </div>
         </div>
         <div id="cardsRoot"></div>
@@ -171,6 +218,15 @@
         var favItems = [];
         var selectedIdx = -1;
 
+        function escHtml(v) {
+            return String(v == null ? '' : v)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         function renderFavorites(jsonStr) {
             try {
                 favItems = JSON.parse(jsonStr) || [];
@@ -183,36 +239,37 @@
 
             if (favItems.length === 0) {
                 layerGroup.clearLayers();
-                root.innerHTML = '<div class="empty-msg">Nenhum favorito salvo ainda.<br/>Na tela de <b>5 estrelinhas</b> ao final da corrida (ou segurando o botão <b>🟢 ON</b> por 1s), toque em <b>❤️ Favoritar</b>!<br/>O app avisará você 30, 20 e 10 min antes do horário.</div>';
+                root.innerHTML = '<div class="empty-msg">Nenhum passageiro fixo ainda.<br/>Para salvar, toque em <b>Fixo</b> no histórico de corridas ou segure o botão <b>ON</b> por 1 segundo.</div>';
                 return;
             }
 
             favItems.forEach(function(item, idx) {
-                var nameLabel = item.passengerName ? ('👤 ' + item.passengerName) : '❤️ Passageiro Favorito';
+                var nameLabel = item.passengerName ? escHtml(item.passengerName) : 'Passageiro fixo';
                 var card = document.createElement('div');
                 card.className = 'fav-card' + (idx === selectedIdx ? ' selected' : '');
                 card.onclick = function() {
                     showRouteOnMap(idx);
                 };
 
+                var safeId = Number(item.id) || 0;
                 card.innerHTML =
                     '<div class="fav-top">' +
-                        '<div class="fav-time">⏰ ' + item.rideTime + ' — ' + nameLabel + '</div>' +
-                        '<div class="fav-date">📅 ' + (item.date || 'Salvo') + '</div>' +
+                        '<div class="fav-time">' + escHtml(item.rideTime) + ' · ' + nameLabel + '</div>' +
+                        '<div class="fav-date">' + escHtml(item.date || 'Salvo') + '</div>' +
                     '</div>' +
                     '<div class="fav-meta">' +
-                        (item.rating ? (item.rating + ' • ') : '') +
-                        (item.price ? (item.price + ' • ') : '') +
+                        (item.rating ? (escHtml(item.rating) + ' • ') : '') +
+                        (item.price ? (escHtml(item.price) + ' • ') : '') +
                         'Toque no card para ver o trajeto no mapa acima' +
                     '</div>' +
                     '<div class="fav-route">' +
-                        '🟢 <b>De (Embarque):</b> ' + item.pickup + '<br/>' +
-                        '🏁 <b>Para (Destino):</b> ' + item.dropoff +
+                        '<b>Embarque:</b> ' + escHtml(item.pickup) + '<br/>' +
+                        '<b>Destino:</b> ' + escHtml(item.dropoff) +
                     '</div>' +
                     '<div class="fav-actions">' +
-                        '<button class="btn btn-nav-pickup" onclick="event.stopPropagation(); navPickup(' + idx + ')">📍 Ir p/ Embarque</button>' +
-                        '<button class="btn btn-nav-drop" onclick="event.stopPropagation(); navDropoff(' + idx + ')">🏁 Ir p/ Destino</button>' +
-                        '<button class="btn btn-del" onclick="event.stopPropagation(); deleteItem(' + item.id + ')">🗑</button>' +
+                        '<button class="btn btn-nav-pickup" onclick="event.stopPropagation(); navPickup(' + idx + ')">Ir p/ Embarque</button>' +
+                        '<button class="btn btn-nav-drop" onclick="event.stopPropagation(); navDropoff(' + idx + ')">Ir p/ Destino</button>' +
+                        '<button class="btn btn-del" onclick="event.stopPropagation(); deleteItem(' + safeId + ')">Excluir</button>' +
                     '</div>';
                 root.appendChild(card);
             });
@@ -240,24 +297,24 @@
             if (item.pLat && item.pLng && item.pLat !== 0) {
                 var pIcon = L.divIcon({
                     className: '',
-                    html: '<div class="pin-pickup">🟢 Emb ' + item.rideTime + '</div>',
+                    html: '<div class="pin-pickup">Emb ' + escHtml(item.rideTime) + '</div>',
                     iconSize: [95, 24],
                     iconAnchor: [47, 12]
                 });
                 var pMarker = L.marker([item.pLat, item.pLng], { icon: pIcon }).addTo(layerGroup);
-                pMarker.bindPopup('<b>🟢 Embarque (' + item.rideTime + ')</b><br/>' + item.pickup).openPopup();
+                pMarker.bindPopup('<b>Embarque (' + escHtml(item.rideTime) + ')</b><br/>' + escHtml(item.pickup)).openPopup();
                 bounds.push([item.pLat, item.pLng]);
             }
 
             if (item.dLat && item.dLng && item.dLat !== 0) {
                 var dIcon = L.divIcon({
                     className: '',
-                    html: '<div class="pin-dropoff">🏁 Destino</div>',
+                    html: '<div class="pin-dropoff">Destino</div>',
                     iconSize: [85, 24],
                     iconAnchor: [42, 12]
                 });
                 var dMarker = L.marker([item.dLat, item.dLng], { icon: dIcon }).addTo(layerGroup);
-                dMarker.bindPopup('<b>🏁 Destino</b><br/>' + item.dropoff);
+                dMarker.bindPopup('<b>Destino</b><br/>' + escHtml(item.dropoff));
                 bounds.push([item.dLat, item.dLng]);
             }
 

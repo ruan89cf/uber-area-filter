@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Versao da Google Play: textos de apresentacao sem nomes de empresas.
+     Os nomes dos apps so aparecem onde voce escolhe qual app monitorar. -->
+<resources>
+    <string name="whats_new_app_subtitle">Filtro de ofertas de corrida</string>
+    <string name="main_enabled_note">Lê as corridas dos apps que você escolher e segue as suas regras.</string>
+    <string name="wizard_footer_note">Nada aqui apaga seus dados nem mexe nos seus apps de corrida. Dá para desfazer nas Configurações do Android.</string>
+    <string name="main_auto_sub">Escolha o que o Ligeirinho faz sozinho nos apps de corrida.</string>
+    <string name="main_dual_title">Dois apps de corrida juntos</string>
+    <string name="main_subtitle">Filtro de corridas</string>
+</resources>

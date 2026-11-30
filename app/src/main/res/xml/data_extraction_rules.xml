@@ -1,11 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+: prints das corridas (com enderecos de passageiros) nao vao para o backup na nuvem.
-     Zonas e configuracoes continuam no backup para facilitar a troca de aparelho. -->
+<!-- Android 12+: exclui prints, consentimentos locais, chaves/estado ADB, historico/PII e banco local (ja tem copia na conta). -->
 <data-extraction-rules>
-    <cloud-backup>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
         <exclude domain="file" path="ride_shots" />
+        <exclude domain="file" path="dados_ilegiveis" />
+        <exclude domain="file" path="standalone_adb_rsa.pk8" />
+        <exclude domain="file" path="standalone_adb_cert.der" />
+        <exclude domain="file" path="standalone_adb_token.txt" />
+        <exclude domain="file" path="standalone_adb_paired.flag" />
+        <exclude domain="sharedpref" path="conta.xml" />
+        <exclude domain="sharedpref" path="sincronizacao.xml" />
+        <exclude domain="sharedpref" path="comandos.xml" />
+        <exclude domain="sharedpref" path="consentimentos.xml" />
+        <exclude domain="sharedpref" path="uber_area_filter_prefs.xml" />
+        <exclude domain="database" path="ganhos.db" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="ride_shots" />
+        <exclude domain="file" path="dados_ilegiveis" />
+        <exclude domain="file" path="standalone_adb_rsa.pk8" />
+        <exclude domain="file" path="standalone_adb_cert.der" />
+        <exclude domain="file" path="standalone_adb_token.txt" />
+        <exclude domain="file" path="standalone_adb_paired.flag" />
+        <exclude domain="sharedpref" path="conta.xml" />
+        <exclude domain="sharedpref" path="sincronizacao.xml" />
+        <exclude domain="sharedpref" path="comandos.xml" />
+        <exclude domain="sharedpref" path="consentimentos.xml" />
+        <exclude domain="sharedpref" path="uber_area_filter_prefs.xml" />
+        <exclude domain="database" path="ganhos.db" />
     </device-transfer>
 </data-extraction-rules>

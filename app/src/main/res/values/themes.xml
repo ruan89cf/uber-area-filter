@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-        Tema único do app. As cores vêm de colors.xml (claro) e values-night/colors.xml (escuro),
-        então o mesmo tema atende aos dois modos e ao switch "Tema Escuro" do painel.
+        Tema do Ligeirinho (modo claro).
+        As cores vem de colors.xml e values-night/colors.xml; barras do sistema na cor do fundo.
+        Fonte do app: Inter em todos os textos e numeros (tnum nos indicadores).
     -->
-    <style name="Theme.FiltroInteligente" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.FiltroInteligente" parent="Base.Theme.Filtro">
+        <item name="android:statusBarColor">@color/fi_background</item>
+        <item name="android:navigationBarColor">@color/fi_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <!-- Base comum aos dois modos (o escuro so troca as barras do sistema em values-night) -->
+    <style name="Base.Theme.Filtro" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/fi_primary</item>
         <item name="colorOnPrimary">@color/fi_on_primary</item>
         <item name="colorPrimaryContainer">@color/fi_primary_container</item>
@@ -45,8 +54,37 @@
         <item name="colorOutline">@color/fi_outline</item>
         <item name="colorOutlineVariant">@color/fi_outline_variant</item>
 
-        <item name="android:statusBarColor">@color/fi_background</item>
-        <item name="android:navigationBarColor">@color/fi_surface</item>
+        <!-- Inter em todos os textos para leitura limpa e numérica alinhada. Nao use "fontFamily" (sem android:) aqui. -->
+        <item name="android:fontFamily">@font/inter</item>
+
+        <!-- Escala de texto do Material com a Inter (chips, abas, rotulos de campo, dialogos) -->
+        <item name="textAppearanceHeadlineLarge">@style/TextAppearance.Filtro.M3.HeadlineLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/TextAppearance.Filtro.M3.HeadlineMedium</item>
+        <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Filtro.M3.HeadlineSmall</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.Filtro.M3.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.Filtro.M3.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.Filtro.M3.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.Filtro.M3.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.Filtro.M3.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.Filtro.M3.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.Filtro.M3.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.Filtro.M3.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/TextAppearance.Filtro.M3.LabelSmall</item>
+
+        <!-- Cantos: generosos e redondos, como nas telas de referencia -->
+        <item name="shapeAppearanceCornerSmall">@style/ShapeAppearance.Filtro.Small</item>
+        <item name="shapeAppearanceCornerMedium">@style/ShapeAppearance.Filtro.Medium</item>
+        <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.Filtro.Large</item>
+        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.Filtro.ExtraLarge</item>
+
+        <!-- Componentes padrao do app -->
+        <item name="materialButtonStyle">@style/Widget.Filtro.Button.Primary</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.Filtro.Button.Outlined</item>
+        <item name="materialSwitchStyle">@style/Widget.Filtro.Switch.Base</item>
+        <item name="chipStyle">@style/Widget.Filtro.Chip</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Filtro.Dialog</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Filtro.HelpSheet</item>
+
         <item name="android:windowAnimationStyle">@style/Filtro.ScreenAnim</item>
     </style>
 

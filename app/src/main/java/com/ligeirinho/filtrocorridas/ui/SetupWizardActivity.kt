@@ -1,0 +1,880 @@
+package com.ligeirinho.filtrocorridas.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.ligeirinho.filtrocorridas.R
+import com.ligeirinho.filtrocorridas.adb.AdbPairingReceiver
+import com.ligeirinho.filtrocorridas.adb.StandaloneAdbBridge
+import com.ligeirinho.filtrocorridas.setup.SetupChecks
+import com.ligeirinho.filtrocorridas.setup.SetupChecks.A11y
+import com.ligeirinho.filtrocorridas.shizuku.ShizukuTapBridge
+import com.ligeirinho.filtrocorridas.storage.ConfigRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Assistente de configuração para quem nunca mexeu em "modo desenvolvedor".
+ *
+ * Cada passo mostra o estado REAL agora, o que fazer em poucos passos curtos (com o caminho do
+ * fabricante do celular) e um botão que abre exatamente a tela certa. Nada de explicar o funcionamento:
+ * só o que a pessoa precisa tocar para resolver.
+ * Ao voltar de qualquer tela do Android a lista se atualiza sozinha (a cada 2,5 s enquanto aberta).
+ *
+ * Depois do pareamento do motor interno, o app ganha WRITE_SECURE_SETTINGS e passa a fazer
+ * sozinho o que antes exigia navegar nas Configurações (ligar a Acessibilidade, ligar a
+ * Depuração por Wi-Fi depois de reiniciar).
+ */
+class SetupWizardActivity : AppCompatActivity() {
+
+    private enum class Kind { REQUIRED, RECOMMENDED, OPTIONAL }
+
+    private class Step(
+        val key: String,
+        val title: String,
+        val kind: Kind,
+        val done: Boolean,
+        val doneText: String,
+        val body: (LinearLayout) -> Unit,
+        val doneExtra: ((LinearLayout) -> Unit)? = null
+    )
+
+    private lateinit var repository: ConfigRepository
+    private lateinit var stepsBox: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var progress: LinearProgressIndicator
+    private lateinit var txtProgress: TextView
+    private lateinit var txtSubtitle: TextView
+    private lateinit var btnDone: MaterialButton
+
+    private var last: SetupChecks.Snapshot? = null
+    private var renderedOnce = false
+    private var refreshing = false
+    private var focusUberPending = false
+    private val guide = SetupChecks.brandGuide()
+    private val handler = Handler(Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, 2500L)
+        }
+    }
+
+    private val backgroundLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { refresh(force = true) }
+
+    private val locationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
+        val background = granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        if (fine && !background) askBackgroundLocation() else refresh(force = true)
+    }
+
+    private val notificationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        if (!ok) SetupChecks.open(this, SetupChecks.notificationIntents(this))
+        refresh(force = true)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        repository = ConfigRepository(this)
+        val mode = if (repository.load().darkThemeEnabled) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        if (AppCompatDelegate.getDefaultNightMode() != mode) AppCompatDelegate.setDefaultNightMode(mode)
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_setup_wizard)
+
+        stepsBox = findViewById(R.id.wizardSteps)
+        scroll = findViewById(R.id.wizardScroll)
+        progress = findViewById(R.id.progressWizard)
+        txtProgress = findViewById(R.id.txtWizardProgress)
+        txtSubtitle = findViewById(R.id.txtWizardSubtitle)
+        btnDone = findViewById(R.id.btnWizardDone)
+
+        focusUberPending = intent.getBooleanExtra(EXTRA_FOCUS_UBER, false)
+        txtSubtitle.text = getString(R.string.config_celular_android, guide.brand, Build.VERSION.RELEASE)
+
+        findViewById<MaterialButton>(R.id.btnWizardBack).setOnClickListener { finish() }
+        btnDone.setOnClickListener { finish() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.removeCallbacks(poll)
+        handler.post(poll)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(poll)
+    }
+
+    private fun refresh(force: Boolean = false) {
+        if (refreshing) return
+        refreshing = true
+        val cfg = repository.load()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val snap = runCatching { SetupChecks.snapshot(this@SetupWizardActivity, cfg) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                refreshing = false
+                if (snap != null && (force || snap != last)) {
+                    last = snap
+                    render(snap)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Montagem dos passos
+    // ------------------------------------------------------------------
+
+    private fun render(s: SetupChecks.Snapshot) {
+        val steps = buildSteps(s)
+        stepsBox.removeAllViews()
+        var number = 0
+        var uberCard: View? = null
+        steps.forEach { step ->
+            number++
+            val card = stepCard(number, step)
+            stepsBox.addView(card)
+            if (step.key == "uber") uberCard = card
+        }
+        if (!renderedOnce) {
+            renderedOnce = true
+            UiPolish.animateEntrance((0 until stepsBox.childCount).map { stepsBox.getChildAt(it) })
+            UiPolish.attachSpringTouch(btnDone)
+        }
+
+        val counted = steps.filter { it.kind != Kind.OPTIONAL }
+        val doneCount = counted.count { it.done }
+        progress.max = counted.size.coerceAtLeast(1)
+        progress.setProgressCompat(doneCount, true)
+        txtProgress.text = when {
+            s.pendingRequired > 0 -> "$doneCount de ${counted.size} prontos · " +
+                if (s.pendingRequired > 1) "faltam ${s.pendingRequired} obrigatórios" else "falta 1 obrigatório"
+            doneCount < counted.size -> "$doneCount de ${counted.size} prontos · o filtro já funciona"
+            else -> "Tudo pronto ✓"
+        }
+        btnDone.text = getString(if (s.pendingRequired == 0) R.string.wizard_done_ready else R.string.wizard_done_later)
+
+        if (focusUberPending) {
+            focusUberPending = false
+            uberCard?.let { target -> scroll.post { scroll.smoothScrollTo(0, (target.top - dp(8)).coerceAtLeast(0)) } }
+        }
+    }
+
+    private fun buildSteps(s: SetupChecks.Snapshot): List<Step> {
+        val steps = mutableListOf<Step>()
+        val label = getString(R.string.accessibility_service_label)
+
+        // 1. Acessibilidade -----------------------------------------------------------
+        steps += Step(
+            key = "a11y",
+            title = "Ligar o leitor de corridas",
+            kind = Kind.REQUIRED,
+            done = s.a11y == A11y.RUNNING,
+            doneText = "Funcionando.",
+            body = { box -> if (s.a11y == A11y.ON_NOT_RUNNING) a11yStoppedBody(box, s, label) else a11yOffBody(box, s, label) }
+        )
+
+        // 2. Notificações -------------------------------------------------------------
+        steps += Step(
+            key = "notif",
+            title = "Permitir notificações",
+            kind = Kind.RECOMMENDED,
+            done = s.notificationsOk,
+            doneText = "Liberadas.",
+            body = { box ->
+                box.addView(para("Para receber o **código de pareamento** da Uber e os avisos dos passageiros fixos."))
+                box.addView(primary("Permitir notificações") { requestNotifications() })
+            }
+        )
+
+        // 3. Bateria ------------------------------------------------------------------
+        steps += Step(
+            key = "battery",
+            title = "Bateria sem restrição",
+            kind = Kind.RECOMMENDED,
+            done = s.batteryUnrestricted,
+            doneText = "Liberada.",
+            body = { box ->
+                box.addView(para("Sem isso, o Android pode **desligar o filtro no meio do turno**."))
+                val batterySteps = if (com.ligeirinho.filtrocorridas.BuildConfig.IS_PLAY) {
+                    listOf(
+                        "Toque em **Liberar bateria**.",
+                        "Abra **Bateria** e escolha **Sem restrição**."
+                    )
+                } else {
+                    listOf(
+                        "Toque em **Liberar bateria**.",
+                        "Na janela que abrir, toque em **Permitir**."
+                    )
+                }
+                box.addView(numbered(batterySteps))
+                box.addView(primary("Liberar bateria") { SetupChecks.open(this, SetupChecks.batteryIntents(this)) })
+                guide.batteryExtra?.let { extra ->
+                    box.addView(note(extra))
+                    if (!com.ligeirinho.filtrocorridas.BuildConfig.IS_PLAY) {
+                        box.addView(secondary("Abrir dados do app") { SetupChecks.open(this, SetupChecks.appDetailsIntents(this)) })
+                    }
+                }
+            },
+            doneExtra = guide.batteryExtra?.let { extra -> { box: LinearLayout -> box.addView(caption(extra)) } }
+        )
+
+        // 4. Toque automático na Uber -------------------------------------------------
+        if (s.moduleUber) {
+            val ready = s.uberTapReady && !s.lastTapRefused
+            steps += Step(
+                key = "uber",
+                title = "Toque automático na Uber",
+                kind = if (s.uberTapRequired) Kind.REQUIRED else Kind.RECOMMENDED,
+                done = ready,
+                doneText = when {
+                    s.daemonAlive -> "Ligado. Pode desligar o Wi-Fi: continua funcionando no 4G/5G."
+                    else -> "Ligado pelo Shizuku."
+                },
+                body = { box -> uberBody(box, s) },
+                doneExtra = { box -> uberDoneExtra(box, s) }
+            )
+        }
+
+        // 5. Localização --------------------------------------------------------------
+        val isPlay = com.ligeirinho.filtrocorridas.BuildConfig.IS_PLAY
+        steps += Step(
+            key = "location",
+            title = "Permitir localização",
+            kind = if (isPlay) Kind.RECOMMENDED else Kind.OPTIONAL,
+            done = s.locationOk,
+            doneText = "Liberada.",
+            body = { box ->
+                box.addView(para(
+                    if (isPlay) "Para medir a **distância real até o embarque** e conferir se ele está na sua área."
+                    else "Ajuda a **confirmar embarques sem número** quando você está dentro da sua área."
+                ))
+                box.addView(secondary("Permitir localização") { requestLocation() })
+                box.addView(caption("Na segunda tela, escolha “Permitir o tempo todo”."))
+            }
+        )
+
+        // 6. Prévia do card (opcional) ------------------------------------------------
+        steps += Step(
+            key = "overlay",
+            title = "Testar o card no painel",
+            kind = Kind.OPTIONAL,
+            done = s.overlayOk,
+            doneText = "Liberado.",
+            body = { box ->
+                box.addView(para("Só serve para o botão **Testar o card**, em Ajustes. O card em cima da 99 e da Uber já funciona sem isso."))
+                box.addView(secondary("Permitir sobrepor") { SetupChecks.open(this, SetupChecks.overlayIntents(this)) })
+            }
+        )
+        return steps
+    }
+
+    private fun a11yStoppedBody(box: LinearLayout, s: SetupChecks.Snapshot, label: String) {
+        box.addView(para("O Android **parou o leitor** (acontece depois de atualizar o app)."))
+        if (s.writeSecureSettings) {
+            box.addView(primary("Religar agora") { restartAccessibility() })
+        }
+        box.addView(numbered(listOf(
+            "Toque em **Abrir Acessibilidade** e entre em **$label**.",
+            "**Desligue** a chave e **ligue de novo**.",
+            "Se voltar a parar, libere a **bateria** (passo 3)."
+        )))
+        box.addView(
+            if (s.writeSecureSettings) secondary("Abrir Acessibilidade") { openAccessibility() }
+            else primary("Abrir Acessibilidade") { openAccessibility() }
+        )
+    }
+
+    private fun a11yOffBody(box: LinearLayout, s: SetupChecks.Snapshot, label: String) {
+        box.addView(para("Sem isso, o app **não vê as corridas**."))
+        if (s.writeSecureSettings) {
+            box.addView(primary("Ligar agora") { enableAccessibility() })
+            box.addView(caption("Ou faça à mão:"))
+        }
+        if (s.restrictedLikely) box.addView(restrictedSettingsNote(highlight = true))
+        box.addView(numbered(listOf(
+            "Toque em **Abrir Acessibilidade**.",
+            "Entre em **$label** (pode estar em “Apps instalados” ou “Apps baixados”).",
+            "Ligue a chave e toque em **Permitir**."
+        )))
+        box.addView(
+            if (s.writeSecureSettings) secondary("Abrir Acessibilidade") { openAccessibility() }
+            else primary("Abrir Acessibilidade") { openAccessibility() }
+        )
+        if (!s.restrictedLikely && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !s.writeSecureSettings) {
+            box.addView(restrictedSettingsNote(highlight = false))
+        }
+    }
+
+    private fun uberBody(box: LinearLayout, s: SetupChecks.Snapshot) {
+        if (s.daemonAlive && s.lastTapRefused) {
+            box.addView(para("O Android **recusou o último toque** na Uber."))
+            box.addView(note(guide.tapExtra ?: "Nas Opções do desenvolvedor, ligue a opção de segurança de depuração ou de toques (algumas marcas pedem isso). Depois volte aqui."))
+            box.addView(secondary("Abrir Opções do desenvolvedor") {
+                SetupChecks.open(this, SetupChecks.developerOptionsIntents(highlightWireless = false))
+            })
+            return
+        }
+
+        box.addView(para("Para aceitar e recusar sozinho na Uber, faça esta configuração **uma vez só** (uns 3 minutos)."))
+
+        // a) Modo desenvolvedor
+        box.addView(checkRow(s.devOptions, "Modo desenvolvedor ligado"))
+        if (!s.devOptions) {
+            box.addView(numbered(listOf(
+                "Toque em **Abrir Sobre o telefone**.",
+                "Toque **7 vezes** em **${guide.buildLabel}** (se pedir, digite a senha).",
+                "Apareceu “Você agora é um desenvolvedor”? Volte para cá."
+            )))
+            box.addView(primary("Abrir Sobre o telefone") { SetupChecks.open(this, SetupChecks.aboutPhoneIntents()) })
+            box.addView(caption("Não abriu? O caminho é: ${guide.aboutPath}."))
+        }
+
+        // b) Wi-Fi
+        box.addView(checkRow(s.wifi, "Conectado a um Wi-Fi"))
+        if (!s.wifi && !s.daemonAlive) {
+            box.addView(para("Conecte em qualquer Wi-Fi. Só é preciso agora; depois funciona no 4G/5G."))
+            box.addView(secondary("Abrir Wi-Fi") { SetupChecks.open(this, SetupChecks.wifiIntents()) })
+        }
+
+        // c) Pareamento
+        box.addView(checkRow(s.adbPaired, "Pareado com o celular (uma vez só)"))
+        if (s.devOptions && !s.adbPaired) {
+            if (!s.notificationsOk) {
+                box.addView(note("Antes, libere as **notificações** (passo 2): é por elas que você digita o código."))
+            }
+            box.addView(numbered(listOf(
+                "Toque em **Parear agora**. Vão abrir as **Opções do desenvolvedor**.",
+                "Ligue a **Depuração por Wi-Fi** (ou “Depuração sem fio”) e toque em **Permitir**.",
+                "Toque no nome **Depuração por Wi-Fi** e depois em **Parear dispositivo com código**.",
+                "**Sem fechar o código**, puxe a barra de notificações e toque em **Digitar código** no aviso do Ligeirinho."
+            )))
+            box.addView(primary("Parear agora") { pairNow(s) })
+            box.addView(secondary("Digitar o código aqui (tela dividida)") { manualCodeDialog() })
+        }
+
+        // d) Motor
+        box.addView(checkRow(s.daemonAlive, "Toque automático ligado"))
+        if (s.adbPaired && !s.daemonAlive) {
+            if (s.writeSecureSettings) {
+                box.addView(para("Toque em **Ligar agora** e o app faz o resto" +
+                    (if (s.wifi) "." else " (conecte num Wi-Fi antes).")))
+                box.addView(primary("Ligar agora") { startEngine(auto = true) })
+            } else {
+                box.addView(numbered(listOf(
+                    "Num Wi-Fi, ligue a **Depuração por Wi-Fi**.",
+                    "Volte para cá: o app conecta sozinho em alguns segundos."
+                )))
+                box.addView(primary("Abrir Depuração por Wi-Fi") { startEngine(auto = false) })
+                box.addView(secondary("Conectar agora") { connectNow() })
+            }
+        }
+
+        guide.tapExtra?.let { box.addView(note(it)) }
+        shizukuNote(box, s)
+    }
+
+    private fun uberDoneExtra(box: LinearLayout, s: SetupChecks.Snapshot) {
+        if (!s.daemonAlive) return
+        if (s.writeSecureSettings) {
+            val sw = MaterialSwitch(this).apply {
+                text = getString(R.string.config_religar_o_motor_sozinho_depois)
+                isChecked = SetupChecks.isAutoRestartEnabled(this@SetupWizardActivity)
+                minHeight = dp(48)
+                setOnCheckedChangeListener { _, checked ->
+                    SetupChecks.setAutoRestartEnabled(this@SetupWizardActivity, checked)
+                }
+            }
+            box.addView(sw)
+        } else {
+            box.addView(caption("Quer que ele religue sozinho depois de reiniciar o celular? Libere os atalhos uma vez (num Wi-Fi, com a Depuração por Wi-Fi ligada)."))
+            box.addView(secondary("Liberar atalhos") { grantShortcuts() })
+        }
+    }
+
+    private fun shizukuNote(box: LinearLayout, s: SetupChecks.Snapshot) {
+        if (s.shizuku == ShizukuTapBridge.State.NOT_INSTALLED) return
+        box.addView(note("Já usa o **Shizuku**? Ele também serve para a Uber. Agora: ${ShizukuTapBridge.statusLabel(this)}."))
+        val action = when (s.shizuku) {
+            ShizukuTapBridge.State.NO_PERMISSION -> "Autorizar no Shizuku"
+            ShizukuTapBridge.State.NOT_RUNNING, ShizukuTapBridge.State.DENIED -> "Abrir o Shizuku"
+            else -> null
+        } ?: return
+        box.addView(secondary(action) {
+            if (s.shizuku == ShizukuTapBridge.State.NO_PERMISSION) {
+                ShizukuTapBridge.requestPermission()
+            } else {
+                packageManager.getLaunchIntentForPackage(ShizukuTapBridge.SHIZUKU_PACKAGE)?.let { startActivity(it) }
+                if (s.shizuku == ShizukuTapBridge.State.DENIED) {
+                    toast("No Shizuku, abra “Apps autorizados” e ligue o Ligeirinho.")
+                }
+            }
+        })
+    }
+
+    private fun restrictedSettingsNote(highlight: Boolean): View {
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        inner.addView(para(
+            if (highlight) "**Vai aparecer “Configuração restrita”.** Libere uma vez:"
+            else "**Apareceu “Configuração restrita”?** Libere uma vez:"
+        ))
+        inner.addView(numbered(listOf(
+            "Tente ligar a chave e toque em **OK** no aviso.",
+            "Toque em **Abrir dados do app**.",
+            "Toque nos **⋮** (canto de cima) e em **Permitir configurações restritas**.",
+            "Volte e ligue a chave."
+        )))
+        inner.addView(secondary("Abrir dados do app") { SetupChecks.open(this, SetupChecks.appDetailsIntents(this)) })
+        return boxed(inner)
+    }
+
+    // ------------------------------------------------------------------
+    // Ações
+    // ------------------------------------------------------------------
+
+    private fun openAccessibility() {
+        Disclosures.accessibility(this) { SetupChecks.open(this, SetupChecks.accessibilityIntents(this)) }
+    }
+
+    private fun enableAccessibility() = Disclosures.accessibility(this) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val ok = SetupChecks.enableOwnAccessibilityService(this@SetupWizardActivity)
+            delay(1500L)
+            withContext(Dispatchers.Main) {
+                if (ok && SetupChecks.a11yState(this@SetupWizardActivity) == A11y.RUNNING) {
+                    toast("Leitor de corridas ligado.")
+                } else if (ok) {
+                    toast("Ligado. Se não ficar verde em alguns segundos, toque em Abrir Acessibilidade.")
+                } else {
+                    toast("Não deu para ligar sozinho. Toque em Abrir Acessibilidade.")
+                }
+                refresh(force = true)
+            }
+        }
+    }
+
+    private fun restartAccessibility() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val ok = SetupChecks.restartOwnAccessibilityService(this@SetupWizardActivity)
+            delay(1500L)
+            withContext(Dispatchers.Main) {
+                toast(if (ok) "Leitor religado." else "Não deu para religar sozinho. Toque em Abrir Acessibilidade.")
+                refresh(force = true)
+            }
+        }
+    }
+
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !granted(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            SetupChecks.open(this, SetupChecks.notificationIntents(this))
+        }
+    }
+
+    private fun requestLocation() = Disclosures.location(this) {
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        } else {
+            askBackgroundLocation()
+        }
+    }
+
+    private fun askBackgroundLocation() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Último passo")
+            .setMessage("Na próxima tela, escolha “Permitir o tempo todo”.")
+            .setPositiveButton("Abrir") { _, _ ->
+                backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }
+            .setNegativeButton("Agora não", null)
+            .show()
+    }
+
+    private fun pairNow(s: SetupChecks.Snapshot) {
+        if (!s.notificationsOk) {
+            requestNotifications()
+            toast("Libere as notificações e toque em Parear agora de novo.")
+            return
+        }
+        if (!s.wifi) {
+            toast("Conecte num Wi-Fi primeiro.")
+            SetupChecks.open(this, SetupChecks.wifiIntents())
+            return
+        }
+        StandaloneAdbBridge.startPairingDiscovery(this)
+        AdbPairingReceiver.showPairingPromptNotification(this)
+        SetupChecks.open(this, SetupChecks.developerOptionsIntents(highlightWireless = true))
+        toast("Ligue a “Depuração por Wi-Fi”, entre nela e toque em “Parear dispositivo com código”.")
+    }
+
+    private fun manualCodeDialog() {
+        StandaloneAdbBridge.startPairingDiscovery(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val edtCode = EditText(this).apply {
+            hint = "Código de 6 números"
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val edtPort = EditText(this).apply {
+            hint = "Porta (pode deixar vazio)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        container.addView(caption("Abra a tela do código em cima (tela dividida) e digite aqui."))
+        container.addView(edtCode)
+        container.addView(edtPort)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Digitar o código")
+            .setView(container)
+            .setPositiveButton("Parear") { _, _ ->
+                val code = edtCode.text.toString().trim()
+                val port = edtPort.text.toString().trim().toIntOrNull()
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val res = StandaloneAdbBridge.pairAndStart(this@SetupWizardActivity, code, port)
+                    withContext(Dispatchers.Main) {
+                        toast(res.detail)
+                        refresh(force = true)
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    /** auto = o app liga a Depuração por Wi-Fi sozinho (precisa dos atalhos liberados). */
+    private fun startEngine(auto: Boolean) {
+        val appCtx = applicationContext
+        if (!auto) {
+            StandaloneAdbBridge.startConnectAutoMonitor(appCtx) { res ->
+                runOnUiThread {
+                    if (res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED) toast(res.detail)
+                    refresh(force = true)
+                }
+            }
+            SetupChecks.open(this, SetupChecks.developerOptionsIntents(highlightWireless = true))
+            return
+        }
+        toast("Ligando o toque automático…")
+        lifecycleScope.launch(Dispatchers.IO) {
+            val enabled = SetupChecks.enableWirelessDebugging(appCtx, restoreAfter = true)
+            if (!enabled) {
+                withContext(Dispatchers.Main) {
+                    toast("Não deu para ligar a Depuração por Wi-Fi sozinho. Ligue à mão e volte aqui.")
+                    SetupChecks.open(this@SetupWizardActivity, SetupChecks.developerOptionsIntents(highlightWireless = true))
+                }
+                return@launch
+            }
+            var res = StandaloneAdbBridge.ConnectResult(StandaloneAdbBridge.ConnectOutcome.FAILED, "")
+            for (attempt in 0 until 4) {
+                delay(1800L)
+                res = StandaloneAdbBridge.connectAndStartDaemon(appCtx)
+                if (res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED ||
+                    res.outcome == StandaloneAdbBridge.ConnectOutcome.PAIRING_REQUIRED
+                ) break
+            }
+            if (res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED) {
+                SetupChecks.restoreWirelessDebuggingIfWeEnabled(appCtx)
+            }
+            withContext(Dispatchers.Main) {
+                toast(
+                    if (res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED) "Toque automático ligado."
+                    else res.detail.ifBlank { "Não conectou. Se o Android perguntou, toque em Permitir e tente de novo." }
+                )
+                refresh(force = true)
+            }
+        }
+    }
+
+    private fun connectNow() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val res = StandaloneAdbBridge.connectAndStartDaemon(applicationContext)
+            withContext(Dispatchers.Main) {
+                toast(res.detail)
+                refresh(force = true)
+            }
+        }
+    }
+
+    private fun grantShortcuts() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val res = StandaloneAdbBridge.grantSetupPermissions(applicationContext)
+            withContext(Dispatchers.Main) {
+                toast(res.detail)
+                if (res.outcome == StandaloneAdbBridge.ConnectOutcome.WIFI_DEBUG_OFF) {
+                    SetupChecks.open(this@SetupWizardActivity, SetupChecks.developerOptionsIntents(highlightWireless = true))
+                }
+                refresh(force = true)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Peças visuais
+    // ------------------------------------------------------------------
+
+    private fun stepCard(number: Int, step: Step): View {
+        val card = MaterialCardView(this).apply {
+            radius = dp(18).toFloat()
+            cardElevation = 0f
+            strokeWidth = dp(1)
+            strokeColor = color(R.color.fi_outline_variant)
+            setCardBackgroundColor(color(if (step.done) R.color.fi_surface_container else R.color.fi_surface_container_low))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(16), dp(16))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val badge = TextView(this).apply {
+            text = if (step.done) "✓" else number.toString()
+            gravity = Gravity.CENTER
+            textSize = 14f
+            typeface = UiPolish.Fonts.bold(this@SetupWizardActivity)
+            setTextColor(color(if (step.done) R.color.st_ok else R.color.fi_on_secondary_container))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color(if (step.done) R.color.st_ok_container else R.color.fi_secondary_container))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(12) }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val title = TextView(this).apply {
+            text = step.title
+            setTextAppearance(R.style.TextAppearance_Filtro_ItemTitle)
+            isAccessibilityHeading = true
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tag = TextView(this).apply {
+            text = when {
+                step.done -> "Pronto"
+                step.kind == Kind.REQUIRED -> "Obrigatório"
+                step.kind == Kind.RECOMMENDED -> "Recomendado"
+                else -> "Opcional"
+            }
+            textSize = 12.5f
+            typeface = UiPolish.Fonts.bold(this@SetupWizardActivity)
+            val (fg, bg) = when {
+                step.done -> R.color.st_ok to R.color.st_ok_container
+                step.kind == Kind.REQUIRED -> R.color.st_bad to R.color.st_bad_container
+                step.kind == Kind.RECOMMENDED -> R.color.st_warn to R.color.st_warn_container
+                else -> R.color.fi_on_surface_variant to R.color.fi_surface_container_high
+            }
+            setTextColor(color(fg))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(99).toFloat()
+                setColor(color(bg))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        }
+        header.addView(badge)
+        header.addView(title)
+        header.addView(tag)
+        inner.addView(header)
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(44), dp(8), 0, 0)
+        }
+        if (step.done) {
+            content.addView(caption(step.doneText))
+            step.doneExtra?.invoke(content)
+        } else {
+            step.body(content)
+        }
+        inner.addView(content)
+        card.addView(inner)
+        return card
+    }
+
+    private fun para(text: String): TextView = TextView(this).apply {
+        this.text = rich(text)
+        setTextAppearance(R.style.TextAppearance_Filtro_Body)
+        typeface = UiPolish.Fonts.medium(this@SetupWizardActivity)
+        setTextColor(color(R.color.fi_on_surface))
+        setLineSpacing(dp(3).toFloat(), 1f)
+        setPadding(0, dp(2), 0, dp(8))
+    }
+
+    private fun caption(text: String): TextView = TextView(this).apply {
+        this.text = rich(text)
+        setTextAppearance(R.style.TextAppearance_Filtro_Caption)
+        setLineSpacing(dp(2).toFloat(), 1f)
+        setPadding(0, dp(2), 0, dp(4))
+    }
+
+    /** Passos numerados com recuo (o número fica na margem, o texto alinha embaixo dele). */
+    private fun numbered(items: List<String>): View {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        items.forEachIndexed { i, item ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            row.addView(TextView(this).apply {
+                text = getString(R.string.config_passo_numero, i + 1)
+                setTextAppearance(R.style.TextAppearance_Filtro_Body)
+                setTextColor(color(R.color.fi_primary))
+                typeface = UiPolish.Fonts.bold(this@SetupWizardActivity)
+                layoutParams = LinearLayout.LayoutParams(dp(24), LinearLayout.LayoutParams.WRAP_CONTENT)
+            })
+            row.addView(TextView(this).apply {
+                text = rich(item)
+                setTextAppearance(R.style.TextAppearance_Filtro_Body)
+                typeface = UiPolish.Fonts.medium(this@SetupWizardActivity)
+                setTextColor(color(R.color.fi_on_surface))
+                setLineSpacing(dp(3).toFloat(), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            col.addView(row)
+        }
+        return col
+    }
+
+    private fun checkRow(ok: Boolean, text: String): TextView = TextView(this).apply {
+        val sb = SpannableStringBuilder()
+        sb.append(if (ok) "✓  " else "○  ")
+        sb.setSpan(ForegroundColorSpan(color(if (ok) R.color.fi_primary else R.color.fi_on_surface_variant)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(StyleSpan(Typeface.BOLD), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.append(text)
+        this.text = sb
+        setTextAppearance(R.style.TextAppearance_Filtro_Body)
+        setTextColor(color(if (ok) R.color.fi_on_surface_variant else R.color.fi_on_surface))
+        typeface = UiPolish.Fonts.bold(this@SetupWizardActivity)
+        setPadding(0, dp(12), 0, dp(4))
+    }
+
+    private fun note(text: String): View = boxed(para(text))
+
+    private fun boxed(child: View): View {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(color(R.color.fi_surface_container_high))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4); bottomMargin = dp(8) }
+            addView(child)
+        }
+    }
+
+    private fun primary(text: String, onClick: () -> Unit): MaterialButton = MaterialButton(this).apply {
+        this.text = text
+        minHeight = dp(50)
+        layoutParams = buttonParams()
+        UiPolish.attachSpringTouch(this)
+        setOnClickListener {
+            UiPolish.tick(it)
+            onClick()
+        }
+    }
+
+    private fun secondary(text: String, onClick: () -> Unit): MaterialButton =
+        MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            this.text = text
+            minHeight = dp(50)
+            layoutParams = buttonParams()
+            UiPolish.attachSpringTouch(this)
+            setOnClickListener {
+                UiPolish.tick(it)
+                onClick()
+            }
+        }
+
+    private fun buttonParams() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = dp(4); bottomMargin = dp(4) }
+
+    /** "**negrito**" vira negrito; o resto fica como está. */
+    private fun rich(text: String): CharSequence {
+        val sb = SpannableStringBuilder()
+        val parts = text.split("**")
+        parts.forEachIndexed { i, part ->
+            val start = sb.length
+            sb.append(part)
+            if (i % 2 == 1 && part.isNotEmpty()) {
+                sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        return sb
+    }
+
+    private fun granted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun color(res: Int): Int = ContextCompat.getColor(this, res)
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+    companion object {
+        const val EXTRA_FOCUS_UBER = "extra_focus_uber"
+
+        fun open(context: Context, focusUber: Boolean = false) {
+            context.startActivity(
+                Intent(context, SetupWizardActivity::class.java).putExtra(EXTRA_FOCUS_UBER, focusUber)
+            )
+        }
+    }
+}

@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 e anteriores: prints das corridas (com enderecos de passageiros) nao vao para o backup do Google -->
+<!-- Android 11 e anteriores: exclui prints, consentimentos locais, chaves/estado ADB, historico/PII e banco local (ja tem copia na conta). -->
 <full-backup-content>
     <exclude domain="file" path="ride_shots" />
+    <exclude domain="file" path="dados_ilegiveis" />
+    <exclude domain="file" path="standalone_adb_rsa.pk8" />
+    <exclude domain="file" path="standalone_adb_cert.der" />
+    <exclude domain="file" path="standalone_adb_token.txt" />
+    <exclude domain="file" path="standalone_adb_paired.flag" />
+    <exclude domain="sharedpref" path="conta.xml" />
+    <exclude domain="sharedpref" path="sincronizacao.xml" />
+    <exclude domain="sharedpref" path="comandos.xml" />
+    <exclude domain="sharedpref" path="consentimentos.xml" />
+    <exclude domain="sharedpref" path="uber_area_filter_prefs.xml" />
+    <exclude domain="database" path="ganhos.db" />
 </full-backup-content>

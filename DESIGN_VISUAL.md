@@ -1,4 +1,36 @@
-# Design visual: leitura em menos de 1 segundo
+# Design visual
+
+## Polimento de 28/11/2026 (telas do app)
+
+Mesmo conceito das telas de referência que o dono mandou: leve, claro e com fonte redonda.
+O card flutuante em cima da 99/Uber e o botão flutuante **não mudaram** (seção "Leitura em menos de 1 segundo", abaixo).
+
+- **Fonte:** Comfortaa (Google Fonts, licença OFL) em todos os textos: `res/font/comfortaa_variable.ttf` com as famílias
+  `comfortaa`, `comfortaa_medium`, `comfortaa_semibold` e `comfortaa_bold`. Números digitados e valores (R$, km) seguem na
+  Inter (`@font/inter_semibold`), que tem algarismos de largura fixa. Por código: `UiPolish.Fonts`.
+- **Peso da fonte em XML:** negrito com `android:textStyle="bold"`; peso médio com `android:fontFamily="@font/comfortaa_medium"`
+  no estilo da própria view. Não use `android:textFontWeight` num TextAppearance: o AppCompat descarta e ainda apaga o negrito.
+- **Cores** (`values/colors.xml` e `values-night/colors.xml`): tons do azul da logo calculados por luminosidade, como no
+  Material 3. Fundo #F8FAFF, cartão #F2F4FD (um tom abaixo), barra de abas #ECEEF8, item escolhido #DAE2FC.
+  Botão principal e chave ligada no azul-marinho #2A4A7F. Verde, amarelo e vermelho só para estado.
+- **Seções do painel:** `[ícone + título]` fora do cartão (`Widget.Filtro.SectionHeader`), e dentro do cartão
+  (`Widget.Filtro.Card`, cantos de 24dp, sem contorno, sombra leve) uma frase curta (`Widget.Filtro.CardIntro`) e as opções.
+- **Topo:** nome da aba em letra grande (`TextAppearance.Filtro.PageTitle`), selo do estado do filtro e botão de perfil.
+- **Barra de abas:** pílula flutuante; a aba aberta mostra ícone + nome (`item_nav_tab.xml`, montada pelo
+  `SectionTabsLayout`). A `BottomNavigationView` continua no layout, escondida, e guarda a aba escolhida.
+- **Cartão do estado do filtro:** fundo claro na cor do estado (verde, amarelo, laranja, vermelho), botão redondo
+  cheio na cor forte e Ligado / Pausa / Desligado em pílulas (`UiPolish.heroColors`).
+- **Botões:** todos em pílula. Grupos de escolha (Pequeno / Médio / Grande) com `Widget.Filtro.Button.Segment`.
+- **Textos:** curtos e focados no que fazer. Ajuda "?" = o que a opção resolve + uma "Dica" com o passo ou exemplo.
+- **Páginas web** (Ganhos, mapa, favoritos): a fonte vem de `https://font.local/comfortaa.ttf`, servida pelo app
+  (`UiPolish.webFont` e `EarningsActivity`).
+- **Logo (3.37):** pino de localização inclinado para a frente com três rastros de velocidade em rosa, sobre
+  azul-marinho; o nome "ligeirinho" na Comfortaa Bold com os pingos dos "i" em rosa (`WordmarkView`).
+  Tudo sai de `tools/icone/logo_v3.py`: ícone do app (fundo, frente e temático), emblema `logo_ligeirinho`,
+  pino do botão flutuante `ic_logo_mark` e as imagens da Play em `dist/play-store/3.37/`.
+  Os desenhos antigos (`logo_nome`, `icone_v2.py`, `marca_nome.py`) ficaram no projeto, sem uso.
+
+## Leitura em menos de 1 segundo (card flutuante)
 
 Prancha com os mockups: https://claude.ai/artifact/LqUmQBqCSPJ1diqRacEGeV
 

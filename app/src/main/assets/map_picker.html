@@ -7,35 +7,66 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <style>
+        /* Fonte do app (Inter), servida localmente pelo app */
+        @font-face{font-family:'Inter';src:url('https://font.local/inter-regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
+        @font-face{font-family:'Inter';src:url('https://font.local/inter-medium.ttf') format('truetype');font-weight:500;font-style:normal;font-display:swap}
+        @font-face{font-family:'Inter';src:url('https://font.local/inter-semibold.ttf') format('truetype');font-weight:600;font-style:normal;font-display:swap}
+        @font-face{font-family:'Inter';src:url('https://font.local/inter-bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
         :root {
-            --panel: rgba(18, 20, 24, 0.94);
-            --line: #3a3f47;
-            --text: #f1f1f1;
-            --muted: #b7bcc4;
-            --ok: #2e7d32;
-            --ok-line: #69f0ae;
-            --bad: #b71c1c;
-            --bad-line: #ff8a80;
-            --blue: #1565c0;
-            --blue-line: #82b1ff;
+            color-scheme: dark;
+            --bg: #080A0F;
+            --panel: rgba(17, 21, 30, 0.96);
+            --ctrl: #181E2B;
+            --ctrl-hover: #1F2736;
+            --line: #1E2636;
+            --text: #F4F7FC;
+            --muted: #8B97AD;
+            --ok: #10B981;
+            --ok-line: #34D399;
+            --bad: #F43F5E;
+            --bad-line: #FDA4AF;
+            --blue: #3B82F6;
+            --blue-line: #60A5FA;
+            --chip-sel-bg: #162642;
+            --chip-sel-border: #3B82F6;
+            --shadow: 0 8px 24px rgba(0,0,0,.52);
+        }
+        :root[data-theme="light"] {
+            color-scheme: light;
+            --bg: #F7F9FC;
+            --panel: rgba(255, 255, 255, 0.96);
+            --ctrl: #EEF2F8;
+            --ctrl-hover: #E2E8F0;
+            --line: #E2E8F0;
+            --text: #0F172A;
+            --muted: #5B677D;
+            --ok: #059669;
+            --ok-line: #047857;
+            --bad: #E11D48;
+            --bad-line: #BE123C;
+            --blue: #2563EB;
+            --blue-line: #1D4ED8;
+            --chip-sel-bg: #EBF2FF;
+            --chip-sel-border: #2563EB;
+            --shadow: 0 8px 24px rgba(15,23,42,.12);
         }
         html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
-            font-family: sans-serif; background: #121212; color: var(--text); }
+            font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500; font-size: 14.5px; background: var(--bg); color: var(--text); }
         #map { width: 100%; height: 100%; }
         button { font-family: inherit; cursor: pointer; }
 
-        .top-panel { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 1000;
-            background: var(--panel); border-radius: 14px; padding: 8px; box-shadow: 0 3px 10px rgba(0,0,0,.45);
-            display: flex; flex-direction: column; gap: 6px; }
+        .top-panel { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000;
+            background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 10px; box-shadow: var(--shadow);
+            display: flex; flex-direction: column; gap: 7px; }
         .row { display: flex; gap: 6px; align-items: center; }
-        .seg { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 2px solid var(--line); border-radius: 9px; padding: 9px 4px; font-size: 13px;
-            font-weight: bold; background: #262a30; color: var(--muted); }
+        .seg { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 1.5px solid var(--line); border-radius: 12px; padding: 9px 6px; font-size: 13.5px;
+            font-weight: 600; background: var(--ctrl); color: var(--muted); }
         .seg.on-ok { background: var(--ok); border-color: var(--ok-line); color: #fff; }
         .seg.on-bad { background: var(--bad); border-color: var(--bad-line); color: #fff; }
         .seg.on-blue { background: var(--blue); border-color: var(--blue-line); color: #fff; }
 
-        .search { flex: 1; min-width: 0; background: #262a30; color: #fff; border: 1px solid var(--line);
-            border-radius: 9px; padding: 9px 10px; font-size: 14px; }
+        .search { flex: 1; min-width: 0; background: var(--ctrl); color: var(--text); border: 1px solid var(--line);
+            border-radius: 12px; padding: 9px 11px; font-size: 14px; }
         .ic { width: 18px; height: 18px; fill: currentColor; vertical-align: -4px; flex: none; }
         .icon-btn .ic { width: 22px; height: 22px; vertical-align: -5px; }
         .ic.ok { fill: var(--ok-line); } .ic.bad { fill: var(--bad-line); }
@@ -43,46 +74,54 @@
         @keyframes spin { to { transform: rotate(360deg); } }
         button { transition: background-color .18s ease, border-color .18s ease, transform .12s ease; }
         button:active { transform: scale(0.97); }
-        .icon-btn { background: #262a30; color: #fff; border: 1px solid var(--line); border-radius: 9px;
+        .icon-btn { background: var(--ctrl); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
             padding: 8px 11px; font-size: 16px; }
 
-        #radiusRow { display: none; background: #1e293b; padding: 6px 8px; border-radius: 9px; }
+        #radiusRow { display: none; background: var(--ctrl); border: 1px solid var(--line); padding: 6px 8px; border-radius: 12px; }
         #radiusRow input[type=range] { flex: 1; }
-        .radius-btn { background: #334155; color: #fff; border: none; border-radius: 7px; padding: 7px 9px;
-            font-weight: bold; font-size: 13px; }
-        #radiusTxt { min-width: 54px; text-align: right; font-weight: bold; color: #82b1ff; }
+        .radius-btn { background: var(--ctrl-hover); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+            font-weight: 700; font-size: 13px; }
+        #radiusTxt { min-width: 54px; text-align: right; font-weight: 700; color: var(--blue-line); font-variant-numeric: tabular-nums; }
 
-        #status { font-size: 12.5px; color: #e6e6e6; line-height: 1.35; }
+        #status { font-size: 13.5px; color: var(--muted); line-height: 1.38; }
 
         #zoneList { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
         #zoneList:empty { display: none; }
-        .chip { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; background: #262a30;
-            border: 1px solid var(--line); color: #eee; border-radius: 16px; padding: 6px 10px; font-size: 12.5px;
-            font-weight: bold; white-space: nowrap; }
-        .chip.sel { border-color: #ffeb3b; background: #3a3618; }
+        .chip { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; background: var(--ctrl);
+            border: 1.5px solid var(--line); color: var(--text); border-radius: 999px; padding: 7px 13px; font-size: 13.5px;
+            font-weight: 600; white-space: nowrap; }
+        .chip.sel { border-color: var(--chip-sel-border); background: var(--chip-sel-bg); }
         .dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(255,255,255,.6); }
 
-        .bottom { position: absolute; bottom: 12px; left: 8px; right: 8px; z-index: 1000;
-            display: flex; flex-direction: column; gap: 7px; }
-        .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: none; border-radius: 11px; padding: 12px 8px; font-size: 14px; font-weight: bold;
-            box-shadow: 0 2px 6px rgba(0,0,0,.35); }
-        .btn-light { background: #fff; color: #222; }
+        .bottom { position: absolute; bottom: 12px; left: 10px; right: 10px; z-index: 1000;
+            display: flex; flex-direction: column; gap: 8px; }
+        .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: none; border-radius: 14px; padding: 12px 10px; font-size: 14px; font-weight: 600;
+            box-shadow: var(--shadow); }
+        .btn-light { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
         .btn-blue { background: var(--blue); color: #fff; }
-        .btn-save { background: #1b5e20; color: #fff; font-size: 15px; padding: 14px; border: 1px solid var(--ok-line); }
-        .btn-danger { background: #ffebee; color: #c62828; }
-        .btn-danger.armed { background: #c62828; color: #fff; }
+        .btn-save { background: var(--blue); color: #fff; font-size: 15px; padding: 14px; border: 1px solid var(--blue-line); border-radius: 16px; }
+        .btn-danger { background: #FDDCDF; color: #A50F1B; }
+        .btn-danger.armed { background: #D0101F; color: #fff; }
 
         /* Painel da zona selecionada (editor) */
-        #editor { display: none; background: var(--panel); border-radius: 14px; padding: 10px;
-            box-shadow: 0 3px 10px rgba(0,0,0,.45); flex-direction: column; gap: 8px; }
-        #editor .title { font-size: 12px; color: var(--muted); }
-        #zoneName { flex: 1; min-width: 0; background: #262a30; color: #fff; border: 1px solid var(--line);
-            border-radius: 9px; padding: 9px 10px; font-size: 15px; font-weight: bold; }
+        #editor { display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px;
+            box-shadow: var(--shadow); flex-direction: column; gap: 8px; }
+        #editor .title { font-size: 13px; font-weight: 600; color: var(--muted); }
+        #zoneName { flex: 1; min-width: 0; background: var(--ctrl); color: var(--text); border: 1px solid var(--line);
+            border-radius: 12px; padding: 9px 11px; font-size: 15.5px; font-weight: 600; }
         #colorRow { display: none; flex-wrap: wrap; gap: 8px; align-items: center; }
         .swatch { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; padding: 0; }
-        .swatch.sel { border-color: #fff; box-shadow: 0 0 0 2px #000; }
-        .swatch.none { background: #262a30; color: #ccc; font-size: 15px; border-color: var(--line); }
-        .hint { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+        .swatch.sel { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg); }
+        .swatch.none { background: var(--ctrl); color: var(--muted); font-size: 15px; border-color: var(--line); }
+        .hint { font-size: 12.5px; color: var(--muted); line-height: 1.38; }
+        /* Ferramentas de edicao da zona inteira */
+        .tools { display: flex; gap: 6px; }
+        .tool { flex: 1; display: inline-flex; flex-direction: column; align-items: center; gap: 3px; border: 1.5px solid var(--line);
+            border-radius: 12px; padding: 8px 3px; font-size: 12.5px; font-weight: 600; background: var(--ctrl); color: var(--muted); }
+        .tool .ic { width: 20px; height: 20px; }
+        .tool.on { background: var(--blue); border-color: var(--blue-line); color: #fff; }
+        .movehandle { background: #1565c0; color: #fff; border: 3px solid #fff; border-radius: 50%; width: 40px; height: 40px;
+            text-align: center; line-height: 34px; font-size: 20px; font-weight: bold; box-shadow: 0 2px 8px rgba(0,0,0,.6); }
 
         .vtx { background: #1b5e20; color: #fff; border: 2px solid #fff; border-radius: 50%; width: 26px; height: 26px;
             text-align: center; line-height: 22px; font-size: 12px; font-weight: bold; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
@@ -99,6 +138,12 @@
             background: rgba(0,0,0,.85); color: #fff; padding: 9px 14px; border-radius: 18px; font-size: 13px;
             display: none; max-width: 86%; text-align: center; }
     </style>
+    <script>
+        (function(){
+            var t = new URLSearchParams(location.search).get('theme');
+            document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+        })();
+    </script>
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -112,6 +157,9 @@
         <symbol id="i-undo" viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></symbol>
         <symbol id="i-done" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></symbol>
         <symbol id="i-save" viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+        <symbol id="i-move" viewBox="0 0 24 24"><path d="M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z"/></symbol>
+        <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
         <symbol id="i-sync" viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></symbol>
     </svg>
         <div class="top-panel">
@@ -151,6 +199,12 @@
                 <button id="eBlocked" class="seg" onclick="setSelectedMode('BLOCKED')"><svg class="ic bad"><use href="#i-dot"/></svg> Proibida</button>
             </div>
             <div id="colorRow"></div>
+            <div class="tools" id="editTools">
+                <button id="tExtend" class="tool" onclick="toggleExtend()"><svg class="ic"><use href="#i-plus"/></svg>Aumentar</button>
+                <button id="tMove" class="tool" onclick="toggleMove()"><svg class="ic"><use href="#i-move"/></svg>Mover tudo</button>
+                <button class="tool" onclick="undoEdit()"><svg class="ic"><use href="#i-undo"/></svg>Desfazer</button>
+                <button class="tool" onclick="startRedraw()"><svg class="ic"><use href="#i-edit"/></svg>Redesenhar</button>
+            </div>
             <div class="hint" id="editorHint"></div>
             <div class="row">
                 <button id="btnDelZone" class="btn btn-danger" onclick="deleteSelected()"><svg class="ic"><use href="#i-trash"/></svg> Apagar zona</button>
@@ -182,8 +236,29 @@
         var savedGroup = L.layerGroup().addTo(map);
         var activeGroup = L.layerGroup().addTo(map);
         var clearArmedUntil = 0, delArmedUntil = 0;
+        // Edicao da zona inteira: aumentar tocando no mapa, mover tudo, desfazer e redesenhar o contorno
+        var extendMode = false, moveMode = false, undoStack = [], redrawIdx = -1;
 
         function $(id) { return document.getElementById(id); }
+        // Distancia aproximada em metros (suficiente para escolher onde encaixar um ponto novo)
+        function meters(a, b) {
+            var kx = 111320 * Math.cos(a[0] * Math.PI / 180), ky = 110540;
+            return Math.hypot((a[1] - b[1]) * kx, (a[0] - b[0]) * ky);
+        }
+        // Onde encaixar o ponto novo no contorno: no lado que menos aumenta o perimetro (a zona "estica" ate ali)
+        function bestInsertIndex(pts, p) {
+            var best = 0, bestCost = Infinity;
+            for (var i = 0; i < pts.length; i++) {
+                var a = pts[i], b = pts[(i + 1) % pts.length];
+                var cost = meters(a, p) + meters(p, b) - meters(a, b);
+                if (cost < bestCost) { bestCost = cost; best = i + 1; }
+            }
+            return best;
+        }
+        function centroid(pts) {
+            var la = 0, ln = 0; pts.forEach(function (p) { la += p[0]; ln += p[1]; });
+            return [la / pts.length, ln / pts.length];
+        }
         function fmtRadius(m) { return m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(m) + ' m'; }
         function toast(msg) {
             var t = $('toast'); t.innerText = msg; t.style.display = 'block';
@@ -193,11 +268,17 @@
         function allowedIndexes() {
             var r = []; savedZones.forEach(function (z, i) { if (z.mode === 'ALLOWED') r.push(i); }); return r;
         }
-        // A 1a zona permitida usa o verde normal; as adicionais podem ter cor propria no card
+        // A 1a zona permitida comeca no verde normal (vazio), mas pode receber cor; as adicionais ganham cores distintas
         function isAdditionalAllowed(idx) { var a = allowedIndexes(); return a.indexOf(idx) > 0; }
+        function nextAutoZoneColor(idx) {
+            var pos = allowedIndexes().indexOf(idx);
+            if (pos <= 0 || !palette.length) return '';
+            return palette[(pos - 1) % palette.length].hex || defaultZoneColor;
+        }
         function zoneFill(z, idx) {
             if (z.mode !== 'ALLOWED') return '#f44336';
-            if (colorsEnabled && z.cardColorHex && isAdditionalAllowed(idx)) return z.cardColorHex;
+            // A zona aparece no mapa com a cor escolhida (o card so usa a cor se "Usar a cor no card" estiver ligado)
+            if (z.cardColorHex) return z.cardColorHex;
             return '#4caf50';
         }
         function nextName(m) {
@@ -241,6 +322,14 @@
         // ---------- Concluir / desfazer ----------
         function commitCurrent() {
             var z = null;
+            // Redesenhando uma zona que ja existe: o contorno novo entra nela (mantem nome, tipo e cor)
+            if (redrawIdx >= 0 && shape === 'POLYGON' && curPoints.length >= 3 && savedZones[redrawIdx]) {
+                var rz = savedZones[redrawIdx];
+                rz.shape = 'POLYGON'; rz.points = curPoints.slice(); rz.centerLat = 0; rz.centerLng = 0; rz.radiusMeters = 0;
+                curPoints = [];
+                var ri = redrawIdx; redrawIdx = -1;
+                return ri;
+            }
             if (shape === 'POLYGON' && curPoints.length >= 3) {
                 z = { id: Date.now(), name: nextName(mode), mode: mode, shape: 'POLYGON', points: curPoints.slice(),
                       centerLat: 0, centerLng: 0, radiusMeters: 0 };
@@ -254,7 +343,8 @@
             z.cardColorHex = '';
             savedZones.push(z);
             var idx = savedZones.length - 1;
-            if (z.mode === 'ALLOWED' && colorsEnabled && isAdditionalAllowed(idx)) z.cardColorHex = defaultZoneColor;
+            // Zona adicional nova ja nasce com uma cor diferente (da para trocar no editor)
+            if (z.mode === 'ALLOWED' && isAdditionalAllowed(idx)) z.cardColorHex = nextAutoZoneColor(idx);
             return idx;
         }
         function finishCurrent() {
@@ -262,10 +352,12 @@
                 toast('Marque pelo menos 3 pontos (faltam ' + (3 - curPoints.length) + ').');
                 return;
             }
+            var wasRedraw = redrawIdx >= 0;
             var idx = commitCurrent();
             if (idx < 0) { toast('Toque no mapa para começar uma área.'); return; }
             // Abre o editor da zona recem-criada (nome, tipo e cor do card)
             select(idx, false);
+            if (wasRedraw) { toast('Contorno novo aplicado em "' + savedZones[idx].name + '". Toque em Salvar a área.'); return; }
             toast('Área criada. Ajuste o nome' + (colorsEnabled && isAdditionalAllowed(idx) ? ' e a cor do card' : '') + '.');
         }
         function undoCurrent() {
@@ -276,6 +368,11 @@
         }
         function clearAllArmed() {
             var now = Date.now();
+            if (redrawIdx >= 0) {
+                // Cancela o redesenho: a zona continua com o contorno antigo
+                var back = redrawIdx; redrawIdx = -1; curPoints = []; curCenter = null;
+                select(back, false); toast('Redesenho cancelado: a zona ficou como estava.'); return;
+            }
             if (isDrawing()) { curPoints = []; curCenter = null; redraw(); toast('Desenho atual descartado.'); return; }
             if (savedZones.length === 0) return;
             if (now > clearArmedUntil) {
@@ -291,6 +388,8 @@
         // ---------- Selecao / editor ----------
         function select(idx, fit) {
             if (isDrawing()) commitCurrent();
+            if (selected !== idx) { undoStack = []; }
+            extendMode = false; moveMode = false;
             selected = idx;
             var z = savedZones[idx];
             if (fit && z) fitZone(z);
@@ -304,6 +403,7 @@
         }
         function deselect() {
             selected = -1;
+            extendMode = false; moveMode = false; undoStack = [];
             $('editor').style.display = 'none';
             $('drawControls').style.display = 'flex';
             updateRadiusRow();
@@ -315,10 +415,11 @@
             $('eBlocked').className = 'seg' + (z.mode === 'BLOCKED' ? ' on-bad' : '');
             $('editorTitle').innerText = (z.shape === 'CIRCLE' ? 'Círculo de ' + fmtRadius(z.radiusMeters || 1000) : 'Área de ' + z.points.length + ' pontos');
             var row = $('colorRow'); row.innerHTML = '';
-            var canColor = colorsEnabled && z.mode === 'ALLOWED' && isAdditionalAllowed(selected);
+            // Cor da zona: sempre disponivel nas zonas liberadas (proibida e sempre vermelha)
+            var canColor = z.mode === 'ALLOWED';
             row.style.display = canColor ? 'flex' : 'none';
             if (canColor) {
-                var lbl = document.createElement('span'); lbl.className = 'hint'; lbl.innerText = 'Cor do card:'; row.appendChild(lbl);
+                var lbl = document.createElement('span'); lbl.className = 'hint'; lbl.innerText = 'Cor da zona:'; row.appendChild(lbl);
                 palette.forEach(function (p) {
                     var b = document.createElement('button');
                     b.className = 'swatch' + ((z.cardColorHex || '').toLowerCase() === p.hex.toLowerCase() ? ' sel' : '');
@@ -331,18 +432,85 @@
                 none.title = 'Sem cor (normal)';
                 none.onclick = function () { z.cardColorHex = ''; renderEditor(); redraw(); };
                 row.appendChild(none);
+                // Liga/desliga o uso das cores no card da corrida (salva na hora, vale para todas as zonas)
+                var useRow = document.createElement('label'); useRow.className = 'hint';
+                useRow.style.cssText = 'display:flex;align-items:center;gap:8px;width:100%;margin-top:2px;font-size:13px;color:var(--text)';
+                var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = colorsEnabled;
+                cb.style.cssText = 'width:20px;height:20px';
+                cb.onchange = function () {
+                    colorsEnabled = cb.checked;
+                    if (window.AndroidBridge && window.AndroidBridge.setZoneCardColors) window.AndroidBridge.setZoneCardColors(colorsEnabled);
+                    renderEditor();
+                };
+                useRow.appendChild(cb);
+                useRow.appendChild(document.createTextNode('Usar a cor no card da corrida'));
+                row.appendChild(useRow);
             }
             var hint;
-            if (z.shape === 'POLYGON') hint = 'Arraste os pontos laranja para ajustar. Toque no ＋ entre dois pontos para criar um ponto novo; segure um ponto para removê-lo.';
+            if (extendMode) hint = z.shape === 'POLYGON'
+                ? 'AUMENTAR: toque no mapa onde a zona deve chegar. Cada toque estica o contorno até ali. Toque em Aumentar de novo para parar.'
+                : 'AUMENTAR: toque no mapa onde o círculo deve chegar.';
+            else if (moveMode) hint = 'MOVER: arraste o botão azul do meio para levar a zona inteira para outro lugar.';
+            else if (z.shape === 'POLYGON') hint = 'Arraste os pontos laranja para ajustar. Toque no ＋ entre dois pontos para criar um ponto novo; segure um ponto para removê-lo. Use Aumentar para esticar a zona tocando no mapa.';
             else hint = 'Arraste o centro para mover e use a barra lá em cima para mudar o raio.';
-            if (!canColor && colorsEnabled && z.mode === 'ALLOWED' && !isAdditionalAllowed(selected)) hint += ' A 1ª zona usa a cor normal do card.';
+            if (canColor && !isAdditionalAllowed(selected)) hint += ' Zona 1 (principal): sem cor (∅) usa o verde normal.';
             $('editorHint').innerText = hint;
+            $('tExtend').className = 'tool' + (extendMode ? ' on' : '');
+            $('tMove').className = 'tool' + (moveMode ? ' on' : '');
+        }
+
+        // ---------- Ferramentas da zona inteira ----------
+        function pushUndo() {
+            var z = savedZones[selected]; if (!z) return;
+            undoStack.push(JSON.stringify(z));
+            if (undoStack.length > 40) undoStack.shift();
+        }
+        function undoEdit() {
+            if (selected < 0 || !undoStack.length) { toast('Nada para desfazer nesta zona.'); return; }
+            savedZones[selected] = JSON.parse(undoStack.pop());
+            renderEditor(); updateRadiusRow(); redraw();
+            toast('Desfeito.');
+        }
+        function toggleExtend() {
+            extendMode = !extendMode; if (extendMode) moveMode = false;
+            renderEditor(); redraw();
+            if (extendMode) toast('Toque no mapa onde a zona deve chegar.');
+        }
+        function toggleMove() {
+            moveMode = !moveMode; if (moveMode) extendMode = false;
+            renderEditor(); redraw();
+            if (moveMode) toast('Arraste o botão azul para mover a zona inteira.');
+        }
+        // Estica a zona ate o ponto tocado (poligono: ponto novo no lado mais proximo; circulo: raio ate ali)
+        function extendSelected(latlng) {
+            var z = savedZones[selected]; if (!z) return;
+            var p = [latlng.lat, latlng.lng];
+            pushUndo();
+            if (z.shape === 'CIRCLE') {
+                z.radiusMeters = Math.max(150, Math.min(15000, Math.round(meters([z.centerLat, z.centerLng], p))));
+                updateRadiusRow();
+            } else {
+                z.points.splice(bestInsertIndex(z.points, p), 0, p);
+            }
+            renderEditor(); redraw();
+        }
+        // Refaz o contorno do zero, mantendo nome, tipo (liberada/proibida) e cor
+        function startRedraw() {
+            var z = savedZones[selected]; if (!z) return;
+            redrawIdx = selected;
+            var name = z.name;
+            selected = -1; extendMode = false; moveMode = false; undoStack = [];
+            $('editor').style.display = 'none';
+            $('drawControls').style.display = 'flex';
+            curPoints = []; curCenter = null;
+            setMode(z.mode); setShape('POLYGON');
+            toast('Marque os pontos do novo contorno de "' + name + '" e toque em Concluir área. Limpar cancela.');
         }
         function renameSelected(v) { var z = savedZones[selected]; if (z) { z.name = v.trim() || z.name; redrawZonesOnly(); renderZoneList(); } }
         function setSelectedMode(m) {
             var z = savedZones[selected]; if (!z) return;
             z.mode = m;
-            if (m === 'ALLOWED' && colorsEnabled && isAdditionalAllowed(selected) && !z.cardColorHex) z.cardColorHex = defaultZoneColor;
+            if (m === 'ALLOWED' && isAdditionalAllowed(selected) && !z.cardColorHex) z.cardColorHex = nextAutoZoneColor(selected);
             renderEditor(); redraw();
         }
         function deleteSelected() {
@@ -382,7 +550,10 @@
                 // Para editar: toque no nome na lista ou segure o dedo na zona.
                 layer.on('click', function (ev) {
                     L.DomEvent.stopPropagation(ev);
-                    if (selected >= 0) { deselect(); return; }
+                    if (selected >= 0) {
+                        if (extendMode) { extendSelected(ev.latlng); return; }
+                        deselect(); return;
+                    }
                     addDrawPoint(ev.latlng);
                 });
                 layer.on('contextmenu', function (ev) { L.DomEvent.stopPropagation(ev); select(idx, false); });
@@ -397,24 +568,38 @@
             var sel = savedZones[selected];
 
             // Editor da zona selecionada: pontos arrastaveis, "+" no meio de cada lado, segurar para apagar
-            if (sel && sel.shape === 'POLYGON') {
+            if (sel && sel.shape === 'POLYGON' && moveMode) {
+                // Mover a zona inteira: um botao no meio leva todos os pontos juntos
+                var c0 = centroid(sel.points), start = null, orig = null;
+                var h = L.marker(c0, { draggable: true, icon: L.divIcon({ className: '', html: '<div class="movehandle">✥</div>', iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(activeGroup);
+                h.on('dragstart', function (e) { pushUndo(); start = e.target.getLatLng(); orig = sel.points.map(function (p) { return p.slice(); }); });
+                h.on('drag', function (e) {
+                    if (!start) return;
+                    var p = e.target.getLatLng(), dLa = p.lat - start.lat, dLn = p.lng - start.lng;
+                    sel.points = orig.map(function (q) { return [q[0] + dLa, q[1] + dLn]; });
+                    redrawZonesOnly();
+                });
+                h.on('dragend', function () { start = null; redraw(); });
+            } else if (sel && sel.shape === 'POLYGON') {
                 sel.points.forEach(function (pt, i) {
                     var m = L.marker(pt, { draggable: true, icon: vertexIcon('vtx edit', i + 1) }).addTo(activeGroup);
+                    m.on('dragstart', function () { pushUndo(); });
                     m.on('drag', function (e) { var p = e.target.getLatLng(); sel.points[i] = [p.lat, p.lng]; redrawZonesOnly(); });
                     m.on('dragend', function () { redraw(); });
                     m.on('contextmenu', function () {
                         if (sel.points.length <= 3) { toast('Um polígono precisa de pelo menos 3 pontos.'); return; }
-                        sel.points.splice(i, 1); renderEditor(); redraw();
+                        pushUndo(); sel.points.splice(i, 1); renderEditor(); redraw();
                     });
                 });
                 sel.points.forEach(function (pt, i) {
                     var nx = sel.points[(i + 1) % sel.points.length];
                     var mid = [(pt[0] + nx[0]) / 2, (pt[1] + nx[1]) / 2];
                     var mm = L.marker(mid, { icon: L.divIcon({ className: '', html: '<div class="mid">+</div>', iconSize: [20, 20], iconAnchor: [10, 10] }) }).addTo(activeGroup);
-                    mm.on('click', function (ev) { L.DomEvent.stopPropagation(ev); sel.points.splice(i + 1, 0, mid); renderEditor(); redraw(); });
+                    mm.on('click', function (ev) { L.DomEvent.stopPropagation(ev); pushUndo(); sel.points.splice(i + 1, 0, mid); renderEditor(); redraw(); });
                 });
             } else if (sel && sel.shape === 'CIRCLE') {
-                var cm = L.marker([sel.centerLat, sel.centerLng], { draggable: true, icon: vertexIcon('vtx edit', '◎') }).addTo(activeGroup);
+                var cm = L.marker([sel.centerLat, sel.centerLng], { draggable: true, icon: vertexIcon(moveMode ? 'movehandle' : 'vtx edit', moveMode ? '✥' : '◎') }).addTo(activeGroup);
+                cm.on('dragstart', function () { pushUndo(); });
                 cm.on('drag', function (e) { var p = e.target.getLatLng(); sel.centerLat = p.lat; sel.centerLng = p.lng; redrawZonesOnly(); });
             }
 
@@ -455,6 +640,10 @@
             var b = savedZones.length - a;
             var head = a + ' liberada(s) · ' + b + ' proibida(s). ';
             if (selected >= 0) { el.innerText = head + 'Editando "' + savedZones[selected].name + '".'; return; }
+            if (redrawIdx >= 0 && savedZones[redrawIdx]) {
+                el.innerText = 'Redesenhando "' + savedZones[redrawIdx].name + '": ' + curPoints.length + ' ponto(s). Marque o novo contorno e toque em Concluir área (Limpar cancela).';
+                return;
+            }
             if (shape === 'CIRCLE') {
                 el.innerText = head + (curCenter ? 'Círculo de ' + fmtRadius(radius) + '. Ajuste o raio e toque em Concluir área.' : 'Toque no mapa para colocar o centro do círculo.');
             } else if (curPoints.length === 0) {
@@ -473,7 +662,10 @@
         }
 
         map.on('click', function (e) {
-            if (selected >= 0) { deselect(); return; }  // toque fora fecha o editor
+            if (selected >= 0) {
+                if (extendMode) { extendSelected(e.latlng); return; }  // Aumentar: estica a zona ate o toque
+                deselect(); return;                                    // toque fora fecha o editor
+            }
             addDrawPoint(e.latlng);
         });
 

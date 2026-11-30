@@ -7,9 +7,9 @@ export async function sendCode(to, code, purpose) {
   if (!from || process.env.STORE === "memory") return false;
   const subject = purpose === "reset" ? `Código para trocar a senha: ${code}` : `Seu código de confirmação: ${code}`;
   const what = purpose === "reset" ? "trocar a senha da sua conta" : "confirmar seu e-mail";
-  const text = `Olá!\n\nUse o código ${code} para ${what} no Filtro Inteligente.\nEle vale por 15 minutos.\n\nSe não foi você, ignore este e-mail.`;
+  const text = `Olá!\n\nUse o código ${code} para ${what} no Ligeirinho.\nEle vale por 15 minutos.\n\nSe não foi você, ignore este e-mail.`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0f172a">
-<p>Olá!</p><p>Use o código abaixo para ${what} no <b>Filtro Inteligente</b>:</p>
+<p>Olá!</p><p>Use o código abaixo para ${what} no <b>Ligeirinho</b>:</p>
 <p style="font-size:30px;font-weight:700;letter-spacing:6px">${code}</p>
 <p style="color:#475569">Ele vale por 15 minutos. Se não foi você, ignore este e-mail.</p></div>`;
   try {

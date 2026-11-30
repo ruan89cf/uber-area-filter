@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ligeirinho — estrutura e telas (esboço)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>
+:root{--bg:#F7F9FC;--card:#FFFFFF;--line:#E2E8F0;--fg:#0F172A;--mut:#5B677D;--pink:#D6336F;--ok:#047857;--bad:#B4234F}
+*{box-sizing:border-box}
+body{margin:0;background:#EDF1F7;color:var(--fg);font-family:Inter,system-ui,sans-serif}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;cursor:pointer}
+.wrap{max-width:2300px;margin:0 auto;padding:40px 32px 80px}
+h1.page{font-size:34px;font-weight:800;letter-spacing:-.6px;margin:0 0 6px}
+.lead{color:var(--mut);font-size:16px;margin:0 0 28px;max-width:760px;line-height:1.5}
+h2.sec{font-size:22px;font-weight:800;margin:44px 0 16px}
+
+/* cores por área */
+.a-inicio{--c:#2563EB;--t:#EAF1FF;--k:#1D4ED8}
+.a-filtros{--c:#D97706;--t:#FFF3E0;--k:#8A4304}
+.a-zonas{--c:#059669;--t:#E3F6EE;--k:#046C4E}
+.a-hist{--c:#7C3AED;--t:#F0EAFE;--k:#5B21B6}
+.a-ajustes{--c:#475569;--t:#EBEFF4;--k:#334155}
+
+/* mapa do app */
+.map{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
+@media (max-width:1100px){.map{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.map{grid-template-columns:1fr}}
+.col{background:var(--card);border:1px solid var(--line);border-radius:22px;overflow:hidden;display:flex;flex-direction:column}
+.col-h{background:var(--t);padding:18px;display:flex;gap:12px;align-items:center}
+.col-h .ico{width:44px;height:44px;border-radius:14px;background:var(--c);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.col-h b{display:block;font-size:19px}
+.col-h span{font-size:13.5px;color:var(--k);font-weight:600}
+.col ul{list-style:none;margin:0;padding:10px 18px 16px}
+.col li{padding:9px 0;border-bottom:1px solid #EEF2F6;font-size:14.5px;display:flex;gap:8px;align-items:flex-start}
+.col li:last-child{border-bottom:0}
+.col li i{font-style:normal;width:22px;height:22px;border-radius:11px;background:var(--t);color:var(--k);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+.col li small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
+.tag{font-size:11px;font-weight:700;padding:2px 7px;border-radius:8px;background:#FDE7EF;color:#9D1C47;margin-left:4px;white-space:nowrap}
+.rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}
+@media (max-width:900px){.rules{grid-template-columns:1fr}}
+.rule{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;font-size:14.5px;line-height:1.5}
+.rule b{display:block;font-size:15.5px;margin-bottom:4px}
+
+/* telas */
+.phones{display:flex;flex-wrap:wrap;gap:40px}
+.ph-wrap{display:flex;flex-direction:column;gap:10px;scroll-margin-top:20px}
+.ph-name{font-size:15px;font-weight:700;color:var(--k)}
+.phone{width:390px;height:844px;border-radius:36px;background:var(--bg);position:relative;overflow:hidden;border:1px solid var(--line);box-shadow:0 20px 50px rgba(15,23,42,.12)}
+.scroll{height:100%;overflow-y:auto;padding-bottom:110px;display:flex;flex-direction:column;gap:16px}
+.hdr{background:var(--t);padding:22px 20px 20px;border-radius:0 0 28px 28px;display:flex;flex-direction:column;gap:16px}
+.ttl{display:flex;align-items:center;gap:14px}
+.ttl .ico{width:52px;height:52px;border-radius:17px;background:var(--c);color:#fff;display:flex;align-items:center;justify-content:center}
+.ttl h3{margin:0;font-size:28px;font-weight:800;letter-spacing:-.5px}
+.ttl p{margin:2px 0 0;font-size:14px;font-weight:500;color:var(--k)}
+.pad{padding:0 20px;display:flex;flex-direction:column;gap:10px}
+.lbl{font-size:13px;font-weight:700;color:var(--mut);letter-spacing:.6px;margin-top:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;align-items:center;gap:12px}
+.between{display:flex;justify-content:space-between;align-items:baseline}
+.mut{color:var(--mut);font-size:13px}
+.big{font-size:22px;font-weight:800}
+.num{font-size:13px;font-weight:800;color:var(--k);background:var(--t);width:28px;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center;flex:none}
+.h4{font-size:17px;font-weight:700}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mini{background:var(--bg);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:2px}
+.pill{height:36px;padding:0 14px;border:0;border-radius:18px;background:var(--t);color:var(--k);font-size:14px;font-weight:700}
+.sw{width:52px;height:32px;border:0;border-radius:16px;background:var(--c);position:relative;padding:0;flex:none}
+.sw::after{content:"";position:absolute;right:4px;top:4px;width:24px;height:24px;border-radius:12px;background:#fff}
+.sw.off{background:#CBD5E1}.sw.off::after{right:auto;left:4px}
+.list{background:var(--card);border:1px solid var(--line);border-radius:22px;overflow:hidden}
+.li{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid #EEF2F6}
+.li:last-child{border-bottom:0}
+.li .grow{flex:1;display:flex;flex-direction:column;gap:2px}
+.li .grow b{font-size:15.5px}
+.tile{width:38px;height:38px;border-radius:12px;background:var(--t);color:var(--k);display:flex;align-items:center;justify-content:center;flex:none}
+.chev{color:var(--mut)}
+.seg{display:flex;gap:4px;background:#F1F5F9;padding:4px;border-radius:14px}
+.seg button{height:34px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:var(--mut);font-size:13px;font-weight:600}
+.seg button.on{background:#fff;color:var(--k);font-weight:700;box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.badge{font-size:12px;font-weight:700;padding:4px 9px;border-radius:10px}
+.b-ok{background:#E3F6EE;color:var(--ok)}.b-bad{background:#FDE7EF;color:var(--bad)}
+
+/* barra de baixo */
+.nav{position:absolute;left:16px;right:16px;bottom:20px;height:64px;padding:8px;background:#fff;border:1px solid var(--line);border-radius:32px;box-shadow:0 8px 24px rgba(15,23,42,.10);display:flex;align-items:center;justify-content:space-between}
+.nav a{width:48px;height:48px;border-radius:24px;color:var(--mut);display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:700}
+.nav a.on{width:auto;padding:0 16px;background:var(--t);color:var(--k)}
+
+.wm{font-size:26px;font-weight:800;letter-spacing:-.5px}
+.wm span{position:relative}
+.wm span::after{content:"";position:absolute;left:50%;top:2px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--pink)}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol>
+  <symbol id="i-filt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9"/><path d="M19 6h1"/><circle cx="16" cy="6" r="2.5"/><path d="M4 12h3"/><path d="M13 12h7"/><circle cx="10" cy="12" r="2.5"/><path d="M4 18h11"/><circle cx="18" cy="18" r="2.5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-tool" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.5"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></symbol>
+</svg>
+
+<div class="wrap">
+  <h1 class="page">Ligeirinho — como o app se organiza</h1>
+  <p class="lead">Esboço para opinar antes de mexer no código. São 5 áreas, e cada uma tem sua cor, seu ícone e uma frase dizendo para que serve. A cor aparece no topo da tela, na barra de baixo e nos atalhos do Início, para você saber onde está só de olhar. Os números são exemplos.</p>
+
+  <h2 class="sec">1. Mapa do app: o que fica em cada área</h2>
+  <div class="map">
+    <div class="col a-inicio">
+      <div class="col-h"><div class="ico"><svg width="24" height="24"><use href="#i-home"/></svg></div><div><b>Início</b><span>Como está agora</span></div></div>
+      <ul>
+        <li><i>1</i><div>Ligado, Pausa ou Desligado<small>O cartão grande do topo</small></div></li>
+        <li><i>2</i><div>Hoje<small>Aceitas, recusadas e ganhos</small></div></li>
+        <li><i>3</i><div>Atalhos para as áreas<small>Um resumo de cada uma, na cor dela</small></div></li>
+        <li><i>4</i><div>Termine de configurar<small>Só aparece se faltar algo</small></div></li>
+        <li><i>5</i><div>Passageiros fixos</div></li>
+      </ul>
+    </div>
+    <div class="col a-filtros">
+      <div class="col-h"><div class="ico"><svg width="24" height="24"><use href="#i-filt"/></svg></div><div><b>Filtros</b><span>O que vale a pena aceitar</span></div></div>
+      <ul>
+        <li><i>1</i><div>Resumo em uma frase<small>"Você aceita corridas que pagam…"</small></div></li>
+        <li><i>2</i><div>Ganhos e trânsito<small>Por km, por hora</small></div></li>
+        <li><i>3</i><div>Distância<small>Busca e viagem</small></div></li>
+        <li><i>4</i><div>Passageiro e paradas</div></li>
+        <li><i>5</i><div>Combustível</div></li>
+      </ul>
+    </div>
+    <div class="col a-zonas">
+      <div class="col-h"><div class="ico"><svg width="24" height="24"><use href="#i-pin"/></svg></div><div><b>Zonas</b><span>Onde você quer trabalhar</span></div></div>
+      <ul>
+        <li><i>1</i><div>Sua área no mapa<small>O mapa é o centro da tela</small></div></li>
+        <li><i>2</i><div>Regra das zonas<small>Dentro passa nos filtros, fora recusa sempre</small></div></li>
+        <li><i>3</i><div>Suas áreas<small>Ligar e desligar cada uma</small></div></li>
+        <li><i>4</i><div>Ruas bloqueadas</div></li>
+        <li><i>5</i><div>Segurança</div></li>
+      </ul>
+    </div>
+    <div class="col a-hist">
+      <div class="col-h"><div class="ico"><svg width="24" height="24"><use href="#i-clock"/></svg></div><div><b>Histórico</b><span>O que já aconteceu</span></div></div>
+      <ul>
+        <li><i>1</i><div>Resumo do período<small>Hoje, ontem, 7 dias</small></div></li>
+        <li><i>2</i><div>Últimas corridas<small>Aceita ou recusada e o porquê</small></div></li>
+        <li><i>3</i><div>Fotos das corridas</div></li>
+        <li><i>4</i><div>Ganhos detalhados<small>Abre a tela de ganhos</small></div></li>
+      </ul>
+    </div>
+    <div class="col a-ajustes">
+      <div class="col-h"><div class="ico"><svg width="24" height="24"><use href="#i-gear"/></svg></div><div><b>Ajustes</b><span>Conta e como o app funciona</span></div></div>
+      <ul>
+        <li><i>1</i><div>Conta e plano</div></li>
+        <li><i>2</i><div>Como o app age <span class="tag">vem do Início</span><small>Ações automáticas, apps de corrida, 99 e Uber juntos</small></div></li>
+        <li><i>3</i><div>Permissões e bateria</div></li>
+        <li><i>4</i><div>Aparência</div></li>
+        <li><i>5</i><div>Diagnóstico</div></li>
+        <li><i>6</i><div>Sobre o app e ajuda</div></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="rules">
+    <div class="rule"><b>Uma cor por área</b>Azul é o Início, laranja os Filtros, verde as Zonas, roxo o Histórico e cinza os Ajustes. O rosa fica só na logo.</div>
+    <div class="rule"><b>Toda tela começa igual</b>Faixa colorida com ícone, nome da área e uma frase do que se faz ali. Depois vem o conteúdo, em blocos.</div>
+    <div class="rule"><b>Resumo antes dos detalhes</b>Cada área mostra primeiro o que está valendo agora (a regra, o mapa, o dia). Os ajustes finos vêm embaixo.</div>
+  </div>
+
+  <h2 class="sec">2. As telas (toque na barra de baixo para pular entre elas)</h2>
+  <div class="phones">
+
+    <!-- INÍCIO -->
+    <div class="ph-wrap a-inicio" id="tela-inicio">
+      <div class="ph-name">Início</div>
+      <div class="phone">
+        <div class="scroll">
+          <header class="hdr">
+            <div class="between" style="align-items:center">
+              <div class="wm">l<span>ı</span>ge<span>ı</span>r<span>ı</span>nho</div>
+              <button aria-label="Sua conta" style="width:44px;height:44px;border-radius:22px;border:1px solid #C9D8F8;background:#fff;color:var(--k);display:flex;align-items:center;justify-content:center"><svg width="22" height="22"><use href="#i-user"/></svg></button>
+            </div>
+            <div style="background:var(--c);color:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:16px;box-shadow:0 10px 24px rgba(37,99,235,.25)">
+              <div class="row">
+                <div style="width:14px;height:14px;border-radius:7px;background:#6EE7B7;box-shadow:0 0 0 5px rgba(110,231,183,.3)"></div>
+                <div><div style="font-size:30px;font-weight:800;line-height:1.1">Ligado</div><div style="font-size:14px;color:#DCE7FF;font-weight:500">Filtrando suas corridas agora</div></div>
+              </div>
+              <div class="g3" style="gap:6px;background:rgba(255,255,255,.16);padding:5px;border-radius:18px">
+                <button style="height:44px;border:0;border-radius:14px;background:#fff;color:var(--k);font-size:15px;font-weight:700">Ligado</button>
+                <button style="height:44px;border:0;border-radius:14px;background:transparent;color:#fff;font-size:15px;font-weight:600">Pausa</button>
+                <button style="height:44px;border:0;border-radius:14px;background:transparent;color:#fff;font-size:15px;font-weight:600">Desligar</button>
+              </div>
+            </div>
+          </header>
+          <section class="pad">
+            <div class="lbl">HOJE</div>
+            <div class="g3">
+              <div class="card" style="padding:14px 12px;gap:2px;border-radius:18px"><span class="big" style="color:var(--ok)">12</span><span class="mut">aceitas</span></div>
+              <div class="card" style="padding:14px 12px;gap:2px;border-radius:18px"><span class="big" style="color:var(--bad)">34</span><span class="mut">recusadas</span></div>
+              <div class="card" style="padding:14px 12px;gap:2px;border-radius:18px"><span class="big">R$ 186</span><span class="mut">ganhos</span></div>
+            </div>
+          </section>
+          <section class="pad">
+            <div class="lbl">SUAS ÁREAS</div>
+            <div class="g2">
+              <a href="#tela-filtros" class="card a-filtros" style="gap:10px;padding:14px;border-radius:20px"><span class="tile"><svg width="22" height="22"><use href="#i-filt"/></svg></span><span><b style="font-size:16px">Filtros</b><br><span class="mut">Mín. R$ 1,80 por km</span></span></a>
+              <a href="#tela-zonas" class="card a-zonas" style="gap:10px;padding:14px;border-radius:20px"><span class="tile"><svg width="22" height="22"><use href="#i-pin"/></svg></span><span><b style="font-size:16px">Zonas</b><br><span class="mut">2 áreas ligadas</span></span></a>
+              <a href="#tela-hist" class="card a-hist" style="gap:10px;padding:14px;border-radius:20px"><span class="tile"><svg width="22" height="22"><use href="#i-clock"/></svg></span><span><b style="font-size:16px">Histórico</b><br><span class="mut">46 corridas hoje</span></span></a>
+              <a href="#tela-ajustes" class="card a-ajustes" style="gap:10px;padding:14px;border-radius:20px"><span class="tile"><svg width="22" height="22"><use href="#i-gear"/></svg></span><span><b style="font-size:16px">Ajustes</b><br><span class="mut">Conta, tema, ajuda</span></span></a>
+            </div>
+          </section>
+          <section class="pad">
+            <div class="card">
+              <div class="between"><span class="h4" style="font-size:16px">Termine de configurar</span><span style="font-size:13px;font-weight:600;color:var(--k)">4 de 6</span></div>
+              <div style="height:8px;border-radius:4px;background:var(--line);overflow:hidden"><div style="width:66%;height:8px;background:var(--c)"></div></div>
+              <div class="row"><span style="width:10px;height:10px;border-radius:5px;background:#D97706"></span><span style="flex:1;font-size:15px">Bateria sem restrição</span><button class="pill">Resolver</button></div>
+              <div class="row"><span style="width:10px;height:10px;border-radius:5px;background:#D97706"></span><span style="flex:1;font-size:15px">Toque automático</span><button class="pill">Resolver</button></div>
+            </div>
+            <div class="list"><div class="li"><span class="tile"><svg width="20" height="20"><use href="#i-star"/></svg></span><div class="grow"><b>Passageiros fixos</b><span class="mut">3 salvos · aviso 30 min antes</span></div><svg class="chev" width="20" height="20"><use href="#i-chev"/></svg></div></div>
+          </section>
+        </div>
+        <nav class="nav" aria-label="Áreas do app">
+          <a class="on" href="#tela-inicio" aria-current="page"><svg width="22" height="22"><use href="#i-home"/></svg>Início</a>
+          <a href="#tela-filtros" aria-label="Filtros"><svg width="22" height="22"><use href="#i-filt"/></svg></a>
+          <a href="#tela-zonas" aria-label="Zonas"><svg width="22" height="22"><use href="#i-pin"/></svg></a>
+          <a href="#tela-hist" aria-label="Histórico"><svg width="22" height="22"><use href="#i-clock"/></svg></a>
+          <a href="#tela-ajustes" aria-label="Ajustes"><svg width="22" height="22"><use href="#i-gear"/></svg></a>
+        </nav>
+      </div>
+    </div>
+
+    <!-- FILTROS -->
+    <div class="ph-wrap a-filtros" id="tela-filtros">
+      <div class="ph-name">Filtros</div>
+      <div class="phone">
+        <div class="scroll">
+          <header class="hdr">
+            <div class="ttl"><div class="ico"><svg width="26" height="26"><use href="#i-filt"/></svg></div><div><h3>Filtros</h3><p>O que vale a pena aceitar</p></div></div>
+            <div style="background:#fff;border-radius:18px;padding:14px 16px;font-size:15px;line-height:1.5">Você aceita corridas que pagam <b style="color:var(--k)">R$ 1,80 por km</b> ou mais, com busca de até <b style="color:var(--k)">4 km</b> e passageiro nota <b style="color:var(--k)">4,7+</b>.</div>
+          </header>
+          <section class="pad">
+            <div class="card" style="gap:14px">
+              <div class="row" style="gap:10px"><span class="num">1</span><span class="h4">Ganhos</span></div>
+              <div class="between"><span class="mut" style="font-size:14px">Mínimo por km</span><span class="big">R$ 1,80</span></div>
+              <div style="height:8px;border-radius:4px;background:#F1E4D2;position:relative"><div style="width:45%;height:8px;border-radius:4px;background:var(--c)"></div><div style="position:absolute;left:45%;top:-8px;width:24px;height:24px;margin-left:-12px;border-radius:12px;background:#fff;border:3px solid var(--c)"></div></div>
+              <div class="between"><span class="mut" style="font-size:14px">Mínimo por hora</span><span style="font-size:18px;font-weight:700">R$ 35</span></div>
+            </div>
+            <div class="card">
+              <div class="row" style="gap:10px"><span class="num">2</span><span class="h4">Distância</span></div>
+              <div class="g2"><div class="mini"><span class="mut">Busca até</span><span class="big">4 km</span></div><div class="mini"><span class="mut">Viagem até</span><span class="big">25 km</span></div></div>
+            </div>
+            <div class="card">
+              <div class="row" style="gap:10px"><span class="num">3</span><span class="h4">Passageiro e paradas</span></div>
+              <div class="between" style="align-items:center"><span style="font-size:15px">Nota mínima</span><span style="font-size:18px;font-weight:700">4,70</span></div>
+              <div class="between" style="align-items:center"><span style="font-size:15px">Com paradas</span><div class="seg"><button>Aceitar</button><button class="on">Recusar</button></div></div>
+            </div>
+            <div class="card" style="flex-direction:row;align-items:center">
+              <span class="num">4</span>
+              <div style="flex:1"><div class="h4">Combustível</div><div class="mut">R$ 6,19 o litro · 11 km por litro</div></div>
+              <svg class="chev" width="20" height="20"><use href="#i-chev"/></svg>
+            </div>
+          </section>
+        </div>
+        <nav class="nav" aria-label="Áreas do app">
+          <a href="#tela-inicio" aria-label="Início"><svg width="22" height="22"><use href="#i-home"/></svg></a>
+          <a class="on" href="#tela-filtros" aria-current="page"><svg width="22" height="22"><use href="#i-filt"/></svg>Filtros</a>
+          <a href="#tela-zonas" aria-label="Zonas"><svg width="22" height="22"><use href="#i-pin"/></svg></a>
+          <a href="#tela-hist" aria-label="Histórico"><svg width="22" height="22"><use href="#i-clock"/></svg></a>
+          <a href="#tela-ajustes" aria-label="Ajustes"><svg width="22" height="22"><use href="#i-gear"/></svg></a>
+        </nav>
+      </div>
+    </div>
+
+    <!-- ZONAS -->
+    <div class="ph-wrap a-zonas" id="tela-zonas">
+      <div class="ph-name">Zonas</div>
+      <div class="phone">
+        <div class="scroll">
+          <header class="hdr">
+            <div class="ttl"><div class="ico"><svg width="26" height="26"><use href="#i-pin"/></svg></div><div><h3>Zonas</h3><p>Onde você quer trabalhar</p></div></div>
+            <div style="position:relative;height:230px;border-radius:20px;overflow:hidden;background:#EEF2EC;border:1px solid #CFE7DB">
+              <svg width="350" height="230" viewBox="0 0 350 230" aria-hidden="true" style="position:absolute;left:0;top:0">
+                <g stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round"><path d="M-10 60 L360 40"/><path d="M-10 150 L360 170"/><path d="M80 -10 L60 240"/><path d="M230 -10 L260 240"/><path d="M-10 220 L150 100 L360 110"/></g>
+                <g stroke="#fff" stroke-width="3" fill="none"><path d="M-10 100 L360 95"/><path d="M150 -10 L160 240"/><path d="M310 -10 L300 240"/></g>
+                <path d="M70 55 L215 35 L280 110 L235 185 L95 175 L50 115 Z" fill="rgba(5,150,105,.22)" stroke="#059669" stroke-width="3" stroke-linejoin="round"/>
+              </svg>
+              <div style="position:absolute;left:150px;top:92px;width:34px;height:34px;border-radius:17px;background:#0F172A;border:3px solid #fff;box-shadow:0 4px 10px rgba(15,23,42,.3);display:flex;align-items:center;justify-content:center;color:#fff"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 20 21 12 17 4 21z"/></svg></div>
+              <div style="position:absolute;left:10px;bottom:10px;background:#fff;border-radius:12px;padding:6px 10px;font-size:12px;font-weight:700;color:var(--k)">Você está dentro</div>
+              <button style="position:absolute;right:10px;bottom:10px;height:36px;padding:0 14px;border:0;border-radius:18px;background:var(--c);color:#fff;font-size:13px;font-weight:700">Editar no mapa</button>
+            </div>
+          </header>
+          <section class="pad">
+            <div class="card" style="gap:8px;padding:12px 14px;border-radius:18px">
+              <div class="row" style="gap:10px;font-size:14px"><span style="width:12px;height:12px;border-radius:4px;background:#059669"></span><span><b>Dentro da zona:</b> passa pelos filtros</span></div>
+              <div class="row" style="gap:10px;font-size:14px"><span style="width:12px;height:12px;border-radius:4px;background:var(--bad)"></span><span><b>Fora da zona:</b> recusa sempre</span></div>
+            </div>
+            <div class="lbl">SUAS ÁREAS</div>
+            <div class="list">
+              <div class="li"><div class="grow"><b>Centro</b><span class="mut">Busca e destino</span></div><button class="sw" aria-label="Centro ligado"></button></div>
+              <div class="li"><div class="grow"><b>Zona Sul</b><span class="mut">Só busca</span></div><button class="sw" aria-label="Zona Sul ligada"></button></div>
+              <div class="li"><div class="grow"><b style="color:var(--mut)">Aeroporto</b><span class="mut">Desligada</span></div><button class="sw off" aria-label="Aeroporto desligado"></button></div>
+            </div>
+            <div class="g2">
+              <a href="#" class="card" style="gap:4px;padding:14px;border-radius:18px"><b style="font-size:15px">Ruas bloqueadas</b><span class="mut">4 ruas</span></a>
+              <a href="#" class="card" style="gap:4px;padding:14px;border-radius:18px"><b style="font-size:15px">Segurança</b><span class="mut">Áreas de risco à noite</span></a>
+            </div>
+          </section>
+        </div>
+        <nav class="nav" aria-label="Áreas do app">
+          <a href="#tela-inicio" aria-label="Início"><svg width="22" height="22"><use href="#i-home"/></svg></a>
+          <a href="#tela-filtros" aria-label="Filtros"><svg width="22" height="22"><use href="#i-filt"/></svg></a>
+          <a class="on" href="#tela-zonas" aria-current="page"><svg width="22" height="22"><use href="#i-pin"/></svg>Zonas</a>
+          <a href="#tela-hist" aria-label="Histórico"><svg width="22" height="22"><use href="#i-clock"/></svg></a>
+          <a href="#tela-ajustes" aria-label="Ajustes"><svg width="22" height="22"><use href="#i-gear"/></svg></a>
+        </nav>
+      </div>
+    </div>
+
+    <!-- HISTÓRICO -->
+    <div class="ph-wrap a-hist" id="tela-hist">
+      <div class="ph-name">Histórico</div>
+      <div class="phone">
+        <div class="scroll">
+          <header class="hdr">
+            <div class="ttl"><div class="ico"><svg width="26" height="26"><use href="#i-clock"/></svg></div><div><h3>Histórico</h3><p>O que já aconteceu</p></div></div>
+            <div class="seg" style="background:rgba(255,255,255,.7);align-self:flex-start"><button class="on">Hoje</button><button>Ontem</button><button>7 dias</button><button>30 dias</button></div>
+            <div style="background:#fff;border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+              <div class="between"><span class="mut" style="font-size:14px">46 corridas vistas</span><span class="big">R$ 186</span></div>
+              <div style="display:flex;height:10px;border-radius:5px;overflow:hidden"><div style="width:26%;background:#059669"></div><div style="width:74%;background:#F3B6CA"></div></div>
+              <div class="between"><span style="font-size:13px;color:var(--ok);font-weight:600">12 aceitas</span><span style="font-size:13px;color:var(--bad);font-weight:600">34 recusadas</span></div>
+            </div>
+          </header>
+          <section class="pad">
+            <div class="lbl">ÚLTIMAS CORRIDAS</div>
+            <div class="list">
+              <div class="li"><div class="grow"><b>R$ 14,20 · 6,1 km</b><span class="mut">14:32 · Centro → Zona Sul</span></div><span class="badge b-ok">Aceita</span></div>
+              <div class="li"><div class="grow"><b>R$ 7,90 · 5,8 km</b><span class="mut">14:20 · R$ 1,36 por km</span></div><span class="badge b-bad">Paga pouco</span></div>
+              <div class="li"><div class="grow"><b>R$ 22,00 · 9,4 km</b><span class="mut">14:05 · destino no Aeroporto</span></div><span class="badge b-bad">Fora da zona</span></div>
+              <div class="li"><div class="grow"><b>R$ 11,50 · 4,9 km</b><span class="mut">13:51 · nota 4,92</span></div><span class="badge b-ok">Aceita</span></div>
+            </div>
+            <div class="list">
+              <div class="li"><span class="tile"><svg width="20" height="20"><use href="#i-cam"/></svg></span><div class="grow"><b>Fotos das corridas</b><span class="mut">Prints que o app guardou</span></div><svg class="chev" width="20" height="20"><use href="#i-chev"/></svg></div>
+              <div class="li"><span class="tile" style="font-weight:800;font-size:14px">R$</span><div class="grow"><b>Ganhos detalhados</b><span class="mut">Por dia, por app, por hora</span></div><svg class="chev" width="20" height="20"><use href="#i-chev"/></svg></div>
+            </div>
+          </section>
+        </div>
+        <nav class="nav" aria-label="Áreas do app">
+          <a href="#tela-inicio" aria-label="Início"><svg width="22" height="22"><use href="#i-home"/></svg></a>
+          <a href="#tela-filtros" aria-label="Filtros"><svg width="22" height="22"><use href="#i-filt"/></svg></a>
+          <a href="#tela-zonas" aria-label="Zonas"><svg width="22" height="22"><use href="#i-pin"/></svg></a>
+          <a class="on" href="#tela-hist" aria-current="page"><svg width="22" height="22"><use href="#i-clock"/></svg>Histórico</a>
+          <a href="#tela-ajustes" aria-label="Ajustes"><svg width="22" height="22"><use href="#i-gear"/></svg></a>
+        </nav>
+      </div>
+    </div>
+
+    <!-- AJUSTES -->
+    <div class="ph-wrap a-ajustes" id="tela-ajustes">
+      <div class="ph-name">Ajustes</div>
+      <div class="phone">
+        <div class="scroll">
+          <header class="hdr">
+            <div class="ttl"><div class="ico"><svg width="26" height="26"><use href="#i-gear"/></svg></div><div><h3>Ajustes</h3><p>Conta e como o app funciona</p></div></div>
+            <div style="background:#fff;border-radius:18px;padding:14px 16px;display:flex;align-items:center;gap:12px">
+              <span style="width:44px;height:44px;border-radius:22px;background:var(--t);color:var(--k);display:flex;align-items:center;justify-content:center"><svg width="22" height="22"><use href="#i-user"/></svg></span>
+              <div style="flex:1"><b style="font-size:16px">Sua conta</b><div class="mut">Plano [SEU PLANO] · até [DATA]</div></div>
+              <svg class="chev" width="20" height="20"><use href="#i-chev"/></svg>
+            </div>
+          </header>
+          <section class="pad">
+            <div class="lbl">COMO O APP AGE</div>
+            <div class="list">
+              <div class="li"><span class="tile"><svg width="20" height="20"><use href="#i-apps"/></svg></span><div class="grow"><b>Apps de corrida</b><span class="mut">Quais o app vigia</span></div><svg class="chev" width="20" height="20"><use href="#i-chev"/></svg></div>
+              <div class="li"><span class="tile"><svg width="20" height="20"><use href="#i-tool"/></svg></span><div class="grow"><b>Ações automáticas</b><span class="mut">Recusar e aceitar sozinho</span></div><button class="sw" aria-label="Ações automáticas ligadas"></button></div>
+              <div class="li"><span class="tile"><svg width="20" height="20"><use href="#i-shield"/></svg></span><div class="grow"><b>Permissões e bateria</b><span class="mut">Tudo certo</span></div><svg class="chev" width="20" height="20"><use href="#i-chev"/></svg></div>
+            </div>
+            <div class="lbl">APP</div>
+            <div class="list">
+              <div class="li"><span class="tile"><svg width="20" height="20"><use href="#i-moon"/></svg></span><div class="grow"><b>Aparência</b><span class="mut">Tema claro · card médio</span></div><svg class="chev" width="20" height="20"><use href="#i-chev"/></svg></div>
+              <div class="li"><span class="tile"><svg width="20" height="20"><use href="#i-tool"/></svg></span><div class="grow"><b>Diagnóstico</b><span class="mut">Se algo não estiver lendo</span></div><svg class="chev" width="20" height="20"><use href="#i-chev"/></svg></div>
+              <div class="li"><span class="tile"><svg width="20" height="20"><use href="#i-info"/></svg></span><div class="grow"><b>Sobre e ajuda</b><span class="mut">Versão 3.37</span></div><svg class="chev" width="20" height="20"><use href="#i-chev"/></svg></div>
+            </div>
+          </section>
+        </div>
+        <nav class="nav" aria-label="Áreas do app">
+          <a href="#tela-inicio" aria-label="Início"><svg width="22" height="22"><use href="#i-home"/></svg></a>
+          <a href="#tela-filtros" aria-label="Filtros"><svg width="22" height="22"><use href="#i-filt"/></svg></a>
+          <a href="#tela-zonas" aria-label="Zonas"><svg width="22" height="22"><use href="#i-pin"/></svg></a>
+          <a href="#tela-hist" aria-label="Histórico"><svg width="22" height="22"><use href="#i-clock"/></svg></a>
+          <a class="on" href="#tela-ajustes" aria-current="page"><svg width="22" height="22"><use href="#i-gear"/></svg>Ajustes</a>
+        </nav>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

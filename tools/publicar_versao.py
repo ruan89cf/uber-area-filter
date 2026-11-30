@@ -34,7 +34,7 @@ def main():
     ap.add_argument("--notas", required=True)
     ap.add_argument("--obrigatoria", action="store_true")
     ap.add_argument("--escondida", action="store_true")
-    ap.add_argument("--apk", default=str(ROOT / "app/build/outputs/apk/release/app-release.apk"))
+    ap.add_argument("--apk", default=str(ROOT / "app/build/outputs/apk/sideload/release/app-sideload-release.apk"))
     a = ap.parse_args()
 
     gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")

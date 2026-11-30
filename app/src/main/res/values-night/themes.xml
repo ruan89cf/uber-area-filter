@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tema do Ligeirinho (modo escuro): mesma base, icones claros nas barras do sistema -->
+    <style name="Theme.FiltroInteligente" parent="Base.Theme.Filtro">
+        <item name="android:statusBarColor">@color/fi_background</item>
+        <item name="android:navigationBarColor">@color/fi_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

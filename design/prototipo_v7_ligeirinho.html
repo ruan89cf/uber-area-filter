@@ -1,0 +1,1689 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ligeirinho — Protótipo V7 (revisão do V6)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Comfortaa:wght@700&display=swap">
+<style>
+/* =====================================================================
+   Página (fora do celular)
+   ===================================================================== */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#E7EBF1;color:#0F172A;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;margin:0;text-align:inherit}
+button:disabled{cursor:default}
+input,select{font:inherit}
+:focus-visible{outline:3px solid #60A5FA;outline-offset:2px}
+.tnum{font-variant-numeric:tabular-nums}
+.page{max-width:1380px;margin:0 auto;padding:24px 20px 64px}
+.kicker{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#9D1C47;background:#FDE7EF;border-radius:999px;padding:4px 10px;margin-bottom:8px}
+.top h1{font-size:28px;font-weight:800;letter-spacing:-.02em;margin:0}
+.top p{margin:6px 0 0;color:#475569;font-size:14.5px;line-height:1.5;max-width:820px}
+.controls{margin:18px 0 22px;background:#fff;border:1px solid #DCE2EA;border-radius:18px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.ctl-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ctl-label{font-size:11.5px;font-weight:800;color:#64748B;text-transform:uppercase;letter-spacing:.06em;width:140px;flex:none}
+.ctl{height:34px;padding:0 12px;border-radius:10px;background:#F4F6FA;border:1px solid #D5DCE6;font-size:13px;font-weight:600;color:#1E293B}
+.ctl:hover{background:#EBEFF5}
+.ctl.on{background:#0F172A;color:#fff;border-color:#0F172A}
+.layout{display:grid;grid-template-columns:424px minmax(0,1fr);gap:28px;align-items:start}
+@media (max-width:1140px){.layout{grid-template-columns:1fr}}
+.col-phone{position:sticky;top:16px}
+@media (max-width:1140px){.col-phone{position:static}}
+.col-side{display:flex;flex-direction:column;gap:18px;min-width:0}
+.panel{background:#fff;border:1px solid #DCE2EA;border-radius:20px;padding:18px 20px}
+.panel h2{font-size:17px;font-weight:800;margin:0;letter-spacing:-.01em}
+.panel .lead{margin:4px 0 0;color:#475569;font-size:13.5px;line-height:1.5}
+.panel-top{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:flex-start;margin-bottom:14px}
+.sim-sum{font-size:12.5px;font-weight:700;background:#F1F4F8;border:1px solid #DCE2EA;border-radius:10px;padding:6px 10px;color:#334155}
+.flash{animation:flash 1.2s ease-out}
+@keyframes flash{0%{box-shadow:0 0 0 0 rgba(37,99,235,.55)}100%{box-shadow:0 0 0 18px rgba(37,99,235,0)}}
+
+/* Decisão */
+.decision{border:2px solid #F2B8C9;background:#FFF9FB}
+.dec-tag{display:inline-block;font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#9D1C47;background:#FDE7EF;border-radius:8px;padding:3px 8px;margin-bottom:8px}
+.decision p,.decision li{font-size:14px;line-height:1.55;color:#1E293B}
+.decision p{margin:8px 0}
+.decision ul{margin:6px 0 8px;padding-left:20px}
+.dec-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.dec-btn{border:1.5px solid #D5DCE6;background:#fff;border-radius:12px;padding:10px 12px;font-size:13.5px;font-weight:700;text-align:left;max-width:330px}
+.dec-btn small{display:block;font-weight:500;color:#475569;margin-top:2px;font-size:12.5px;line-height:1.4}
+.dec-btn.on{border-color:#0F172A;background:#0F172A;color:#fff}
+.dec-btn.on small{color:#CBD5E1}
+
+/* O que mudou */
+.changes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+@media (max-width:760px){.changes{grid-template-columns:1fr}}
+.chg{background:#F6F8FB;border:1px solid #E2E8F0;border-radius:14px;padding:12px 14px}
+.chg h3{font-size:14px;font-weight:800;margin:0 0 6px}
+.chg ul{margin:0;padding-left:18px}
+.chg li{font-size:13px;line-height:1.5;color:#334155;margin:3px 0}
+.chg b{color:#0F172A}
+
+/* Prévia do card na corrida */
+.sim-wrap{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.sim-stage{position:relative;width:340px;height:600px;border-radius:32px;overflow:hidden;border:8px solid #0A0D14;background:#E4E8EE;flex:none}
+.sim-stage.night{background:#11151C}
+.stage-map{position:absolute;inset:0;width:100%;height:100%}
+.stage-top{position:absolute;left:10px;right:10px;top:12px}
+.stage-msg{background:rgba(15,23,42,.88);color:#fff;font-size:13px;font-weight:700;border-radius:12px;padding:10px 12px;text-align:center}
+.stage-cap{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:11px;font-weight:700;color:rgba(71,85,105,.85)}
+.sim-stage.night .stage-cap{color:rgba(148,163,184,.8)}
+.bubble{position:absolute;right:12px;top:330px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;letter-spacing:.02em;border:3px solid #fff;box-shadow:0 0 0 3px rgba(15,23,42,.9),0 10px 20px rgba(0,0,0,.35);transition:transform .12s}
+.bubble:active{transform:scale(.92)}
+.bubble.s-on{background:#047857}.bubble.s-pause{background:#B45309}.bubble.s-off{background:#475569}
+.bubble small{position:absolute;bottom:-24px;left:50%;transform:translateX(-50%);font-size:11px;color:#0F172A;background:#fff;border-radius:6px;padding:1px 6px;font-weight:800;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.sim-side{flex:1;min-width:250px;display:flex;flex-direction:column;gap:8px}
+.sim-label{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#64748B;margin-top:4px}
+.sim-rides{display:flex;flex-direction:column;gap:6px}
+.sim-ride{display:flex;flex-direction:column;gap:3px;padding:9px 11px;border-radius:12px;border:1px solid #DCE2EA;background:#F8FAFC}
+.sim-ride:hover{background:#F1F4F8}
+.sim-ride.on{border-color:#2563EB;box-shadow:0 0 0 2px rgba(37,99,235,.25);background:#fff}
+.sim-ride-t{font-size:13px;font-weight:600;color:#0F172A}
+.sim-ride-s{font-size:12px;color:#64748B}
+.sim-tag{align-self:flex-start;font-size:11px;font-weight:800;letter-spacing:.03em;padding:2px 7px;border-radius:7px}
+.sim-tag.ok{background:#DCFCE7;color:#166534}.sim-tag.bad{background:#FFE4E6;color:#9F1239}.sim-tag.warn{background:#FFEDD5;color:#9A3412}.sim-tag.inter{background:#EDE9FE;color:#5B21B6}
+.sim-swatches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.mini{border-radius:10px;padding:8px 10px;display:flex;align-items:center;gap:8px;color:#fff;font-size:12.5px;font-weight:700;border-left:5px solid}
+.mini i{font-style:normal;width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:12px}
+
+/* Card na corrida (igual ao card real do app) */
+.rc{position:relative;border-radius:18px;overflow:hidden;color:var(--rc-text);background:linear-gradient(180deg,var(--rc-bg),var(--rc-bg2));box-shadow:0 14px 30px rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.08);font-family:Inter,system-ui,sans-serif}
+.rc-bar{position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--rc-acc)}
+.rc-body{padding:12px 13px 11px 17px;display:flex;flex-direction:column;gap:5px}
+.rc-r1{display:flex;align-items:center;gap:7px}
+.rc-app{font-size:10.5px;font-weight:900;padding:2px 6px;border-radius:6px;letter-spacing:.04em;flex:none}
+.rc-app.a99{background:#FFD43B;color:#111}.rc-app.auber{background:#fff;color:#111}
+.rc-glyph{width:22px;height:22px;border-radius:50%;background:var(--rc-acc);color:#0B0D10;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:13px;flex:none}
+.rc-title{font-size:14px;font-weight:800;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-pill{font-size:10px;font-weight:900;letter-spacing:.04em;padding:4px 8px;border-radius:999px;border:1.5px solid var(--rc-acc);color:var(--rc-acc);display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none}
+.rc-pill i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.rc-pill.fill{background:var(--rc-acc);color:#0B0D10}
+.rc-r2{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:1px}
+.rc-price{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.rc-hour{font-size:26px;font-weight:800;color:var(--rc-acc);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.rc-price small,.rc-hour small{font-size:13px;opacity:.72;font-weight:600;margin-left:1px}
+.rc-sub{font-size:12.5px;color:var(--rc-subc);font-variant-numeric:tabular-nums}
+.rc-sub b{color:var(--rc-text);font-weight:700}.rc-sub b.pos{color:#86EFAC}.rc-sub b.neg{color:#FCA5A5}
+.rc-div{height:1px;background:rgba(255,255,255,.12);margin:3px 0}
+.rc-ck{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:12.5px}
+.rc-ck.col{flex-direction:column}
+.rc-ck .f{color:#FFB4B4;font-weight:700}.rc-ck .o{color:var(--rc-subc)}
+.rc-addr{font-size:12.5px;color:var(--rc-subc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-addr b{color:var(--rc-text);font-weight:700}.rc-addr.f b{color:#FFB4B4}
+.rc-quick{align-self:flex-start;margin-top:3px;font-size:12px;font-weight:800;padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2)}
+.rc-time{height:4px;background:rgba(255,255,255,.12)}
+.rc-time span{display:block;height:100%;background:var(--rc-acc);transform-origin:left;animation:shrink linear forwards}
+@keyframes shrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.rc-compact .rc-price,.rc-compact .rc-hour{font-size:22px}
+.rc-large .rc-title{font-size:16.5px}
+.rc-large .rc-price,.rc-large .rc-hour{font-size:31px}
+.rc-large .rc-sub,.rc-large .rc-ck,.rc-large .rc-addr{font-size:14.5px}
+.rc-large .rc-addr{white-space:normal}
+.rc-large .rc-pill{font-size:11px}
+
+/* =====================================================================
+   Celular
+   ===================================================================== */
+.device{width:404px;margin:0 auto;padding:10px;border-radius:52px;background:#0A0D14;box-shadow:0 30px 60px rgba(15,23,42,.28);position:relative}
+.cam{position:absolute;top:21px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#000;z-index:90;box-shadow:inset 0 0 0 2px #1a1f2b}
+.screen{height:844px;border-radius:42px;overflow:hidden;position:relative;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font-size:14px;transition:background .2s,color .2s}
+.screen.t-light{--bg:#F7F9FC;--card:#FFFFFF;--elev:#EEF2F8;--dock:#FFFFFF;--border:#E2E8F0;--border-strong:#CBD5E1;--text:#0F172A;--muted:#5B677D;--ok:#047857;--ok-fill:#047857;--ok-soft:#ECFDF5;--ok-border:#A7F3D0;--warn:#B45309;--warn-fill:#B45309;--warn-soft:#FFF8EB;--warn-border:#FCD9A0;--bad:#BE123C;--bad-fill:#BE123C;--bad-soft:#FFF1F2;--bad-border:#FECDD3;--inter:#6D28D9;--inter-soft:#F3EEFF;--pink:#D6336F;--track:#CBD5E1;--shadow:0 1px 2px rgba(15,23,42,.05);--scrim:rgba(15,23,42,.52);--toast-bg:#0F172A;--toast-fg:#F8FAFC;--toast-link:#93C5FD}
+.screen.t-dark{--bg:#080A0F;--card:#0E121B;--elev:#181E2B;--dock:#0B0E15;--border:#1E2636;--border-strong:#2C374C;--text:#F4F7FC;--muted:#93A0B8;--ok:#34D399;--ok-fill:#047857;--ok-soft:rgba(16,185,129,.12);--ok-border:rgba(52,211,153,.35);--warn:#FBBF24;--warn-fill:#B45309;--warn-soft:rgba(245,158,11,.12);--warn-border:rgba(251,191,36,.35);--bad:#FB7185;--bad-fill:#BE123C;--bad-soft:rgba(244,63,94,.13);--bad-border:rgba(251,113,133,.38);--inter:#C4B5FD;--inter-soft:rgba(139,92,246,.16);--pink:#F45B90;--track:#2A3447;--shadow:none;--scrim:rgba(0,0,0,.62);--toast-bg:#1B2231;--toast-fg:#F4F7FC;--toast-link:#93C5FD}
+.screen.t-light.p-cobalt{--primary:#2563EB;--primary-fill:#2563EB;--primary-soft:#EAF1FF;--primary-border:#BCD0FA}
+.screen.t-light.p-navy{--primary:#2A4A7F;--primary-fill:#2A4A7F;--primary-soft:#E9EEF6;--primary-border:#B7C6DE}
+.screen.t-dark.p-cobalt{--primary:#60A5FA;--primary-fill:#2563EB;--primary-soft:rgba(59,130,246,.16);--primary-border:rgba(96,165,250,.42)}
+.screen.t-dark.p-navy{--primary:#9DB8E8;--primary-fill:#3A5F9E;--primary-soft:rgba(122,156,214,.15);--primary-border:rgba(157,184,232,.38)}
+
+.statusbar{height:40px;padding:12px 26px 0;display:flex;justify-content:space-between;font-size:13px;font-weight:700;flex:none}
+.statusbar .sb-r{color:var(--muted);font-weight:600}
+.content{flex:1;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+.content::-webkit-scrollbar{display:none}
+.nav{flex:none;height:74px;display:flex;gap:4px;padding:8px 10px 14px;background:var(--dock);border-top:1px solid var(--border)}
+.nav button{flex:1;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font-size:12px;font-weight:700}
+.nav button.on{color:var(--primary);background:var(--primary-soft)}
+
+.ic{width:20px;height:20px;flex:none}
+.i12{width:12px;height:12px}.i14{width:14px;height:14px}.i16{width:16px;height:16px}.i18{width:18px;height:18px}.i22{width:22px;height:22px}
+.mut{color:var(--muted)}.pri{color:var(--primary)}.okt{color:var(--ok)}
+
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 16px 6px;min-height:52px}
+.hdr-t{font-size:16px;font-weight:800}
+.page-title{font-size:24px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+.page-sub{font-size:13px;color:var(--muted);margin-top:2px}
+.wordmark{font-family:Comfortaa,Inter,sans-serif;font-weight:700;font-size:23px;letter-spacing:-.01em;color:var(--text);line-height:1}
+.wordmark .di{position:relative;display:inline-block}
+.wordmark .di::after{content:"";position:absolute;left:50%;top:-.02em;width:.19em;height:.19em;margin-left:-.095em;border-radius:50%;background:var(--pink)}
+.pill{height:44px;padding:0 14px;border-radius:22px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:700;white-space:nowrap}
+
+.pad{padding:6px 16px 28px;display:flex;flex-direction:column;gap:18px}
+.sec{display:flex;flex-direction:column;gap:8px}
+.sec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;min-height:32px;width:100%}
+.sec-h.toggle{text-align:left}
+.sec-t{font-size:12.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.sec-sub{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;font-weight:500}
+.link{display:inline-flex;align-items:center;gap:2px;min-height:40px;padding:0 4px;font-size:13.5px;font-weight:700;color:var(--primary)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
+.card.dashed{border:1.5px dashed var(--warn-border);background:var(--warn-soft)}
+.card.p16{padding:16px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:60px;width:100%}
+.row + .row,.row + .note-in,.note-in + .row{border-top:1px solid var(--border)}
+.row.col{flex-direction:column;align-items:stretch;gap:10px}
+.row-main{flex:1;min-width:0}
+.row-t{display:block;font-size:14.5px;font-weight:700;line-height:1.3}
+.row-s{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.row-own{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:var(--warn);margin-top:5px}
+.nav-row{text-align:left}
+.nav-row:active,.prow:active{background:var(--elev)}
+.lead-ic{width:40px;height:40px;border-radius:12px;background:var(--primary-soft);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.note-in{display:flex;gap:8px;align-items:flex-start;padding:12px 16px;font-size:12.5px;line-height:1.45;color:var(--muted);background:var(--elev)}
+.note{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.45;color:var(--muted);background:var(--elev);border-radius:12px;padding:10px 12px;width:100%}
+.note b{color:var(--text)}
+.hint{font-size:12.5px;color:var(--muted);margin:10px 4px 0;line-height:1.45}
+
+.sw{width:52px;height:32px;border-radius:16px;background:var(--track);position:relative;flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.28);transition:transform .15s}
+.sw.on{background:var(--ok-fill)}
+.sw.on::after{transform:translateX(20px)}
+.sw:disabled{opacity:.38}
+.val{height:40px;min-width:64px;padding:0 12px;border-radius:12px;background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border);font-weight:800;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.val.off,.val:disabled{background:var(--elev);color:var(--muted);border-color:var(--border)}
+
+.seg{display:flex;gap:4px;padding:4px;background:var(--elev);border:1px solid var(--border);border-radius:14px}
+.seg button{flex:1;min-height:40px;padding:0 6px;border-radius:10px;font-size:13.5px;font-weight:700;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;gap:5px;text-align:center;line-height:1.15}
+.seg button.on{background:var(--card);color:var(--primary);box-shadow:var(--shadow),inset 0 0 0 1.5px var(--primary-border)}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0}
+.chips::-webkit-scrollbar{display:none}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+.chips.center{justify-content:center;flex-wrap:wrap}
+.chip{height:40px;padding:0 14px;border-radius:20px;background:var(--card);border:1px solid var(--border);font-size:13.5px;font-weight:700;color:var(--muted);white-space:nowrap;display:inline-flex;align-items:center;gap:6px;flex:none}
+.chip.on{background:var(--primary-soft);color:var(--primary);border-color:var(--primary)}
+.btn{min-height:48px;padding:0 18px;border-radius:14px;font-size:14.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+.btn.sm{min-height:40px;padding:0 14px;font-size:13.5px;border-radius:12px}
+.btn.primary{background:var(--primary-fill);color:#fff}
+.btn.primary:disabled{opacity:.4}
+.btn.tonal{background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border)}
+.btn.ghost{background:var(--elev);color:var(--text);border:1px solid var(--border)}
+.btn.danger{background:var(--bad-soft);color:var(--bad);border:1px solid var(--bad-border)}
+.btn.danger-fill{background:var(--bad-fill);color:#fff}
+.btn.text-danger{color:var(--bad);min-height:44px}
+.btn.block{width:100%}
+.btn:disabled{opacity:.45}
+.btns{display:flex;gap:8px}
+.btns.two>*{flex:1}
+.btns.grow{width:100%}
+.card-actions{padding:4px 16px 16px;display:flex;flex-direction:column;gap:8px}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:800;padding:3px 8px;border-radius:8px;white-space:nowrap;vertical-align:middle}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}.badge.bad{background:var(--bad-soft);color:var(--bad)}.badge.warn{background:var(--warn-soft);color:var(--warn)}.badge.pri{background:var(--primary-soft);color:var(--primary)}.badge.mut{background:var(--elev);color:var(--muted)}.badge.inter{background:var(--inter-soft);color:var(--inter)}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+
+.banner{margin:0 16px 8px;border-radius:16px;padding:12px 12px 12px 14px;display:flex;align-items:center;gap:10px;border:1px solid}
+.banner.warn{background:var(--warn-soft);border-color:var(--warn-border)}
+.banner.pri{background:var(--primary-soft);border-color:var(--primary-border)}
+.banner-t{font-size:14px;font-weight:800}
+.banner-s{font-size:12.5px;color:var(--muted);margin-top:1px;line-height:1.35}
+
+/* Operar */
+.hero{border-radius:22px;padding:14px;border:1px solid var(--border);background:var(--card);display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}
+.hero.on{background:var(--ok-soft);border-color:var(--ok-border)}
+.hero.pause,.hero.warn{background:var(--warn-soft);border-color:var(--warn-border)}
+.hero-top{display:flex;gap:12px;align-items:flex-start;padding:2px 2px 0}
+.hero .dot{width:12px;height:12px;border-radius:50%;margin-top:6px;flex:none;background:var(--muted)}
+.hero.on .dot{background:var(--ok-fill);box-shadow:0 0 0 4px rgba(4,120,87,.18)}
+.hero.pause .dot,.hero.warn .dot{background:var(--warn-fill);box-shadow:0 0 0 4px rgba(180,83,9,.18)}
+.hero-t{font-size:19px;font-weight:800;letter-spacing:-.01em}
+.hero-s{font-size:13.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.state-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px;border-radius:16px;background:var(--card);border:1px solid var(--border)}
+.state-seg button{min-height:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:800;color:var(--muted)}
+.state-seg button.sel.s-on{background:var(--ok-fill);color:#fff}
+.state-seg button.sel.s-pause{background:var(--warn-fill);color:#fff}
+.state-seg button.sel.s-off{background:var(--text);color:var(--card)}
+.today{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 4px 0;border-top:1px solid var(--border);font-size:13.5px;color:var(--muted);text-align:left;width:100%}
+.today b{color:var(--text)}
+.today .grow{flex:1;min-width:0}
+.today-l{font-weight:800;color:var(--text)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pcard{text-align:left;padding:12px;border-radius:18px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);min-height:88px;display:flex;flex-direction:column;gap:6px}
+.pcard.on{border:2px solid var(--primary);background:var(--primary-soft);padding:11px}
+.pcard-h{display:flex;align-items:center;gap:7px;color:var(--muted)}
+.pcard.on .pcard-h{color:var(--primary)}
+.pcard-n{font-size:14px;font-weight:800;color:var(--text);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard.on .pcard-n{color:var(--primary)}
+.check{width:22px;height:22px;border-radius:50%;background:var(--primary-fill);color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.pcard-v{font-size:19px;font-weight:800;letter-spacing:-.01em}
+.pcard-v small,.metric-v small{font-size:12.5px;font-weight:600;color:var(--muted);margin-left:1px}
+.pcard-s{font-size:12.5px;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.region{display:flex;align-items:center;gap:12px;padding:14px}
+.radar{width:58px;height:58px;border-radius:14px;border:1px solid var(--border-strong);flex:none;display:block}
+.region-n{font-size:15.5px;font-weight:800;line-height:1.25}
+.home-btn{min-width:72px;min-height:58px;padding:6px 10px;border-radius:14px;background:var(--elev);border:1px solid var(--border);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:800;flex:none}
+.home-btn.on{background:var(--warn-fill);color:#fff;border-color:transparent}
+.rail{display:flex;gap:4px;padding:8px;border-top:1px solid var(--border);background:var(--elev);overflow-x:auto;scrollbar-width:none}
+.rail button{flex:1;min-height:40px;padding:0 12px;border-radius:12px;font-size:13.5px;font-weight:700;color:var(--muted);white-space:nowrap}
+.rail button.on{background:var(--card);color:var(--primary);box-shadow:var(--shadow),inset 0 0 0 1.5px var(--primary-border)}
+.metas-h{display:flex;align-items:center;gap:10px;padding:12px 16px}
+.metrics{display:grid;grid-template-columns:1fr 1fr}
+.metric{text-align:left;padding:12px 16px;min-height:78px;border-top:1px solid var(--border)}
+.metric:nth-child(odd){border-right:1px solid var(--border)}
+.metric-l{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12.5px;font-weight:700;color:var(--muted)}
+.metric-v{display:block;font-size:24px;font-weight:800;letter-spacing:-.02em;margin-top:4px}
+.metric.off .metric-v{color:var(--muted);font-size:20px}
+.flags{display:flex;align-items:center;gap:8px;width:100%;padding:11px 16px;border-top:1px solid var(--border);background:var(--elev);font-size:12.5px;font-weight:600;color:var(--muted);text-align:left;min-height:48px}
+.flags span{flex:1;min-width:0;line-height:1.45}
+.flags b{color:var(--text)}
+.st-ic{width:30px;height:30px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.st-ic.ok{background:var(--ok-soft);color:var(--ok)}.st-ic.bad{background:var(--bad-soft);color:var(--bad)}.st-ic.warn{background:var(--warn-soft);color:var(--warn)}
+
+/* Zonas */
+.map{position:relative;height:208px;border-bottom:1px solid var(--border)}
+.map>svg{width:100%;height:100%;display:block}
+.map-fab{position:absolute;left:12px;bottom:12px;min-height:40px;padding:0 14px;border-radius:20px;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;color:#fff;background:rgba(15,23,42,.9);border:1px solid rgba(255,255,255,.18);box-shadow:0 6px 16px rgba(0,0,0,.25)}
+.map-fab.warn{background:#B45309}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{display:inline-flex;align-items:center;gap:2px;min-height:36px;padding:0 4px 0 12px;border-radius:12px;font-size:13px;font-weight:700;border:1px solid}
+.tag.ok{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-border)}
+.tag.bad{background:var(--bad-soft);color:var(--bad);border-color:var(--bad-border)}
+.tag button{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px}
+.list-l{font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;margin-bottom:8px}
+.list-l.ok{color:var(--ok)}.list-l.bad{color:var(--bad)}
+.empty-t{font-size:13px;color:var(--muted)}
+
+/* Ganhos */
+.kpi-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kpi{font-size:34px;font-weight:800;letter-spacing:-.02em;margin-top:4px}
+.kpi-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);text-align:center}
+.kpi-grid span{display:block;font-size:12px;color:var(--muted);font-weight:600}
+.kpi-grid b{display:block;font-size:15px;font-weight:800;margin-top:2px}
+.bars{display:flex;align-items:flex-end;gap:8px;height:120px;margin:12px 0 10px}
+.bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;height:100%}
+.bar i{display:block;width:100%;border-radius:7px 7px 3px 3px;background:var(--primary-fill);opacity:.72}
+.bar.today i{background:var(--ok-fill);opacity:1}
+.bar span{font-size:11.5px;font-weight:700;color:var(--muted)}
+.bar.today span{color:var(--ok)}
+.bar em{font-style:normal;font-size:11px;color:var(--muted);font-weight:600}
+.ride{display:block;width:100%;text-align:left;padding:12px 14px}
+.ride-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.ride-h .grow{flex:1}
+.app{font-size:11px;font-weight:900;padding:2px 7px;border-radius:6px;letter-spacing:.03em}
+.app.a99{background:#FFD43B;color:#111}.app.auber{background:#111;color:#fff}
+.t-dark .app.auber{background:#fff;color:#111}
+.list{display:flex;flex-direction:column;gap:10px}
+.fixed{display:flex;gap:12px;align-items:flex-start;padding:14px}
+.avatar{width:44px;height:44px;border-radius:14px;background:var(--primary-fill);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;flex:none}
+.avatar.lg{width:58px;height:58px;border-radius:18px;font-size:22px}
+.icon-btn{width:44px;height:44px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);background:var(--elev);border:1px solid var(--border);flex:none}
+.icon-btn.danger{color:var(--bad);background:var(--bad-soft);border-color:var(--bad-border)}
+.empty{padding:22px 18px;text-align:center;font-size:13.5px;color:var(--muted);line-height:1.5}
+.empty b{display:block;color:var(--text);font-size:15px;margin-bottom:4px}
+
+/* Ajustes */
+.p-ic{width:44px;height:44px;border-radius:14px;background:var(--elev);color:var(--muted);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.p-ic.live{background:var(--ok-soft);color:var(--ok)}.p-ic.def{background:var(--primary-soft);color:var(--primary)}
+.prow{text-align:left}
+.swatches{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.swatch{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 10px;border-radius:14px;background:var(--elev);border:1px solid var(--border);text-align:left;font-size:13.5px;font-weight:700}
+.swatch .sw-box{width:34px;height:34px;border-radius:10px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:#0B0D10;font-weight:900;font-size:14px;position:relative;overflow:hidden}
+.version{text-align:center;font-size:12.5px;color:var(--muted);padding:6px 0 4px}
+
+/* Perfil */
+.prof{display:flex;gap:14px;align-items:center;padding:16px}
+.prof-n{font-size:17px;font-weight:800}
+.prof .badge{margin-top:8px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--border);background:var(--elev);text-align:center}
+.stats div{padding:10px 6px}
+.stats div + div{border-left:1px solid var(--border)}
+.stats span{display:block;font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.stats b{display:block;font-size:13.5px;font-weight:800;margin-top:3px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;border-radius:18px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);min-height:96px;text-align:left}
+.tile b{font-size:14.5px}
+.tile span{font-size:12.5px;color:var(--muted)}
+
+/* Folhas (bottom sheets) */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:60;display:flex;align-items:flex-end}
+.sheet{width:100%;max-height:90%;overflow-y:auto;background:var(--card);color:var(--text);border-radius:26px 26px 0 0;padding:10px 16px 22px;scrollbar-width:none;border-top:1px solid var(--border-strong)}
+.sheet::-webkit-scrollbar{display:none}
+.sheet.enter{animation:up .2s ease-out}
+@keyframes up{from{transform:translateY(28px);opacity:0}to{transform:none;opacity:1}}
+.handle{width:40px;height:4px;border-radius:2px;background:var(--border-strong);margin:0 auto 14px}
+.sheet h3{font-size:18px;font-weight:800;margin:0;letter-spacing:-.01em}
+.sheet .sub{font-size:13px;color:var(--muted);margin:4px 0 0;line-height:1.45}
+.sheet .card{background:var(--card)}
+.sheet-gap{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.grp-t{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:18px 4px 8px}
+.ed-h{display:flex;align-items:center;gap:10px}
+.ed-ic{width:44px;height:44px;border-radius:14px;background:var(--primary-soft);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.field{width:100%;height:50px;border-radius:14px;border:1.5px solid var(--border-strong);background:var(--elev);color:var(--text);padding:0 14px;font-size:15px;font-weight:600}
+.field:focus{outline:none;border-color:var(--primary)}
+.lbl{display:block;font-size:12.5px;font-weight:800;color:var(--muted);margin:0 2px 6px}
+.kp-display{display:flex;align-items:baseline;justify-content:center;gap:4px;margin:18px 0 4px;color:var(--primary)}
+.kp-num{font-size:44px;font-weight:800;letter-spacing:-.02em}
+.kp-aff{font-size:20px;font-weight:700;color:var(--muted)}
+.kp-hint{text-align:center;font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.kp-hint.bad{color:var(--bad);font-weight:700}
+.kp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.kp-key{height:56px;border-radius:14px;background:var(--elev);border:1px solid var(--border);font-size:22px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.kp-key:active{background:var(--primary-soft)}
+.kp-key:disabled{opacity:.3}
+.shot-img{height:170px;border-radius:16px;background:linear-gradient(135deg,var(--elev),var(--border));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:13px;font-weight:700;margin-top:14px}
+.color-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.color-cell{height:52px;border-radius:12px;border:3px solid;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:16px}
+.dots{display:flex;gap:8px;flex-wrap:wrap}
+.dot-btn{width:40px;height:40px;border-radius:50%;border:3px solid transparent;box-shadow:inset 0 0 0 2px rgba(255,255,255,.6)}
+.dot-btn.on{border-color:var(--text)}
+
+/* Aviso rápido (snackbar) */
+#toastHost{position:absolute;left:12px;right:12px;bottom:86px;z-index:80;pointer-events:none}
+.toast{pointer-events:auto;background:var(--toast-bg);color:var(--toast-fg);border-radius:14px;padding:12px 14px;font-size:13.5px;font-weight:600;line-height:1.4;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 12px 30px rgba(0,0,0,.3);animation:up .18s ease-out}
+.toast.warn{box-shadow:inset 4px 0 0 #F59E0B,0 12px 30px rgba(0,0,0,.3)}
+.toast button{color:var(--toast-link);font-weight:800;min-height:36px;padding:0 6px;flex:none}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="kicker">Protótipo V7 · revisão do V6</span>
+    <h1>Ligeirinho — telas revisadas para aplicar no app</h1>
+    <p>Mesma organização do V6 (4 abas, cada opção num lugar só), agora <b>batendo com o app de verdade (3.39)</b> e pensada para usar com o celular no suporte, rodando. Tudo é clicável. Use os seletores abaixo para ver tema, cor, cenários e a decisão pendente.</p>
+  </header>
+
+  <div class="controls" id="controls"></div>
+
+  <div class="layout">
+    <div class="col-phone">
+      <div class="device"><div class="cam"></div>
+        <div id="screen" class="screen t-light p-cobalt">
+          <div class="statusbar"><span class="tnum">20:12</span><span class="sb-r">5G · <span class="tnum">89%</span></span></div>
+          <div id="content" class="content"></div>
+          <nav id="nav" class="nav" aria-label="Abas"></nav>
+          <div id="sheetHost"></div>
+          <div id="toastHost" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-side">
+      <section class="panel" id="simPanel">
+        <div class="panel-top">
+          <div>
+            <h2>Card na corrida (por cima da 99 e da Uber)</h2>
+            <p class="lead">Mesmo layout e mesma regra de cor do card de verdade. Usa a proposta, a região, o estado e as cores escolhidas no celular ao lado. O card e o botão flutuante <b>não mudam</b> no V7; só a prévia ficou fiel.</p>
+          </div>
+          <div class="sim-sum tnum" id="simSummary"></div>
+        </div>
+        <div class="sim-wrap">
+          <div class="sim-stage" id="simStage"></div>
+          <div class="sim-side">
+            <div class="sim-label">Ofertas de teste (toque para ver o card)</div>
+            <div class="sim-rides" id="simRides"></div>
+            <div class="sim-label">Cores escolhidas (Ajustes › Visual)</div>
+            <div class="sim-swatches" id="simSwatches"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel decision">
+        <span class="dec-tag">Decisão sua · muda o comportamento</span>
+        <h2>A proposta deve mexer em “aceitar/recusar sozinho” e na segurança?</h2>
+        <p>Hoje cada proposta guarda 4 chaves e aplica quando você toca nela: <b>Aceitar sozinho</b>, <b>Recusar sozinho</b>, <b>Recusar área de risco (99)</b> e <b>Recusar endereço incerto</b>.</p>
+        <ul>
+          <li>Tocar em <b>Fluxo Rápido</b> desliga o aceite automático e <b>para de recusar a área de risco</b>, sem aviso.</li>
+          <li>Tocar em <b>Seletivo</b> ou <b>Noite Segura</b> liga “recusar endereço incerto”.</li>
+          <li>O que você muda em Ajustes › Motor ou em Zonas › Segurança volta ao valor da proposta na próxima troca.</li>
+        </ul>
+        <p><b>Sugestão do V7:</b> essas 4 ficam só em Ajustes › Motor e Zonas › Segurança. A proposta cuida de valores, distância, passageiro e trânsito.</p>
+        <div class="dec-btns" id="decBtns"></div>
+      </section>
+
+      <section class="panel">
+        <h2>O que mudou do V6 para o V7</h2>
+        <div class="changes">
+          <div class="chg">
+            <h3>1. Igual ao app de verdade</h3>
+            <ul>
+              <li>Só aparece opção que existe no app, com o mesmo nome. Ex.: roxo = <b>Entre zonas</b> e amarelo = <b>Volta à área</b> (no V6 era “Favorito” e “Fora da área”).</li>
+              <li>“Exigir mesma zona” virou <b>Permitir corridas entre zonas</b>, como no app. “Pausa rápida” virou <b>Botão OFF fica na tela</b>.</li>
+              <li>Saíram as chaves que o app esconde por causa da regra “fora da zona, nem 1 metro”: Av. Brasil ímpar, “aceitar entrando na área” e “card amarelo fora”.</li>
+              <li>Entraram as que faltavam: <b>Diesel</b>, a trava entre apps (<b>só não aceitar</b> ou <b>recusar tudo</b>), <b>escolher as zonas</b> do aceite entre zonas, <b>uma cor por zona</b>, “Termine de configurar” e os avisos de teste grátis e de versão nova.</li>
+              <li>Favoritos virou <b>Fixos</b> (passageiros com horário), como no app. O perfil perdeu as chaves inventadas (backup automático e aviso de atualização).</li>
+            </ul>
+          </div>
+          <div class="chg">
+            <h3>2. Feito para usar na rua</h3>
+            <ul>
+              <li>Toque mínimo de <b>48 px</b> e letras maiores. Nada de texto de 11 px.</li>
+              <li><b>Ligado · Pausa · Desligado</b> em 3 botões claros. Saiu o botão “Ligado” que desligava quando tocado.</li>
+              <li>Valores: toque no número e digite no <b>teclado numérico</b>, com atalhos (R$ 25, 30, 36…). Saiu o “toque no azul para ligar/desligar a regra”: agora cada regra tem a sua chave.</li>
+              <li><b>Desfazer</b> depois de trocar proposta, apagar ou remover algo, e confirmação antes de apagar fotos.</li>
+              <li>Linha <b>Hoje</b> no topo de Operar (só leitura; abre Ganhos).</li>
+              <li>Barra de abas com o <b>nome em todas</b> (hoje só a aba aberta mostra o nome).</li>
+            </ul>
+          </div>
+          <div class="chg">
+            <h3>3. Um nome e um lugar para cada coisa</h3>
+            <ul>
+              <li>“Preset” virou <b>Proposta</b> em todo lugar (Operar já falava “Proposta ativa”).</li>
+              <li>O liga/desliga das fotos fica só em <b>Ganhos › Corridas</b>. Hoje o app repete esse atalho no topo de Ganhos.</li>
+              <li>Combustível: tipo, preço e consumo da moto e do carro juntos em <b>Ajustes › Motor</b>. A pílula do topo só troca o veículo.</li>
+              <li>Renomear e excluir região num botão <b>Gerenciar</b> (antes: segurar o chip, que ninguém descobre).</li>
+            </ul>
+          </div>
+          <div class="chg">
+            <h3>4. Cores e leitura</h3>
+            <ul>
+              <li>No tema claro, verde, amarelo e vermelho de texto ficaram mais escuros e passam no contraste AA. Antes, o verde #059669 sobre branco dava 3,8:1.</li>
+              <li>CSS próprio, sem Tailwind de servidor externo: cada cor do protótipo é um token igual ao <code>colors.xml</code>, o que facilita aplicar.</li>
+              <li>Opção de testar o <b>azul-marinho da logo</b> como cor principal, para combinar com o ícone.</li>
+              <li>O botão flutuante saiu de dentro da tela do app. Ele só aparece por cima da 99 e da Uber, e está na prévia ao lado.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* =====================================================================
+   Utilidades
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = v => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
+const moneyInt = v => 'R$ ' + Math.round(v);
+const dec = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
+const clone = o => JSON.parse(JSON.stringify(o));
+const street = a => String(a).split(',')[0].replace(/\s*\(.*?\)\s*/g, '').trim();
+const fuelUnit = t => t === 'GNV' ? 'm³' : t === 'Elétrico' ? 'kWh' : 'L';
+const fuelUnitLong = t => t === 'GNV' ? 'm³' : t === 'Elétrico' ? 'kWh' : 'litro';
+const fuelNoun = t => ({ Etanol: 'etanol', Diesel: 'diesel', GNV: 'GNV', 'Elétrico': 'energia' }[t] || 'gasolina');
+const vehicleLabel = v => v === 'moto' ? 'Moto' : 'Carro';
+
+/* =====================================================================
+   Ícones (traço, sem emoji)
+   ===================================================================== */
+const ICONS = {
+  moto: '<circle cx="5.5" cy="17.5" r="3"/><circle cx="18.5" cy="17.5" r="3"/><path d="M8.5 17.5h4l2.5-6h3.5"/><path d="M12 11.5h3l1.5-3.5H14"/><path d="M6 14.5l3.5-3.5h3"/>',
+  car: '<path d="M5 17h14v-5l-2-4.5H7L5 12v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/><path d="M5 12h14"/>',
+  bolt: '<path d="M13 2L4.5 13.5H12L11 22l8.5-11.5H12L13 2z"/>',
+  flame: '<path d="M12 2.5c2.5 3.2 5.5 5.6 5.5 10a5.5 5.5 0 11-11 0c0-2.1.8-4 2-5.5.4 1.6 1.5 2.5 2.5 2.5 0-2.5.4-4.7 1-7z"/>',
+  shield: '<path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.5-3.8"/>',
+  scale: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/>',
+  moon: '<path d="M20.5 14.5A8.5 8.5 0 019.5 3.5a8.5 8.5 0 1011 11z"/>',
+  map: '<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5V6.5z"/><path d="M9 4v13.5M15 6.5V20"/>',
+  home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-6h4v6"/>',
+  power: '<path d="M12 3v8"/><path d="M17.5 6.8a7.5 7.5 0 11-11 0"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2.5"/>',
+  star: '<polygon points="12,3 14.9,8.9 21.4,9.8 16.7,14.4 17.8,20.9 12,17.8 6.2,20.9 7.3,14.4 2.6,9.8 9.1,8.9"/>',
+  wallet: '<path d="M4 7.5A2.5 2.5 0 016.5 5H18v3"/><rect x="4" y="8" width="16" height="11" rx="2.5"/><circle cx="16" cy="13.5" r="1.2" fill="currentColor"/>',
+  chart: '<path d="M4 20h16"/><rect x="6" y="11" width="3" height="6" rx=".8"/><rect x="11" y="7" width="3" height="10" rx=".8"/><rect x="16" y="4" width="3" height="13" rx=".8"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 13l4 4L19 7"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  chevronRight: '<path d="M9 6l6 6-6 6"/>',
+  chevronLeft: '<path d="M15 6l-6 6 6 6"/>',
+  chevronDown: '<path d="M6 9l6 6 6-6"/>',
+  chevronUp: '<path d="M6 15l6-6 6 6"/>',
+  sliders: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="18" r="2" fill="currentColor"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
+  pencil: '<path d="M4 20h4L18.5 9.5a2.12 2.12 0 00-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  download: '<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/>',
+  crown: '<path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z"/>',
+  sparkles: '<path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8-4.7-1.7 4.7-1.7L12 3z"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".7" fill="currentColor"/>',
+  alert: '<path d="M12 3.5l9 16H3l9-16z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".7" fill="currentColor"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12"/><path d="M12 8c-1-3-3.5-4.5-5-3.2C5.6 6 7.5 8 12 8zM12 8c1-3 3.5-4.5 5-3.2C18.4 6 16.5 8 12 8z"/>',
+  ticket: '<path d="M3 8.5v-2A1.5 1.5 0 014.5 5h15A1.5 1.5 0 0121 6.5v2a2.5 2.5 0 000 5v2a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 15.5v-2a2.5 2.5 0 000-5z"/><path d="M14 5v14"/>',
+  logout: '<path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3"/><path d="M10 16l-4-4 4-4M6 12h10"/>',
+  refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  image: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="9" height="5" rx="1" fill="currentColor"/>',
+  hand: '<path d="M8 13V5.5a1.5 1.5 0 013 0V12m0-1.5v-6a1.5 1.5 0 013 0V12m0-5.5a1.5 1.5 0 013 0V14c0 4-2.5 7-6.5 7S5 18.5 4 16l-1.2-3a1.5 1.5 0 012.7-1.3L8 15"/>',
+  link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+  backspace: '<path d="M21 5H9l-6 7 6 7h12a1 1 0 001-1V6a1 1 0 00-1-1z"/><path d="M12 9l6 6M18 9l-6 6"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15L6 16z"/><path d="M10 20.5a2 2 0 004 0"/>'
+};
+function icon(name, cls = '') {
+  return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+/* =====================================================================
+   Dados (valores reais do app: DriverPresets.kt, FilterConfig.kt, MainActivity.kt)
+   ===================================================================== */
+const FUEL_TYPES = ['Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'];
+const COLOR_PRESETS = [['Verde Escuro', '#0A2E1D'], ['Verde Vivo', '#1B5E20'], ['Vermelho Escuro', '#330A0A'], ['Vermelho Vivo', '#B71C1C'], ['Roxo', '#271252'], ['Roxo Vivo', '#6A1B9A'], ['Amarelo/Âmbar', '#3B2806'], ['Laranja', '#E65100'], ['Azul Escuro', '#0D2A4A'], ['Azul Vivo', '#1565C0'], ['Rosa', '#880E4F'], ['Ciano', '#006064'], ['Cinza Grafite', '#263238'], ['Preto', '#111111']];
+const ZONE_COLORS = [['Roxo', '#7C3AED'], ['Azul', '#2563EB'], ['Ciano', '#06B6D4'], ['Rosa', '#EC4899'], ['Magenta', '#C026D3']];
+const DEFAULT_COLORS = { inside: '#0A2E1D', outside: '#330A0A', inter: '#271252', yellow: '#3B2806' };
+const SLOTS = [
+  { k: 'inside', l: 'Aceita', d: 'INSIDE' },
+  { k: 'outside', l: 'Recusa', d: 'OUTSIDE' },
+  { k: 'inter', l: 'Entre zonas', d: 'INTER' },
+  { k: 'yellow', l: 'Volta à área', d: 'RETURN' }
+];
+const GLYPH = { INSIDE: '✓', OUTSIDE: '✕', INTER: '⇄', RETURN: '↩', UNCERTAIN: '?' };
+// Chaves que, no código de hoje, cada proposta guarda e aplica ao ser escolhida
+const OWN_KEYS = [['autoAccept', 'Aceitar sozinho'], ['autoReject', 'Recusar sozinho'], ['risk99', 'Recusar área de risco (99)'], ['uncertain', 'Recusar endereço incerto']];
+
+function P(id, name, icon, tagline, o) {
+  return Object.assign({
+    id, name, icon, tagline, custom: false, linkedZoneId: '',
+    minHourOn: true, minHour: 30, useNet: true, minKmOn: true, minKm: 1.30, pickupOn: true, pickup: 2.0,
+    totalOn: false, total: 18, fareOn: true, fare: 7, ratingOn: true, rating: 4.75,
+    noNewPax: false, noStops: false, traffic: false,
+    uberOn: false, uberHour: 32, negociaOn: false, negociaHour: 34,
+    autoAccept: true, autoReject: true, risk99: true, uncertain: false
+  }, o);
+}
+const PRESETS = {
+  moto: [
+    P('giro_rapido', 'Fluxo Rápido', 'bolt', 'Baixa demanda · foco em giro constante', { minHour: 25, minKm: 1.10, pickup: 2.5, total: 22, fare: 6, rating: 4.70, autoAccept: false, risk99: false, uberHour: 26, negociaHour: 28 }),
+    P('equilibrado', 'Equilibrado', 'scale', 'Melhor média para rodar o turno inteiro', { minHour: 30, minKm: 1.30, pickup: 2.0, total: 18, fare: 7, rating: 4.75, traffic: true, uberHour: 32, negociaHour: 34 }),
+    P('so_file', 'Seletivo', 'flame', 'Alta demanda · máxima rentabilidade por hora', { minHour: 42, minKm: 1.70, pickup: 1.5, totalOn: true, total: 14, fare: 9, rating: 4.82, traffic: true, noStops: true, uncertain: true, uberHour: 44, negociaHour: 46 }),
+    P('noite_segura', 'Noite Segura', 'shield', 'Filtro rígido de nota, conta nova e risco', { minHour: 34, minKm: 1.45, pickup: 1.8, totalOn: true, total: 12, fare: 8.5, rating: 4.85, autoAccept: false, noStops: true, noNewPax: true, uncertain: true, uberHour: 36, negociaHour: 38 })
+  ],
+  carro: [
+    P('giro_rapido', 'Fluxo Rápido', 'bolt', 'Baixa demanda · giro contínuo cobrindo custos', { minHour: 40, minKm: 1.80, pickup: 2.8, total: 28, fare: 9, rating: 4.75, autoAccept: false, risk99: false, uberHour: 42, negociaHour: 44 }),
+    P('equilibrado', 'Equilibrado', 'scale', 'Meta saudável para o dia inteiro no carro', { minHour: 48, minKm: 2.10, pickup: 2.5, total: 22, fare: 11, rating: 4.80, traffic: true, uberHour: 50, negociaHour: 52 }),
+    P('so_file', 'Seletivo', 'flame', 'Alta demanda · lucro máximo por hora', { minHour: 62, minKm: 2.60, pickup: 1.8, totalOn: true, total: 16, fare: 15, rating: 4.88, traffic: true, noStops: true, uncertain: true, uberHour: 65, negociaHour: 68 }),
+    P('noite_segura', 'Noite Segura', 'shield', 'Proteção máxima contra conta nova e risco', { minHour: 52, minKm: 2.35, pickup: 2.0, totalOn: true, total: 15, fare: 13, rating: 4.90, autoAccept: false, noStops: true, noNewPax: true, uncertain: true, uberHour: 55, negociaHour: 56 })
+  ]
+};
+const ZONES = [
+  { id: 'minha_area', name: 'Minha Área', zonesOn: true, requireBoth: true, allowInter: true,
+    areas: [
+      { id: 1, name: 'Vila Nova', mode: 'ok', poly: '64,42 152,32 172,102 88,114', lx: 116, ly: 74, color: '#7C3AED' },
+      { id: 2, name: 'Centro N.', mode: 'ok', poly: '190,46 278,36 294,108 206,120', lx: 242, ly: 78, color: '#2563EB' },
+      { id: 3, name: 'Morro Alto', mode: 'bad', poly: '226,154 316,142 332,208 240,216', lx: 280, ly: 182 }
+    ],
+    allowed: ['Av. Brasil', 'Av. Central'], blocked: ['Rua do Morro', 'Beco da Estação'] },
+  { id: 'centro', name: 'Centro', zonesOn: true, requireBoth: true, allowInter: false,
+    areas: [
+      { id: 4, name: 'Centro', mode: 'ok', poly: '102,62 214,56 226,134 114,142', lx: 164, ly: 98, color: '#06B6D4' },
+      { id: 5, name: 'Jardins', mode: 'ok', poly: '128,150 245,144 258,216 138,222', lx: 192, ly: 186, color: '#EC4899' },
+      { id: 6, name: 'Baixada', mode: 'bad', poly: '30,126 92,118 98,196 36,204', lx: 64, ly: 162 }
+    ],
+    allowed: ['Av. Paulista'], blocked: ['Travessa Sul'] },
+  { id: 'cidade_livre', name: 'Cidade Livre', zonesOn: false, requireBoth: false, allowInter: true, areas: [], allowed: [], blocked: ['Rua do Morro'] }
+];
+const RIDES = [
+  { id: 1, app: '99', time: '19:54', fare: 14.50, km: 5.2, min: 14, dest: 'Av. Central, 455', status: 'Aceita', reason: 'Dentro da área · R$ 52/h líquido', shot: true },
+  { id: 2, app: 'Uber', time: '19:39', fare: 9.20, km: 6.8, min: 18, dest: 'Rua do Morro, s/n', status: 'Recusada', reason: 'Destino proibido: Morro Alto', shot: true },
+  { id: 3, app: '99', time: '19:16', fare: 22.80, km: 8.4, min: 21, dest: 'R. Ipê Roxo, 31', status: 'Aceita', reason: 'R$ 58/h líquido · embarque 0,8 km', shot: true },
+  { id: 4, app: 'Uber', time: '18:45', fare: 11.40, km: 4.1, min: 12, dest: 'R. Augusta, 77', status: 'Você decidiu', reason: 'Entre zonas · você aceitou na tela', shot: false },
+  { id: 5, app: '99', time: '18:20', fare: 7.50, km: 5.5, min: 15, dest: 'R. Jasmim, 12', status: 'Recusada', reason: 'Embarque 3,1 km (máx. 2,0)', shot: true }
+];
+const FIXED = [
+  { id: 1, name: 'Ana Paula', when: 'Seg a Sex · 07:40', from: 'R. das Acácias, 120', to: 'Shopping Norte', price: 18.50, rating: 4.98 },
+  { id: 2, name: 'Carlos Eduardo', when: 'Ter e Qui · 18:10', from: 'Av. Central, 900', to: 'Rodoviária', price: 22.00, rating: 4.95 },
+  { id: 3, name: 'Juliana', when: 'Sáb · 09:00', from: 'R. Ipê Roxo, 45', to: 'Clínica Bem Viver', price: 14.20, rating: 5.00 }
+];
+// Ofertas da prévia (medidas contra a região ativa)
+const SIM = [
+  { id: 0, app: '99', label: 'Curta no Centro N.', fare: 13.80, pk: 0.9, km: 3.6, min: 12, rating: 4.92, from: 'Centro N.', to: 'Centro N.', pick: 'R. Vergueiro, 1200', drop: 'Av. Central, 455' },
+  { id: 1, app: 'Uber', label: 'Paga pouco', fare: 7.20, pk: 1.6, km: 6.3, min: 19, rating: 4.86, from: 'Vila Nova', to: 'Vila Nova', pick: 'R. Ipê Roxo, 300', drop: 'R. Jasmim, 12' },
+  { id: 2, app: '99', label: 'Morro Alto · conta nova', fare: 16.00, pk: 1.2, km: 4.8, min: 15, rating: null, risk: true, from: 'Vila Nova', to: 'Morro Alto', pick: 'R. das Flores, 88', drop: 'Rua do Morro, s/n' },
+  { id: 3, app: 'Uber', label: 'Vila Nova → Centro N.', fare: 15.90, pk: 1.0, km: 5.2, min: 14, rating: 4.88, from: 'Vila Nova', to: 'Centro N.', pick: 'R. Ipê Roxo, 31', drop: 'Av. Central, 1020' },
+  { id: 4, app: '99', label: 'Endereço sem número', fare: 12.40, pk: 0.7, km: 4.1, min: 11, rating: 4.90, uncertain: true, from: 'Centro N.', to: 'Centro N.', pick: 'Av. Central (sem número)', drop: 'R. Augusta, 77' },
+  { id: 5, app: 'Uber', label: 'Longa até o Parque Ind.', fare: 24.50, pk: 2.3, km: 13.5, min: 28, rating: 4.81, stops: true, from: 'Centro N.', to: null, pick: 'Av. Central, 90', drop: 'Estr. do Parque, 2100' },
+  { id: 6, app: '99', label: 'Rumo à Vila Nova', fare: 17.50, pk: 1.4, km: 5.9, min: 16, rating: 4.94, from: null, to: 'Vila Nova', pick: 'Av. Industrial, 900', drop: 'R. Ipê Roxo, 45' }
+];
+// Teclado numérico: limites e atalhos de cada valor
+const KP = {
+  minHour: { title: 'Ganho mínimo por hora', prefix: 'R$ ', suffix: '/h', dec: 0, min: 10, max: 200, chips: v => v === 'moto' ? [25, 30, 36, 42] : [40, 48, 55, 62] },
+  uberHour: { title: 'Mínimo por hora na Uber', prefix: 'R$ ', suffix: '/h', dec: 0, min: 10, max: 200, chips: v => v === 'moto' ? [26, 32, 38, 44] : [42, 50, 58, 65] },
+  negociaHour: { title: 'Mínimo por hora na Negocia', prefix: 'R$ ', suffix: '/h', dec: 0, min: 10, max: 200, chips: v => v === 'moto' ? [28, 34, 40, 46] : [44, 52, 60, 68] },
+  minKm: { title: 'Mínimo por km', prefix: 'R$ ', suffix: '/km', dec: 2, min: 0.3, max: 10, chips: v => v === 'moto' ? [1.10, 1.30, 1.50, 1.80] : [1.80, 2.10, 2.40, 2.70] },
+  fare: { title: 'Valor mínimo da corrida', prefix: 'R$ ', suffix: '', dec: 2, min: 1, max: 200, chips: v => v === 'moto' ? [6, 7, 8, 10] : [9, 11, 13, 15] },
+  pickup: { title: 'Distância máxima até o embarque', prefix: '', suffix: ' km', dec: 1, min: 0.2, max: 15, chips: () => [1.5, 2, 2.5, 3] },
+  total: { title: 'Distância total máxima', prefix: '', suffix: ' km', dec: 0, min: 1, max: 150, chips: () => [12, 15, 18, 22] },
+  rating: { title: 'Nota mínima do passageiro', prefix: '', suffix: '', dec: 2, min: 1, max: 5, chips: () => [4.70, 4.75, 4.80, 4.85] }
+};
+const ON_KEY = { minHour: 'minHourOn', minKm: 'minKmOn', fare: 'fareOn', pickup: 'pickupOn', total: 'totalOn', rating: 'ratingOn', uberHour: 'uberOn', negociaHour: 'negociaOn' };
+
+/* =====================================================================
+   Estado
+   ===================================================================== */
+function DEF() {
+  return {
+    tab: 'operar', screen: 'main', ajustesSub: 'propostas', ganhosSub: 'resumo', guideVehicle: 'moto', histFilter: 'Todas',
+    scroll: {}, sheets: [], sheetAnim: false,
+    dark: false, palette: 'cobalt', scenario: 'normal', ownership: 'preset',
+    run: 'on', vehicle: 'moto',
+    presets: clone(PRESETS), activePreset: { moto: 'equilibrado', carro: 'equilibrado' },
+    zones: clone(ZONES), activeZone: 'minha_area', prevZone: 'minha_area', goHome: false, homeAreaId: null,
+    fuel: { on: true, type: 'Gasolina', price: 6.29, kmPerL: { moto: 35, carro: 10 } },
+    cfg: { m99: true, uber: true, uberTouch: true, dualGuard: true, dualPolicy: 'block', chain: true, chainMin: 3,
+           autoAccept: true, autoReject: true, autoContinue: true, humanDelay: true, risk99: true, uncertain: false,
+           autoInter: false, autoInterIds: [], trafficMinKm: 4 },
+    setup: { reading: true },
+    zoneColorsOn: false,
+    vis: { bubble: true, bubbleSize: 1, bubbleAlways: false, offMin: 10, card: true, cardSec: 5, cardSize: 'normal', colors: clone(DEFAULT_COLORS) },
+    sys: { debug: true, xray: true, maxShots: 500, diagOpen: false },
+    shots: true, shotCount: 38, favAlerts: true,
+    rides: clone(RIDES), fixed: clone(FIXED),
+    sim: 0, plan: 'monthly', syncTxt: 'Salvo há 5 min', streetsOpen: true
+  };
+}
+let S = DEF();
+
+/* Leitura do estado */
+const topSheet = () => S.sheets[S.sheets.length - 1];
+const findPreset = (v, id) => S.presets[v].find(p => p.id === id) || S.presets[v][0];
+const activePreset = () => findPreset(S.vehicle, S.activePreset[S.vehicle]);
+const isLive = (v, id) => S.vehicle === v && S.activePreset[v] === id;
+const activeZone = () => S.zones.find(z => z.id === S.activeZone) || S.zones[0];
+const zoneById = id => S.zones.find(z => z.id === id);
+function allOkAreas() { const seen = new Set(), out = []; S.zones.forEach(z => z.areas.forEach(a => { if (a.mode === 'ok' && !seen.has(a.id)) { seen.add(a.id); out.push(a); } })); return out; }
+function allBadAreas() { const seen = new Set(), out = []; S.zones.forEach(z => z.areas.forEach(a => { if (a.mode === 'bad' && !seen.has(a.name)) { seen.add(a.name); out.push(a); } })); return out; }
+const homeArea = () => allOkAreas().find(a => a.id === S.homeAreaId) || null;
+const hasArea = (z = activeZone()) => z.areas.some(a => a.mode === 'ok') || z.allowed.length > 0;
+const setupMissing = () => (!S.setup.reading ? 1 : 0) + (!hasArea() && activeZone().zonesOn ? 1 : 0) + (!S.cfg.uberTouch ? 1 : 0);
+function planInfo() {
+  if (S.plan === 'trial7') return { label: 'Teste grátis · 7 dias', tone: 'warn', icon: 'clock', sub: 'Assine e os dias que faltam somam no plano' };
+  if (S.plan === 'trial2') return { label: 'Teste grátis · faltam 2 dias', tone: 'warn', icon: 'clock', sub: 'Assine e os dias que faltam somam no plano' };
+  return { label: 'Plano mensal · renova em 29/12', tone: 'ok', icon: 'crown', sub: 'Mensal · renova em 29/12/2026' };
+}
+
+/* =====================================================================
+   Ações
+   ===================================================================== */
+function viewKey() { return S.screen === 'profile' ? 'profile' : S.tab + (S.tab === 'ajustes' ? ':' + S.ajustesSub : S.tab === 'ganhos' ? ':' + S.ganhosSub : ''); }
+function saveScroll() { S.scroll[viewKey()] = $('content').scrollTop; }
+function goTab(t) {
+  if (S.screen === 'main' && S.tab === t) { $('content').scrollTo({ top: 0, behavior: 'smooth' }); return; } // toque de novo na aba: volta ao topo
+  saveScroll(); S.screen = 'main'; S.tab = t; S.sheets = []; render();
+}
+function goAjustes(sub) { saveScroll(); S.screen = 'main'; S.tab = 'ajustes'; S.ajustesSub = sub; S.sheets = []; render(); }
+function setGanhosSub(k) { saveScroll(); S.ganhosSub = k; render(); }
+function openProfile() { saveScroll(); S.screen = 'profile'; S.sheets = []; render(); }
+function closeProfile() { saveScroll(); S.screen = 'main'; render(); }
+
+function setRun(k) { S.run = k; render(); }
+function cycleRun() { S.run = { on: 'pause', pause: 'off', off: 'on' }[S.run]; render(); toast({ on: 'Ligado: lendo e seguindo a proposta', pause: 'Pausa: mostra o card, não toca em nada', off: 'Desligado: não lê a tela' }[S.run]); }
+function markError() { toast('Erro marcado na última corrida (vai para os registros)'); }
+
+function applyPresetFlags(p) {
+  if (S.ownership !== 'preset') return [];
+  const changed = [];
+  OWN_KEYS.forEach(([k, label]) => { if (S.cfg[k] !== p[k]) { S.cfg[k] = p[k]; changed.push(`${label} ${p[k] ? 'ligado' : 'desligado'}`); } });
+  return changed;
+}
+function snapshot() { return { vehicle: S.vehicle, active: { ...S.activePreset }, cfg: clone(S.cfg), zone: S.activeZone, goHome: S.goHome }; }
+function restore(s) { S.vehicle = s.vehicle; S.activePreset = s.active; S.cfg = s.cfg; S.activeZone = s.zone; S.goHome = s.goHome; render(); }
+function selectPreset(id, v = S.vehicle) {
+  const prev = snapshot();
+  S.vehicle = v; S.activePreset[v] = id;
+  const p = activePreset();
+  const changed = applyPresetFlags(p);
+  let zoneMsg = '';
+  const lz = p.linkedZoneId && zoneById(p.linkedZoneId);
+  if (lz) { S.goHome = false; S.activeZone = lz.id; zoneMsg = ` com a região ${lz.name}`; }
+  render();
+  toast(`${p.name} ativada${zoneMsg}.` + (changed.length ? ` Também mudou: ${changed.join(', ')}.` : ''), () => restore(prev), changed.length ? 'warn' : '');
+}
+function setVehicle(v) {
+  const prev = snapshot();
+  S.vehicle = v; S.guideVehicle = v; S.sheets = [];
+  const p = activePreset();
+  const changed = applyPresetFlags(p);
+  render();
+  toast(`${vehicleLabel(v)} · ${dec(S.fuel.kmPerL[v], 0)} km/${fuelUnit(S.fuel.type)} · proposta ${p.name}.` + (changed.length ? ` Também mudou: ${changed.join(', ')}.` : ''), () => restore(prev), changed.length ? 'warn' : '');
+}
+function selectZone(id) { S.goHome = false; S.activeZone = id; render(); toast('Região ativa: ' + activeZone().name); }
+function toggleHome() {
+  if (S.goHome) { S.goHome = false; S.activeZone = S.prevZone; render(); toast('Saiu do modo Casa. Região: ' + activeZone().name); return; }
+  if (homeArea()) { startHome(S.homeAreaId); return; }
+  openSheet('homePick');
+}
+function startHome(areaId) {
+  S.homeAreaId = areaId; S.prevZone = S.activeZone; S.goHome = true; S.sheets = []; render();
+  toast(`Modo Casa ativo: destino para ${homeArea().name}`);
+}
+
+function tog(key) { S[key] = !S[key]; render(); }
+function togCfg(key) {
+  S.cfg[key] = !S.cfg[key];
+  if (key === 'autoInter' && S.cfg.autoInter && !S.cfg.autoInterIds.length) { openSheet('interZones'); return; }
+  render();
+}
+function togVis(key) { S.vis[key] = !S.vis[key]; render(); }
+function togSys(key) { S.sys[key] = !S.sys[key]; render(); }
+function togFuel() { S.fuel.on = !S.fuel.on; render(); }
+function togZone(key) { const z = activeZone(); z[key] = !z[key]; render(); }
+function togPreset(v, id, key) {
+  const p = findPreset(v, id); p[key] = !p[key];
+  if (S.ownership === 'preset' && isLive(v, id) && OWN_KEYS.some(([k]) => k === key)) S.cfg[key] = p[key];
+  render();
+}
+function setPresetZone(v, id, zid) { findPreset(v, id).linkedZoneId = zid; render(); }
+function setDark(d) { S.dark = d; render(); }
+function setPalette(p) { S.palette = p; render(); }
+function setOwnership(o) {
+  S.ownership = o; render();
+  toast(o === 'global' ? 'Sugestão V7: a proposta não mexe mais em aceitar/recusar nem na segurança' : 'Como está hoje: cada proposta muda essas 4 chaves ao ser escolhida');
+}
+function setScenario(k) {
+  const keep = { dark: S.dark, palette: S.palette, ownership: S.ownership };
+  S = Object.assign(DEF(), keep, { scenario: k });
+  if (k === 'first') {
+    S.zones = S.zones.filter(z => z.id !== 'centro');
+    Object.assign(S.zones[0], { areas: [], allowed: [], blocked: [] });
+    S.setup.reading = false; S.cfg.uberTouch = false;
+    S.rides = []; S.fixed = []; S.shotCount = 0; S.plan = 'trial7'; S.syncTxt = 'Ainda não sincronizado';
+  }
+  if (k === 'trial') S.plan = 'trial2';
+  $('toastHost').innerHTML = '';
+  render();
+}
+function resetAll() { S = DEF(); $('toastHost').innerHTML = ''; render(); toast('Tudo voltou ao começo'); }
+function fixSetup(which) {
+  if (which === 'reading') { S.setup.reading = true; toast('Leitura das corridas ligada'); }
+  if (which === 'area') { goTab('zonas'); toast('Desenhe a sua área no mapa'); return; }
+  if (which === 'touch') { S.cfg.uberTouch = true; toast('Toque automático na Uber liberado'); }
+  render();
+}
+
+/* Folhas (bottom sheets) */
+function openSheet(type, params = {}) { S.sheets.push(Object.assign({ type }, params)); S.sheetAnim = true; render(); }
+function replaceSheet(type, params = {}) { S.sheets.pop(); S.sheets.push(Object.assign({ type }, params)); render(); }
+function closeSheet() { S.sheets.pop(); render(); }
+
+/* Teclado numérico */
+function openKeypad(o) { S.sheets.push(Object.assign({ type: 'keypad', str: dec(o.value, o.dec), fresh: true }, o)); S.sheetAnim = true; render(); }
+function kpParse(t) { if (!t.str) return null; const v = parseFloat(String(t.str).replace(',', '.')); return isNaN(v) ? null : v; }
+function kpKey(k) {
+  const t = topSheet(); if (!t || t.type !== 'keypad') return;
+  if (k === 'del') { t.str = t.fresh ? '' : t.str.slice(0, -1); t.fresh = false; }
+  else if (k === ',') {
+    if (t.dec === 0) return;
+    if (t.fresh || !t.str) { t.str = '0,'; t.fresh = false; } else if (!t.str.includes(',')) t.str += ',';
+  } else {
+    if (t.fresh) { t.str = k; t.fresh = false; }
+    else {
+      const parts = t.str.split(',');
+      if (parts.length > 1 && parts[1].length >= t.dec) return;
+      if (parts.length === 1 && parts[0].length >= 4) return;
+      t.str = (t.str === '0' ? '' : t.str) + k;
+    }
+  }
+  render();
+}
+function kpChip(v) { const t = topSheet(); t.str = dec(v, t.dec); t.fresh = true; render(); }
+function kpSave() {
+  const t = topSheet(); const v = kpParse(t);
+  if (v == null || v < t.min || v > t.max) return;
+  S.sheets.pop(); t.onSave(Math.round(v * 100) / 100); render();
+}
+function rangeTxt(t, v) { return `${t.prefix || ''}${dec(v, t.dec)}${t.suffix || ''}`; }
+
+function editPresetVal(v, id, key) {
+  const p = findPreset(v, id), k = KP[key];
+  openKeypad({ title: k.title, sub: `${vehicleLabel(v)} · ${p.name}`, prefix: k.prefix, suffix: k.suffix, dec: k.dec, min: k.min, max: k.max, chips: k.chips(v), value: p[key],
+    onSave: val => { const old = p[key], oldOn = p[ON_KEY[key]]; p[key] = val; p[ON_KEY[key]] = true; toast(`${k.title}: ${k.prefix}${dec(val, k.dec)}${k.suffix} (${p.name})`, () => { p[key] = old; p[ON_KEY[key]] = oldOn; render(); }); } });
+}
+function editMeta(key) { if (key === 'fareRating') { openSheet('metaChooser'); return; } editPresetVal(S.vehicle, activePreset().id, key); }
+function chooseMeta(key) { S.sheets.pop(); editPresetVal(S.vehicle, activePreset().id, key); }
+function editFuel(kind) {
+  const u = fuelUnit(S.fuel.type);
+  if (kind === 'price') openKeypad({ title: `Preço por ${fuelUnitLong(S.fuel.type)}`, sub: S.fuel.type, prefix: 'R$ ', suffix: '', dec: 2, min: 0.3, max: 20, chips: [5.79, 6.29, 6.59, 6.99], value: S.fuel.price, onSave: v => { S.fuel.price = v; } });
+  else openKeypad({ title: `Consumo ${kind === 'moto' ? 'da moto' : 'do carro'}`, sub: `Quantos km faz com 1 ${fuelUnitLong(S.fuel.type)}`, prefix: '', suffix: ` km/${u}`, dec: 1, min: 1, max: 99, chips: kind === 'moto' ? [30, 35, 40, 45] : [8, 10, 12, 14], value: S.fuel.kmPerL[kind], onSave: v => { S.fuel.kmPerL[kind] = v; } });
+}
+function editVis(kind) {
+  if (kind === 'offMin') openKeypad({ title: 'Botão OFF fica na tela por', sub: 'Contagem depois de desligar. 0 = some na hora.', prefix: '', suffix: ' min', dec: 0, min: 0, max: 60, chips: [0, 5, 10, 15], value: S.vis.offMin, onSave: v => { S.vis.offMin = v; } });
+  else openKeypad({ title: 'Card fica na tela por', sub: 'Quando o app já decidiu (aceitando ou recusando).', prefix: '', suffix: ' s', dec: 0, min: 2, max: 30, chips: [3, 5, 7, 10], value: S.vis.cardSec, onSave: v => { S.vis.cardSec = v; } });
+}
+function editChainMin() { openKeypad({ title: 'Espera máxima para encaixar', sub: 'O que falta da corrida + ida até o próximo passageiro.', prefix: '', suffix: ' min', dec: 0, min: 1, max: 15, chips: [2, 3, 4, 5], value: S.cfg.chainMin, onSave: v => { S.cfg.chainMin = v; } }); }
+function editTrafficKm() { openKeypad({ title: 'Conferir o trânsito a partir de', sub: '0 = confere todas as corridas.', prefix: '', suffix: ' km', dec: 1, min: 0, max: 50, chips: [0, 2, 4, 6], value: S.cfg.trafficMinKm, onSave: v => { S.cfg.trafficMinKm = v; } }); }
+function editMaxShots() { openKeypad({ title: 'Guardar no máximo', sub: 'Corridas com foto no histórico (20 a 500).', prefix: '', suffix: ' fotos', dec: 0, min: 20, max: 500, chips: [50, 100, 250, 500], value: S.sys.maxShots, onSave: v => { S.sys.maxShots = v; } }); }
+
+/* Propostas */
+function createPreset() {
+  const t = topSheet(), v = t.v, base = findPreset(v, t.base);
+  const p = clone(base);
+  p.id = 'c' + Date.now(); p.name = (t.name || '').trim() || 'Minha proposta'; p.icon = t.icon; p.custom = true; p.linkedZoneId = t.zone; p.tagline = 'Proposta sua · baseada em ' + base.name;
+  S.presets[v].push(p); S.sheets = [];
+  selectPreset(p.id, v);
+}
+function duplicatePreset(v, id) {
+  const src = findPreset(v, id), p = clone(src);
+  p.id = 'c' + Date.now(); p.name = src.name + ' (cópia)'; p.custom = true;
+  S.presets[v].push(p);
+  replaceSheet('presetEditor', { v, id: p.id });
+  toast('Cópia criada: ' + p.name);
+}
+function confirmDeletePreset(v, id) {
+  const p = findPreset(v, id);
+  openSheet('confirm', { title: `Excluir “${p.name}”?`, msg: 'A proposta some da lista. Dá para desfazer logo depois.', ok: 'Excluir', danger: true, onOk: () => deletePreset(v, id) });
+}
+function deletePreset(v, id) {
+  const list = S.presets[v], idx = list.findIndex(p => p.id === id); if (idx < 0) return;
+  const [removed] = list.splice(idx, 1); const wasActive = S.activePreset[v] === id;
+  if (wasActive) S.activePreset[v] = list[0].id;
+  S.sheets = []; render();
+  toast(`“${removed.name}” excluída`, () => { list.splice(idx, 0, removed); if (wasActive) S.activePreset[v] = id; render(); });
+}
+function saveRename() {
+  const t = topSheet(), name = (t.text || '').trim(); if (!name) return;
+  if (t.kind === 'preset') findPreset(t.v, t.id).name = name; else zoneById(t.id).name = name;
+  S.sheets.pop(); render(); toast('Nome salvo');
+}
+
+/* Regiões e ruas */
+function createZone() {
+  const t = topSheet(), name = (t.name || '').trim() || 'Nova região', base = activeZone();
+  let nid = Date.now();
+  const areas = t.copy ? base.areas.map(a => Object.assign(clone(a), { id: nid++ })) : [];
+  const z = { id: 'z' + Date.now(), name, zonesOn: true, requireBoth: base.requireBoth, allowInter: base.allowInter, areas, allowed: t.copy ? [...base.allowed] : [], blocked: t.copy ? [...base.blocked] : [] };
+  S.zones.push(z); S.goHome = false; S.activeZone = z.id; S.sheets = []; render();
+  toast(`Região “${name}” criada${t.copy ? ' com as áreas de ' + base.name : ' vazia: desenhe no mapa'}`);
+}
+function confirmDeleteZone(id) {
+  const z = zoneById(id);
+  openSheet('confirm', { title: `Excluir a região “${z.name}”?`, msg: 'As áreas e ruas desta região somem. Dá para desfazer logo depois.', ok: 'Excluir', danger: true, onOk: () => deleteZone(id) });
+}
+function deleteZone(id) {
+  const idx = S.zones.findIndex(z => z.id === id); if (idx < 0 || S.zones.length < 2) return;
+  const [removed] = S.zones.splice(idx, 1); const wasActive = S.activeZone === id;
+  if (wasActive) S.activeZone = S.zones[0].id;
+  S.sheets = []; render();
+  toast(`Região “${removed.name}” excluída`, () => { S.zones.splice(idx, 0, removed); if (wasActive) S.activeZone = id; render(); });
+}
+function addStreet(kind) {
+  const t = topSheet(), name = (t.text || '').trim(); if (!name) return;
+  const z = activeZone(); (kind === 'allowed' ? z.allowed : z.blocked).push(name);
+  S.sheets.pop(); render(); toast(kind === 'allowed' ? `Rua liberada: ${name}` : `Rua bloqueada: ${name}`);
+}
+function removeStreet(kind, idx) {
+  const list = kind === 'allowed' ? activeZone().allowed : activeZone().blocked;
+  const [name] = list.splice(idx, 1); render();
+  toast(`“${name}” saiu da lista`, () => { list.splice(idx, 0, name); render(); });
+}
+function toggleInterId(id) { const l = S.cfg.autoInterIds, i = l.indexOf(id); if (i >= 0) l.splice(i, 1); else l.push(id); render(); }
+function doneInter() { if (!S.cfg.autoInterIds.length) S.cfg.autoInter = false; closeSheet(); }
+function setAreaColor(id, hex) { allOkAreas().find(a => a.id === id).color = hex; render(); }
+function setCardColor(slot, hex) { S.vis.colors[slot] = hex; render(); }
+function resetCardColors() { const old = clone(S.vis.colors); S.vis.colors = clone(DEFAULT_COLORS); render(); toast('Cores do card no padrão', () => { S.vis.colors = old; render(); }); }
+function setFuelType(t) { S.fuel.type = t; render(); }
+
+/* Ganhos */
+function clearShots() {
+  openSheet('confirm', { title: `Apagar ${S.shotCount} fotos?`, msg: 'As fotos das corridas saem do celular. O histórico continua.', ok: 'Apagar fotos', danger: true, onOk: () => { const n = S.shotCount; S.shotCount = 0; render(); toast(`${n} fotos apagadas`, () => { S.shotCount = n; render(); }); } });
+}
+function streetFromRide(r) { return street(r.dest); }
+function liberarRua(id) { const r = S.rides.find(x => x.id === id), st = streetFromRide(r); const z = activeZone(); if (!z.allowed.includes(st)) z.allowed.push(st); S.sheets = []; render(); toast(`${st}: liberada em ${z.name}`, () => { z.allowed.splice(z.allowed.indexOf(st), 1); render(); }); }
+function bloquearRua(id) { const r = S.rides.find(x => x.id === id), st = streetFromRide(r); const z = activeZone(); if (!z.blocked.includes(st)) z.blocked.push(st); S.sheets = []; render(); toast(`${st}: bloqueada em ${z.name}`, () => { z.blocked.splice(z.blocked.indexOf(st), 1); render(); }); }
+function saveAsFixed(id) {
+  const r = S.rides.find(x => x.id === id);
+  S.fixed.push({ id: Date.now(), name: 'Passageiro das ' + r.time, when: 'Todo dia · ' + r.time, from: 'Embarque da corrida', to: r.dest, price: r.fare, rating: 4.9 });
+  S.sheets = []; render(); toast('Salvo em Ganhos › Fixos');
+}
+function removeFixed(id) {
+  const idx = S.fixed.findIndex(f => f.id === id); const [f] = S.fixed.splice(idx, 1); render();
+  toast(`${f.name} saiu dos fixos`, () => { S.fixed.splice(idx, 0, f); render(); });
+}
+
+/* Sistema e perfil */
+function syncNow() { S.syncTxt = 'Salvando cópia na conta…'; render(); setTimeout(() => { S.syncTxt = 'Salvo agora'; render(); }, 1200); }
+function confirmClearLogs() { openSheet('confirm', { title: 'Apagar os registros?', msg: 'O suporte não vai conseguir ver o que aconteceu antes de agora.', ok: 'Apagar', danger: true, onOk: () => toast('Registros apagados') }); }
+function confirmLogout() { openSheet('confirm', { title: 'Sair da conta?', msg: 'O filtro para até você entrar de novo. As suas propostas e zonas ficam salvas na conta.', ok: 'Sair', danger: false, onOk: () => toast('Protótipo: aqui voltaria para a tela de entrar') }); }
+function confirmDeleteAccount() { openSheet('confirm', { title: 'Excluir a conta?', msg: 'Apaga a conta, as cópias salvas e os registros no servidor. Não dá para desfazer.', ok: 'Excluir para sempre', danger: true, onOk: () => toast('Protótipo: aqui pediria a confirmação final') }); }
+function confirmOk() { const t = topSheet(); S.sheets.pop(); t.onOk(); render(); }
+function testCard() {
+  const p = $('simPanel'); p.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash');
+  toast('Prévia do card ao lado');
+}
+function pickSim(id) { S.sim = id; renderSim(); }
+
+/* Aviso rápido com "Desfazer" */
+let toastTimer = null, toastUndo = null;
+function toast(msg, undo, tone) {
+  toastUndo = undo || null;
+  $('toastHost').innerHTML = `<div class="toast ${tone || ''}" role="status"><span>${esc(msg)}</span>${undo ? '<button onclick="doUndo()">Desfazer</button>' : ''}</div>`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toastHost').innerHTML = ''; toastUndo = null; }, undo ? 6000 : 3000);
+}
+function doUndo() { const u = toastUndo; toastUndo = null; $('toastHost').innerHTML = ''; if (u) u(); }
+
+/* =====================================================================
+   Peças de interface
+   ===================================================================== */
+const sw = (on, js, dis = false, label = '') => `<button type="button" class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" ${label ? `aria-label="${esc(label)}"` : ''} ${dis ? 'disabled' : ''} onclick="${js}"></button>`;
+function row(t, s, ctrl = '', lead = '') { return `<div class="row">${lead}<div class="row-main"><div class="row-t">${t}</div>${s ? `<div class="row-s">${s}</div>` : ''}</div>${ctrl}</div>`; }
+const swRow = (t, s, on, js, dis = false) => row(t, s, sw(on, js, dis, t));
+function swRowOwn(t, s, key, dis = false) {
+  const own = S.ownership === 'preset';
+  return `<div class="row"><div class="row-main"><div class="row-t">${t}</div>${s ? `<div class="row-s">${s}</div>` : ''}${own ? `<div class="row-own">${icon('link', 'i14')} Vem da proposta ativa e muda quando você troca</div>` : ''}</div>${sw(S.cfg[key], `togCfg('${key}')`, dis, t)}</div>`;
+}
+const secH = (t, right = '') => `<div class="sec-h"><span class="sec-t">${t}</span>${right}</div>`;
+const linkBtn = (txt, js, ic = 'chevronRight') => `<button class="link" onclick="${js}">${txt}${icon(ic, 'i16')}</button>`;
+function navRow(t, s, js, lead = '') { return `<button class="row nav-row" onclick="${js}">${lead}<span class="row-main"><span class="row-t">${t}</span>${s ? `<span class="row-s">${s}</span>` : ''}</span>${icon('chevronRight', 'i18 mut')}</button>`; }
+const pageHdr = (t, s, right = '') => `<div class="hdr"><div><div class="page-title">${t}</div>${s ? `<div class="page-sub">${s}</div>` : ''}</div>${right}</div>`;
+const H = (t, s) => `<div class="handle"></div><h3>${t}</h3>${s ? `<p class="sub">${s}</p>` : ''}`;
+const wordmark = () => `<span class="wordmark" role="img" aria-label="ligeirinho">l<span class="di">ı</span>ge<span class="di">ı</span>r<span class="di">ı</span>nho</span>`;
+
+function bannerHtml() {
+  if (S.screen === 'profile') return '';
+  if (S.scenario === 'trial') return `<div class="banner warn"><div class="row-main"><div class="banner-t">Teste grátis · faltam 2 dias</div><div class="banner-s">Assine agora e os dias que faltam somam no plano.</div></div><button class="btn sm primary" onclick="openProfile()">Ver planos</button></div>`;
+  if (S.scenario === 'update') return `<div class="banner pri"><div class="row-main"><div class="banner-t">Versão nova disponível</div><div class="banner-s">Atualize para ter as melhorias.</div></div><button class="btn sm primary" onclick="toast('Abrindo a atualização…')">Atualizar</button></div>`;
+  return '';
+}
+
+/* --------------------------- OPERAR --------------------------- */
+function heroHtml() {
+  const apps = [S.cfg.m99 ? '99' : null, S.cfg.uber ? 'Uber' : null].filter(Boolean);
+  let tone = S.run, t, s;
+  if (S.run === 'on' && !S.setup.reading) { tone = 'warn'; t = 'Falta configurar'; s = 'Sem a leitura das corridas, o filtro não vê as ofertas.'; }
+  else if (S.run === 'on' && !apps.length) { tone = 'warn'; t = 'Nenhum app escolhido'; s = 'Ligue a 99 ou a Uber em Ajustes › Motor.'; }
+  else if (S.run === 'on') { t = 'Filtro ligado'; s = `Lendo ${apps.join(' e ')} com a proposta ${activePreset().name}.`; }
+  else if (S.run === 'pause') { t = 'Em pausa'; s = 'Mostra o card, mas não aceita nem recusa sozinho.'; }
+  else { t = 'Filtro desligado'; s = 'Não lê a tela. Ligue quando for rodar.'; }
+  const first = S.scenario === 'first';
+  const states = [['on', 'Ligado', 'power'], ['pause', 'Pausa', 'pause'], ['off', 'Desligado', 'stop']];
+  return `<section class="hero ${tone}" aria-label="Estado do filtro">
+    <div class="hero-top"><span class="dot"></span><div class="row-main"><div class="hero-t">${t}</div><div class="hero-s">${s}</div></div></div>
+    <div class="state-seg" role="radiogroup" aria-label="Ligar, pausar ou desligar">${states.map(([k, l, ic]) => `<button role="radio" aria-checked="${S.run === k}" class="${S.run === k ? 'sel s-' + k : ''}" onclick="setRun('${k}')">${icon(ic, 'i18')}<span>${l}</span></button>`).join('')}</div>
+    <button class="today" onclick="goTab('ganhos')"><span class="today-l">Hoje</span><span class="grow tnum">${first ? 'nenhuma corrida ainda' : '<b>R$ 198,40</b> líquido · 13 corridas · R$ 43/h'}</span>${icon('chevronRight', 'i16')}</button>
+  </section>`;
+}
+function healthHtml() {
+  const z = activeZone();
+  const items = [
+    { k: 'reading', t: 'Leitura das corridas', ok: S.setup.reading, sOk: 'Funcionando.', sBad: 'Falta ligar a Acessibilidade do Ligeirinho.', act: 'Resolver', tone: 'bad' },
+    { k: 'overlay', t: 'Sobrepor tela', ok: true, sOk: 'Ativo.' },
+    { k: 'area', t: 'Sua área no mapa', ok: hasArea() || !z.zonesOn, sOk: z.zonesOn ? 'Desenhada.' : 'Zonas desligadas: vale qualquer lugar.', sBad: 'Falta isso: desenhar no mapa onde você quer rodar.', act: 'Desenhar', tone: 'warn' },
+    { k: 'touch', t: 'Toque automático na Uber', ok: S.cfg.uberTouch, sOk: 'Liberado.', sBad: 'Libere uma vez para o app tocar na Uber.', act: 'Liberar', tone: 'warn' },
+    { k: 'battery', t: 'Bateria', ok: true, sOk: 'Sem restrição.' }
+  ];
+  const bad = items.filter(i => !i.ok && i.tone === 'bad').length, warn = items.filter(i => !i.ok && i.tone === 'warn').length;
+  if (!bad && !warn) return '';
+  const label = bad ? `Falta ${bad} obrigatório` : `Falta${warn > 1 ? 'm' : ''} ${warn} recomendado${warn > 1 ? 's' : ''}`;
+  return `<section class="sec">${secH('Termine de configurar', `<span class="badge ${bad ? 'bad' : 'warn'}">${label}</span>`)}
+    <div class="card">${items.map(i => {
+      const st = i.ok ? 'ok' : i.tone;
+      return row(i.t, i.ok ? i.sOk : i.sBad, i.ok ? '' : `<button class="btn sm ${st === 'bad' ? 'primary' : 'tonal'}" onclick="fixSetup('${i.k}')">${i.act}</button>`, `<span class="st-ic ${st}">${icon(i.ok ? 'check' : st === 'bad' ? 'x' : 'alert', 'i16')}</span>`);
+    }).join('')}</div></section>`;
+}
+function proposalsHtml() {
+  const p = activePreset();
+  return `<section class="sec">${secH('Proposta ativa', linkBtn('Gerenciar', "goAjustes('propostas')"))}
+    <div class="grid2">${S.presets[S.vehicle].map(it => {
+      const on = it.id === p.id, lz = it.linkedZoneId ? zoneById(it.linkedZoneId) : null;
+      return `<button class="pcard ${on ? 'on' : ''}" aria-pressed="${on}" onclick="selectPreset('${it.id}')">
+        <span class="pcard-h">${icon(it.icon, 'i18')}<span class="pcard-n">${esc(it.name)}</span>${on ? `<span class="check">${icon('check', 'i14')}</span>` : ''}</span>
+        <span class="pcard-v tnum">${it.minHourOn ? moneyInt(it.minHour) + '<small>/h</small>' : 'Hora livre'}</span>
+        <span class="pcard-s tnum">${it.minKmOn ? money(it.minKm) + '/km' : 'km livre'}${lz ? ' · ' + esc(lz.name) : ''}</span>
+      </button>`;
+    }).join('')}</div></section>`;
+}
+function miniRadar(z, home) {
+  const dark = S.dark, bg = dark ? '#0D1320' : '#EAF0FA', road = dark ? '#202D44' : '#FFFFFF';
+  let shapes;
+  if (home) shapes = '<polygon points="8,26 34,22 38,46 10,48" fill="rgba(245,158,11,.34)" stroke="#D97706" stroke-width="1.8" stroke-dasharray="3 2"/><circle cx="22" cy="35" r="3.5" fill="#D97706"/>';
+  else if (!z.zonesOn) shapes = `<circle cx="28" cy="28" r="17" fill="none" stroke="${dark ? '#60A5FA' : '#2563EB'}" stroke-width="1.4" stroke-dasharray="3 2" opacity=".6"/>`;
+  else if (!z.areas.some(a => a.mode === 'ok')) shapes = '<circle cx="28" cy="28" r="14" fill="none" stroke="#D97706" stroke-width="1.5" stroke-dasharray="2 2"/>';
+  else shapes = '<polygon points="6,10 28,8 31,27 9,29" fill="rgba(16,185,129,.32)" stroke="#059669" stroke-width="1.6"/><polygon points="31,12 49,9 51,28 33,30" fill="rgba(16,185,129,.28)" stroke="#059669" stroke-width="1.6"/>' + (z.areas.some(a => a.mode === 'bad') ? '<polygon points="30,35 49,33 51,49 32,50" fill="rgba(225,29,72,.30)" stroke="#E11D48" stroke-width="1.5" stroke-dasharray="2.5 2"/>' : '');
+  return `<svg viewBox="0 0 56 56" class="radar" aria-hidden="true"><rect width="56" height="56" fill="${bg}"/><path d="M0 28H56M28 0V56M0 12L56 18M14 0L10 56" stroke="${road}" stroke-width="2" opacity=".85"/>${shapes}<circle cx="28" cy="28" r="4" fill="#fff"/><circle cx="28" cy="28" r="2.5" fill="#2563EB"/></svg>`;
+}
+function regionHtml() {
+  const z = activeZone(), home = S.goHome, h = homeArea();
+  const okN = z.areas.filter(a => a.mode === 'ok').length, badN = z.areas.filter(a => a.mode === 'bad').length;
+  let badges;
+  if (home) badges = `<span class="badge warn">${icon('home', 'i12')} Só destino em ${esc(h ? h.name : '')}</span>`;
+  else if (!z.zonesOn) badges = '<span class="badge mut">Cidade livre · sem áreas</span>';
+  else if (!okN) badges = '<span class="badge warn">Sem área desenhada</span>';
+  else badges = `<span class="badge ok tnum">${okN} verde${okN === 1 ? '' : 's'}</span><span class="badge bad tnum">${badN} proibida${badN === 1 ? '' : 's'}</span>`;
+  return `<section class="sec">${secH('Região de atuação', linkBtn('Abrir Zonas', "goTab('zonas')"))}
+    <div class="card">
+      <div class="region">${miniRadar(z, home)}
+        <div class="row-main"><div class="region-n">${home ? 'Indo para Casa' : esc(z.name)}</div><div class="badges">${badges}</div></div>
+        <button class="home-btn ${home ? 'on' : ''}" aria-pressed="${home}" onclick="toggleHome()">${icon('home', 'i18')}<span>${home ? 'Sair' : 'Ir p/ Casa'}</span></button>
+      </div>
+      <div class="rail">${S.zones.map(zp => `<button class="${!home && zp.id === z.id ? 'on' : ''}" onclick="selectZone('${zp.id}')">${esc(zp.name)}</button>`).join('')}</div>
+    </div></section>`;
+}
+function flagsSummary() {
+  const c = S.cfg, p = activePreset();
+  const parts = [
+    c.autoAccept ? '<b>Aceita sozinho</b>' : 'Você aceita',
+    c.autoReject ? '<b>Recusa sozinho</b>' : 'Não recusa sozinho',
+    c.risk99 ? 'recusa área de risco' : null,
+    c.uncertain ? 'recusa endereço incerto' : null,
+    p.traffic ? 'confere trânsito' : null
+  ].filter(Boolean);
+  return parts.join(' · ');
+}
+function metasHtml() {
+  const p = activePreset();
+  const cell = (key, label, on, val) => `<button class="metric ${on ? '' : 'off'}" onclick="editMeta('${key}')"><span class="metric-l"><span>${label}</span>${icon('pencil', 'i14')}</span><span class="metric-v tnum">${on ? val : 'Livre'}</span></button>`;
+  const fr = `${p.fareOn ? moneyInt(p.fare) : 'Livre'} · ${p.ratingOn ? '★ ' + dec(p.rating, 2) : 'qualquer nota'}`;
+  return `<section class="sec">${secH('Metas da proposta', `<span class="badge ok">${icon('check', 'i12')} Salvo</span>`)}
+    <div class="card">
+      <div class="metas-h"><span class="p-ic def">${icon(p.icon, 'i18')}</span><div class="row-main"><div class="row-t">${esc(p.name)} · ${vehicleLabel(S.vehicle)}</div><div class="row-s">${esc(p.tagline)}</div></div></div>
+      <div class="metrics">
+        ${cell('minHour', p.useNet ? 'Ganho líquido/h' : 'Ganho bruto/h', p.minHourOn, moneyInt(p.minHour) + '<small>/h</small>')}
+        ${cell('minKm', 'Valor por km', p.minKmOn, money(p.minKm) + '<small>/km</small>')}
+        ${cell('pickup', 'Embarque máx.', p.pickupOn, dec(p.pickup) + '<small> km</small>')}
+        <button class="metric" onclick="editMeta('fareRating')"><span class="metric-l"><span>Mínimo · Nota</span>${icon('pencil', 'i14')}</span><span class="metric-v tnum" style="font-size:19px">${fr}</span></button>
+      </div>
+      <button class="flags" onclick="goAjustes('motor')"><span>${flagsSummary()}</span>${icon('chevronRight', 'i16')}</button>
+    </div></section>`;
+}
+function vOperar() {
+  const v = S.vehicle;
+  return `<div class="hdr">${wordmark()}
+      <button class="pill" onclick="openSheet('vehicle')" aria-label="Trocar o veículo">${icon(v === 'moto' ? 'moto' : 'car', 'i18 pri')}<b>${vehicleLabel(v)}</b><span class="mut tnum">· ${dec(S.fuel.kmPerL[v], 0)} km/${fuelUnit(S.fuel.type)}</span>${icon('chevronDown', 'i16 mut')}</button>
+    </div>
+    <div class="pad">${heroHtml()}${healthHtml()}${proposalsHtml()}${regionHtml()}${metasHtml()}</div>`;
+}
+
+/* --------------------------- ZONAS --------------------------- */
+function mapSvg() {
+  const dark = S.dark, z = activeZone();
+  const C = dark ? { bg: '#0B0F18', block: '#121826', minor: '#1C263B', major: '#2A3958', river: '#0D213D', park: '#0F2922', label: '#64748B', chip: '#1B2231' }
+                 : { bg: '#E7ECF8', block: '#DCE4F5', minor: '#FFFFFF', major: '#C8D5EE', river: '#CFE3FF', park: '#D5F0DF', label: '#526075', chip: '#0F172A' };
+  const tag = (x, y, text, fill) => { const w = Math.max(56, text.length * 6.1 + 20); return `<g transform="translate(${x},${y})"><rect x="${-w / 2}" y="-10" width="${w}" height="20" rx="10" fill="${fill}"/><text y="3.6" text-anchor="middle" font-size="10" font-weight="700" fill="#fff" font-family="Inter,sans-serif">${esc(text)}</text></g>`; };
+  const centerChip = text => `<g transform="translate(180,64)"><rect x="-86" y="-15" width="172" height="30" rx="15" fill="${C.chip}" opacity=".92"/><text y="4.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="Inter,sans-serif">${text}</text></g>`;
+  let ov = '';
+  if (S.goHome) {
+    const h = homeArea();
+    allBadAreas().forEach(a => { ov += `<polygon points="${a.poly}" fill="rgba(244,63,94,.18)" stroke="#E11D48" stroke-width="1.8" stroke-dasharray="4 3"/>`; });
+    if (h) ov += `<polygon points="${h.poly}" fill="rgba(245,158,11,.26)" stroke="#D97706" stroke-width="2.4" stroke-dasharray="5 3"/>` + tag(h.lx, h.ly, h.name + ' · Casa', '#B45309');
+  } else if (z.zonesOn) {
+    z.areas.forEach(a => { ov += a.mode === 'ok' ? `<polygon points="${a.poly}" fill="rgba(16,185,129,.22)" stroke="#059669" stroke-width="2"/>` : `<polygon points="${a.poly}" fill="rgba(244,63,94,.22)" stroke="#E11D48" stroke-width="2" stroke-dasharray="4 3"/>`; });
+    z.areas.forEach(a => { ov += tag(a.lx, a.ly, a.name, a.mode === 'ok' ? '#047857' : '#BE123C'); });
+    if (!z.areas.length) ov += centerChip('Nenhuma área desenhada');
+  } else ov += centerChip('Zonas desligadas');
+  return `<svg viewBox="0 0 360 220" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Mapa da região ${esc(z.name)}">
+    <rect width="360" height="220" fill="${C.bg}"/>
+    <rect x="18" y="18" width="95" height="58" rx="8" fill="${C.block}"/><rect x="128" y="20" width="98" height="56" rx="8" fill="${C.park}"/><rect x="242" y="18" width="102" height="60" rx="8" fill="${C.block}"/>
+    <path d="M0,122 Q95,108 185,126 T360,118 L360,134 Q190,142 95,124 T0,136 Z" fill="${C.river}"/>
+    <g stroke="${C.minor}" stroke-width="2.6"><line x1="62" y1="0" x2="54" y2="220"/><line x1="120" y1="0" x2="128" y2="220"/><line x1="234" y1="0" x2="226" y2="220"/><line x1="298" y1="0" x2="306" y2="220"/><line x1="0" y1="52" x2="360" y2="46"/><line x1="0" y1="176" x2="360" y2="168"/></g>
+    <g stroke="${C.major}" stroke-width="5.5" stroke-linecap="round"><line x1="0" y1="104" x2="360" y2="92"/><line x1="176" y1="0" x2="184" y2="220"/></g>
+    <text x="192" y="92" font-size="8.5" font-weight="700" fill="${C.label}" transform="rotate(-2 192 92)" font-family="Inter,sans-serif">Av. Brasil</text>
+    ${ov}
+    <circle cx="180" cy="112" r="7.5" fill="#fff"/><circle cx="180" cy="112" r="5" fill="#2563EB"/>
+  </svg>`;
+}
+function areaStatus(z) {
+  if (S.goHome) { const h = homeArea(); return `Modo Casa: só corridas com destino em ${esc(h ? h.name : '')}`; }
+  if (!z.zonesOn) return 'Zonas desligadas nesta região';
+  const okN = z.areas.filter(a => a.mode === 'ok').length, badN = z.areas.filter(a => a.mode === 'bad').length;
+  return okN || badN ? `${okN} área${okN === 1 ? '' : 's'} verde${okN === 1 ? '' : 's'} · ${badN} proibida${badN === 1 ? '' : 's'}` : 'Você ainda não desenhou a sua área.';
+}
+function vZonas() {
+  const z = activeZone(), home = S.goHome, lock = home;
+  const interNames = S.cfg.autoInterIds.map(id => (allOkAreas().find(a => a.id === id) || {}).name).filter(Boolean);
+  const streetTags = (list, kind) => list.length ? `<div class="tags">${list.map((st, i) => `<span class="tag ${kind === 'allowed' ? 'ok' : 'bad'}">${esc(st)}<button onclick="removeStreet('${kind}',${i})" aria-label="Tirar ${esc(st)}">${icon('x', 'i14')}</button></span>`).join('')}</div>` : `<div class="empty-t">${kind === 'allowed' ? 'Nenhuma rua liberada à mão.' : 'Nenhuma rua bloqueada.'}</div>`;
+  return `${pageHdr('Zonas', 'Onde você aceita corrida')}
+  <div class="pad">
+    <section class="sec">${secH('Regiões salvas', linkBtn('Nova', "openSheet('newZone',{name:'',copy:true})", 'plus'))}
+      <div class="chips">${S.zones.map(zp => `<button class="chip ${!home && zp.id === z.id ? 'on' : ''}" onclick="selectZone('${zp.id}')">${esc(zp.name)}</button>`).join('')}
+        <button class="chip" onclick="openSheet('manageZone',{id:'${z.id}'})">${icon('sliders', 'i16')} Gerenciar</button></div>
+    </section>
+
+    <section class="sec">${secH('Sua área no mapa')}
+      <div class="card">
+        <div class="map">${mapSvg()}<button class="map-fab ${home ? 'warn' : ''}" onclick="toggleHome()">${icon('home', 'i16')} ${home ? 'Sair do modo Casa' : 'Ir p/ Casa'}</button></div>
+        ${swRow('Usar zonas', z.zonesOn ? 'Vale o que você desenhou: verde aceita, vermelho não entra.' : 'Desligado, vale qualquer lugar: o app só recusa o que foge dos seus filtros.', z.zonesOn, "togZone('zonesOn')", lock)}
+        ${row(areaStatus(z), 'Desenhe onde você aceita corrida (verde) e onde não entra (vermelho).')}
+        <div class="card-actions">
+          <button class="btn primary block" onclick="toast('Abre o mapa em tela cheia para desenhar')">${icon('map', 'i18')} Abrir o mapa</button>
+          <div class="btns two"><button class="btn ghost" onclick="toast('Escolha com quem enviar as zonas')">${icon('share', 'i18')} Enviar</button><button class="btn ghost" onclick="toast('Abra o link ou o arquivo recebido')">${icon('download', 'i18')} Receber</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec">${secH(`Regras de ${esc(z.name)}`)}
+      <div class="card">
+        ${lock ? `<div class="note-in">${icon('home', 'i16')} Modo Casa ativo. As regras da região voltam quando você sair.</div>` : ''}
+        ${swRow('Exigir embarque e destino na área', 'Os dois pontos precisam estar numa área verde.', z.requireBoth, "togZone('requireBoth')", lock)}
+        ${swRow('Permitir corridas entre zonas', 'Ex.: embarque na Vila Nova e destino no Centro N. O card fica roxo.', z.allowInter, "togZone('allowInter')", lock)}
+        ${swRow('Aceitar sozinho entre zonas', S.cfg.autoInter ? `Só com destino em: ${esc(interNames.join(', ') || 'nenhuma')}` : 'Desligado: o card fica roxo e você decide.', S.cfg.autoInter, "togCfg('autoInter')", lock || !z.allowInter)}
+        ${S.cfg.autoInter && z.allowInter ? navRow('Escolher as zonas', `${interNames.length} escolhida${interNames.length === 1 ? '' : 's'}`, "openSheet('interZones')") : ''}
+        <div class="note-in">${icon('info', 'i16')}<span>Fora da zona, mesmo por 1 metro, o app recusa. Quer abrir uma exceção na 99? Toque em “Aceitar se tocar de novo” no card.</span></div>
+        ${swRow('Uma cor para cada zona no card', 'O card pinta com a cor da zona de destino.', S.zoneColorsOn, "tog('zoneColorsOn')")}
+        ${S.zoneColorsOn ? navRow('Escolher as cores das zonas', null, "openSheet('zoneColors')") : ''}
+      </div>
+    </section>
+
+    <section class="sec">${secH('Segurança')}
+      <div class="card">
+        ${swRowOwn('Recusar corrida com selo “Área de risco” (99)', null, 'risk99')}
+        ${swRowOwn('Recusar sozinho quando o endereço for incerto', 'Desligado: o card fica laranja e você decide.', 'uncertain')}
+      </div>
+    </section>
+
+    <section class="sec">${secH('Listas de ruas', linkBtn('Adicionar', "openSheet('addStreet',{text:''})", 'plus'))}
+      <div class="card p16">
+        <div class="list-l ok">Liberadas (${z.allowed.length})</div>${streetTags(z.allowed, 'allowed')}
+        <div style="height:14px"></div>
+        <div class="list-l bad">Bloqueadas (${z.blocked.length})</div>${streetTags(z.blocked, 'blocked')}
+      </div>
+    </section>
+  </div>`;
+}
+
+/* --------------------------- GANHOS --------------------------- */
+function vGanhos() {
+  const first = S.scenario === 'first';
+  const seg = `<div class="seg">${[['resumo', 'Resumo'], ['corridas', 'Corridas'], ['fixos', 'Fixos']].map(([k, l]) => `<button class="${S.ganhosSub === k ? 'on' : ''}" onclick="setGanhosSub('${k}')">${l}</button>`).join('')}</div>`;
+  let body = '';
+  if (S.ganhosSub === 'resumo') {
+    if (first) body = `<div class="card"><div class="empty"><b>Nenhuma corrida hoje ainda</b>Assim que o filtro ler a primeira oferta, os números aparecem aqui.</div></div>`;
+    else {
+      const bars = [['Seg', 185], ['Ter', 210], ['Qua', 165], ['Qui', 245], ['Sex', 310], ['Sáb', 340], ['Hoje', 198]];
+      body = `<div class="card p16">
+          <div class="kpi-h"><span class="sec-t">Líquido hoje</span><span class="badge ok">+12% vs. a média</span></div>
+          <div class="kpi tnum">R$ 198,40</div>
+          <div class="kpi-grid tnum"><div><span>Líquido/h</span><b class="okt">R$ 43/h</b></div><div><span>Por km</span><b>R$ 1,92</b></div><div><span>Corridas</span><b>13</b></div></div>
+        </div>
+        <div class="card p16">
+          <div class="kpi-h"><span class="row-t">Últimos 7 dias (líquido)</span><b class="pri tnum">R$ 1.653,00</b></div>
+          <div class="bars">${bars.map(([d, v]) => `<div class="bar ${d === 'Hoje' ? 'today' : ''}"><em class="tnum">${v}</em><i style="height:${Math.round(v / 350 * 84)}px"></i><span>${d}</span></div>`).join('')}</div>
+          <div class="row-s tnum">Bruto R$ 216,80 · ${fuelNoun(S.fuel.type)} −R$ 18,40 · sobra 91,5%</div>
+        </div>
+        <button class="btn tonal block" onclick="toast('Abre o painel completo de Ganhos')">${icon('chart', 'i18')} Abrir painel completo de Ganhos</button>`;
+    }
+  } else if (S.ganhosSub === 'corridas') {
+    const chips = ['Todas', 'Aceitas', 'Recusadas', '99', 'Uber'];
+    const list = S.rides.filter(r => S.histFilter === 'Todas' ? true : S.histFilter === 'Aceitas' ? r.status === 'Aceita' : S.histFilter === 'Recusadas' ? r.status === 'Recusada' : r.app === S.histFilter);
+    body = `<div class="card">
+        ${swRow('Salvar foto de cada corrida', 'Guarda um print de cada oferta para você conferir depois.', S.shots, "tog('shots')")}
+        ${row(S.shotCount ? `${S.shotCount} fotos guardadas` : 'Nenhuma foto guardada', `Guarda no máximo ${S.sys.maxShots}. As mais antigas saem sozinhas.`, `<button class="btn sm danger" ${S.shotCount ? '' : 'disabled'} onclick="clearShots()">Apagar fotos</button>`)}
+      </div>
+      <div class="chips">${chips.map(c => `<button class="chip ${S.histFilter === c ? 'on' : ''}" onclick="S.histFilter='${c}'; render()">${c}</button>`).join('')}</div>
+      <div class="list">${list.map(r => {
+        const tone = r.status === 'Aceita' ? 'ok' : r.status === 'Recusada' ? 'bad' : 'inter';
+        return `<button class="card ride" onclick="openSheet('ride',{id:${r.id}})">
+          <span class="ride-h"><span class="app ${r.app === '99' ? 'a99' : 'auber'}">${r.app === '99' ? '99' : 'UBER'}</span><b class="tnum">${money(r.fare)}</b><span class="grow mut tnum">${dec(r.km)} km · ${r.min} min</span><span class="badge ${tone}">${r.status}</span></span>
+          <span class="row-t">${r.time} · ${esc(r.dest)}</span><span class="row-s">${esc(r.reason)}</span></button>`;
+      }).join('') || `<div class="card"><div class="empty"><b>Nada por aqui</b>${first ? 'As corridas lidas aparecem nesta lista.' : 'Nenhuma corrida com esse filtro.'}</div></div>`}</div>
+      ${list.length ? '<p class="hint">Toque numa corrida para ver a foto ou liberar e bloquear a rua.</p>' : ''}`;
+  } else {
+    body = `<div class="card">
+        ${swRow('Avisar antes do horário', 'Salve clientes fixos e receba um aviso antes do horário de cada um.', S.favAlerts, "tog('favAlerts')")}
+      </div>
+      <div class="list">${S.fixed.map(f => `<div class="card fixed"><span class="avatar">${esc(f.name[0])}</span>
+          <div class="row-main"><div class="row-t">${esc(f.name)}</div><div class="row-s">${icon('clock', 'i14')} ${esc(f.when)}</div><div class="row-s">${esc(f.from)} → ${esc(f.to)}</div><div class="badges"><span class="badge pri tnum">${money(f.price)}</span><span class="badge warn tnum">★ ${dec(f.rating, 2)}</span></div></div>
+          <button class="icon-btn" aria-label="Tirar ${esc(f.name)} dos fixos" onclick="removeFixed(${f.id})">${icon('trash', 'i18')}</button></div>`).join('') || `<div class="card"><div class="empty"><b>Nenhum passageiro fixo</b>Em Corridas, toque numa corrida e use “Salvar como passageiro fixo”.</div></div>`}</div>
+      ${S.fixed.length ? `<button class="btn tonal block" onclick="toast('Abre o mapa dos passageiros fixos')">${icon('map', 'i18')} Ver no mapa</button>` : ''}`;
+  }
+  return `${pageHdr('Ganhos', 'Quanto sobrou e o que o filtro fez')}<div class="pad">${seg}${body}</div>`;
+}
+
+/* --------------------------- AJUSTES --------------------------- */
+function presetSummary(p) {
+  return [p.minHourOn ? moneyInt(p.minHour) + '/h' : 'hora livre', p.minKmOn ? money(p.minKm) + '/km' : 'km livre', p.pickupOn ? 'emb. ' + dec(p.pickup) + ' km' : 'emb. livre', p.ratingOn ? '★ ' + dec(p.rating, 2) : null].filter(Boolean).join(' · ');
+}
+function subPropostas() {
+  const v = S.guideVehicle;
+  return `<section class="sec">${secH('Suas propostas', '')}
+    <div class="seg">${['moto', 'carro'].map(k => `<button class="${v === k ? 'on' : ''}" onclick="S.guideVehicle='${k}'; render()">${icon(k === 'moto' ? 'moto' : 'car', 'i18')} ${vehicleLabel(k)} <span class="mut">(${S.presets[k].length})</span></button>`).join('')}</div>
+    <div class="card">${S.presets[v].map(p => {
+      const live = isLive(v, p.id), chosen = S.activePreset[v] === p.id, lz = p.linkedZoneId ? zoneById(p.linkedZoneId) : null;
+      return `<button class="row nav-row prow" onclick="openSheet('presetEditor',{v:'${v}',id:'${p.id}'})">
+        <span class="p-ic ${live ? 'live' : chosen ? 'def' : ''}">${icon(p.icon, 'i22')}</span>
+        <span class="row-main"><span class="row-t">${esc(p.name)} ${live ? '<span class="badge ok">Ativa</span>' : chosen ? '<span class="badge pri">Escolhida</span>' : ''}${p.custom ? ' <span class="badge mut">Sua</span>' : ''}</span>
+        <span class="row-s tnum">${presetSummary(p)}${lz ? ' · região ' + esc(lz.name) : ''}</span></span>
+        ${icon('chevronRight', 'i18 mut')}</button>`;
+    }).join('')}</div>
+    <button class="btn tonal block" onclick="openSheet('newPreset',{v:'${v}',name:'',icon:'bolt',base:'equilibrado',zone:''})">${icon('plus', 'i18')} Nova proposta</button>
+    <p class="hint">“Escolhida” é a que entra quando você troca para ${v === 'moto' ? 'a moto' : 'o carro'}. Toque numa proposta para ajustar os valores.</p>
+  </section>`;
+}
+function subMotor() {
+  const f = S.fuel, u = fuelUnit(f.type), ex = 6.7 / f.kmPerL[S.vehicle] * f.price;
+  return `<section class="sec">${secH('Combustível')}
+      <div class="card">
+        ${swRow('Mostrar gasto e lucro no card', 'Ex.: “R$ 1,20 de gasolina · Lucro R$ 17,70”.', f.on, 'togFuel()')}
+        <div class="row col"><div class="row-t">Tipo</div><div class="chips wrap">${FUEL_TYPES.map(t => `<button class="chip ${f.type === t ? 'on' : ''}" onclick="setFuelType('${t}')">${t}</button>`).join('')}</div></div>
+        ${row(`Preço por ${fuelUnitLong(f.type)}`, null, `<button class="val" onclick="editFuel('price')">${money(f.price)}</button>`)}
+        ${row('Consumo da moto', null, `<button class="val" onclick="editFuel('moto')">${dec(f.kmPerL.moto, 0)} km/${u}</button>`, `<span class="lead-ic">${icon('moto', 'i18')}</span>`)}
+        ${row('Consumo do carro', null, `<button class="val" onclick="editFuel('carro')">${dec(f.kmPerL.carro, 0)} km/${u}</button>`, `<span class="lead-ic">${icon('car', 'i18')}</span>`)}
+        <div class="row"><div class="note">${icon('info', 'i16')}<span>Exemplo em 6,7 km de ${S.vehicle === 'moto' ? 'moto' : 'carro'}: <b>${money(ex)}</b> de ${fuelNoun(f.type)}.</span></div></div>
+      </div></section>
+    <section class="sec">${secH('Apps de corrida')}
+      <div class="card">
+        ${swRow('99 Motorista', 'Lê as corridas da 99, inclusive Negocia.', S.cfg.m99, "togCfg('m99')")}
+        ${swRow('Uber Driver', 'Lê as corridas da Uber.', S.cfg.uber, "togCfg('uber')")}
+        ${row('Toque automático na Uber', S.cfg.uberTouch ? 'Liberado. O app consegue tocar em Aceitar e Recusar.' : 'Libere uma vez para o app tocar na Uber.', S.cfg.uberTouch ? `<span class="badge ok">${icon('check', 'i14')} Liberado</span>` : `<button class="btn sm primary" onclick="fixSetup('touch')">Liberar</button>`)}
+      </div></section>
+    <section class="sec">${secH('99 e Uber juntos')}
+      <div class="card">
+        ${swRow('Travar o outro app durante a corrida', 'Evita pegar duas corridas ao mesmo tempo.', S.cfg.dualGuard, "togCfg('dualGuard')")}
+        ${S.cfg.dualGuard ? `<div class="row col"><div class="row-s">Durante a corrida, no outro app:</div><div class="seg"><button class="${S.cfg.dualPolicy === 'block' ? 'on' : ''}" onclick="S.cfg.dualPolicy='block'; render()">Só não aceitar sozinho</button><button class="${S.cfg.dualPolicy === 'reject' ? 'on' : ''}" onclick="S.cfg.dualPolicy='reject'; render()">Recusar tudo</button></div></div>` : ''}
+        ${swRow('Encaixar corrida do outro app', 'Mede a próxima a partir do destino da corrida atual.', S.cfg.chain, "togCfg('chain')")}
+        ${S.cfg.chain ? row('Espera máxima para encaixar', 'O que falta da corrida + ida até o próximo passageiro.', `<button class="val" onclick="editChainMin()">${S.cfg.chainMin} min</button>`) : ''}
+        <div class="note-in">${icon('info', 'i16')}<span>A trava não soltou? Toque em “1 corrida” no botão flutuante.</span></div>
+      </div></section>
+    <section class="sec">${secH('Ações automáticas')}
+      <div class="card">
+        ${swRowOwn('Aceitar sozinho as corridas boas', 'Só vale com a área desenhada no mapa.', 'autoAccept')}
+        ${swRowOwn('Recusar sozinho as corridas ruins', null, 'autoReject')}
+        ${swRow('Tocar em “Continuar” sozinho (99)', null, S.cfg.autoContinue, "togCfg('autoContinue')")}
+        ${swRow('Esperar um instante antes de tocar', 'Toque com jeito de gente, não de robô.', S.cfg.humanDelay, "togCfg('humanDelay')")}
+        ${row('Conferir o trânsito a partir de', 'Para as propostas com “Conferir o trânsito” ligado. 0 = todas.', `<button class="val" onclick="editTrafficKm()">${dec(S.cfg.trafficMinKm)} km</button>`)}
+      </div></section>`;
+}
+function swatchBtn(s) {
+  const C = cardColors(S.vis.colors[s.k], s.d, S.dark);
+  return `<button class="swatch" onclick="openSheet('cardColor',{slot:'${s.k}'})"><span class="sw-box" style="background:${C.bg};box-shadow:inset 4px 0 0 ${C.acc}"><span style="color:${C.acc}">${GLYPH[s.d]}</span></span><span>${s.l}</span></button>`;
+}
+function subVisual() {
+  const v = S.vis;
+  return `<section class="sec">${secH('Aparência do app')}
+      <div class="card">${swRow('Modo escuro', 'Grafite, para rodar à noite.', S.dark, 'setDark(!S.dark)')}</div></section>
+    <section class="sec">${secH('Botão flutuante')}
+      <div class="card">
+        ${swRow('Botão flutuante', 'Toque: Ligado → Pausa → Desligado. Segure: marcar um erro.', v.bubble, "togVis('bubble')")}
+        ${v.bubble ? `<div class="row col"><div class="row-t">Tamanho</div><div class="seg">${['Pequeno', 'Médio', 'Grande'].map((l, i) => `<button class="${v.bubbleSize === i ? 'on' : ''}" onclick="S.vis.bubbleSize=${i}; render()">${l}</button>`).join('')}</div></div>
+          <div class="row col"><div class="row-t">Quando mostrar</div><div class="seg"><button class="${!v.bubbleAlways ? 'on' : ''}" onclick="S.vis.bubbleAlways=false; render()">Só na 99 e na Uber</button><button class="${v.bubbleAlways ? 'on' : ''}" onclick="S.vis.bubbleAlways=true; render()">O tempo todo</button></div></div>
+          ${row('Botão OFF fica na tela por', 'Contagem depois de desligar. 0 = some na hora.', `<button class="val" onclick="editVis('offMin')">${v.offMin} min</button>`)}` : ''}
+      </div></section>
+    <section class="sec">${secH('Card na corrida')}
+      <div class="card">
+        ${swRow('Mostrar o card na corrida', 'Valor, R$/h e o que está errado, por cima da 99 e da Uber.', v.card, "togVis('card')")}
+        ${v.card ? `${row('Card fica na tela por', 'Quando o app já decidiu. Se você decide, fica até a oferta sumir.', `<button class="val" onclick="editVis('cardSec')">${v.cardSec} s</button>`)}
+          <div class="row col"><div class="row-t">Tamanho do card</div><div class="seg">${[['compact', 'Compacto'], ['normal', 'Normal'], ['large', 'Grande']].map(([k, l]) => `<button class="${v.cardSize === k ? 'on' : ''}" onclick="S.vis.cardSize='${k}'; render()">${l}</button>`).join('')}</div>
+            <div class="row-s">${{ compact: 'Só o principal e o motivo.', normal: 'Mais métricas, combustível e as duas ruas.', large: 'Tudo, com letras maiores.' }[v.cardSize]}</div></div>
+          <div class="row col"><div class="row-t">Cores do card</div><div class="swatches">${SLOTS.map(swatchBtn).join('')}</div>
+            <div class="row-s">A cor vira o tom do card. O fundo continua escuro para ler de dia e à noite.</div></div>
+          <div class="card-actions"><div class="btns two"><button class="btn primary" onclick="testCard()">${icon('eye', 'i18')} Testar o card</button><button class="btn ghost" onclick="resetCardColors()">Voltar ao padrão</button></div></div>` : ''}
+      </div></section>`;
+}
+function subSistema() {
+  const plan = planInfo(), miss = setupMissing();
+  return `<section class="sec">${secH('Conta')}
+      <div class="card">${navRow('Meu perfil', `<span class="badge ${plan.tone}">${plan.label}</span>`, 'openProfile()', '<span class="avatar">M</span>')}</div></section>
+    <section class="sec">${secH('App')}
+      <div class="card">
+        ${navRow('Assistente de permissões', miss ? `Falta ${miss} ajuste${miss > 1 ? 's' : ''}` : 'Tudo certo', "goTab('operar')", `<span class="lead-ic">${icon('shield', 'i18')}</span>`)}
+        ${navRow('Novidades', 'O que mudou na versão 3.39', "toast('Abre a tela de Novidades')", `<span class="lead-ic">${icon('sparkles', 'i18')}</span>`)}
+      </div></section>
+    <section class="sec">
+      <button class="sec-h toggle" aria-expanded="${S.sys.diagOpen}" onclick="S.sys.diagOpen=!S.sys.diagOpen; render()"><span><span class="sec-t">Diagnóstico</span><span class="sec-sub">Só para o suporte. No dia a dia, não precisa mexer.</span></span>${icon(S.sys.diagOpen ? 'chevronUp' : 'chevronDown', 'i18 mut')}</button>
+      ${S.sys.diagOpen ? `<div class="card">
+        ${swRow('Salvar registros detalhados', null, S.sys.debug, "togSys('debug')")}
+        ${swRow('Raio-X da tela', 'Só se o suporte pedir.', S.sys.xray, "togSys('xray')")}
+        ${row('Guardar no máximo', 'Corridas com foto no histórico.', `<button class="val" onclick="editMaxShots()">${S.sys.maxShots} fotos</button>`)}
+        ${row('Registros ao vivo', null, `<div class="btns"><button class="btn sm tonal" onclick="toast('Escolha com quem compartilhar')">Compartilhar</button><button class="btn sm danger" onclick="confirmClearLogs()">Apagar</button></div>`)}
+      </div>` : ''}
+    </section>
+    <div class="version tnum">Ligeirinho 3.39 · 99 e Uber</div>`;
+}
+function vAjustes() {
+  const subs = [['propostas', 'Propostas'], ['motor', 'Motor'], ['visual', 'Visual'], ['sistema', 'Sistema']];
+  const body = { propostas: subPropostas, motor: subMotor, visual: subVisual, sistema: subSistema }[S.ajustesSub]();
+  return `${pageHdr('Ajustes', 'Cada coisa num lugar só')}
+    <div class="pad"><div class="seg" role="tablist">${subs.map(([k, l]) => `<button role="tab" aria-selected="${S.ajustesSub === k}" class="${S.ajustesSub === k ? 'on' : ''}" onclick="goAjustes('${k}')">${l}</button>`).join('')}</div>${body}</div>`;
+}
+
+/* --------------------------- PERFIL --------------------------- */
+function vProfile() {
+  const plan = planInfo(), areas = S.zones.reduce((n, z) => n + z.areas.length, 0);
+  return `<div class="hdr"><button class="pill" onclick="closeProfile()">${icon('chevronLeft', 'i18')} Voltar</button><span class="hdr-t">Meu perfil</span><span style="width:92px"></span></div>
+  <div class="pad">
+    <div class="card">
+      <div class="prof"><span class="avatar lg">M</span><div class="row-main"><div class="prof-n">Motorista</div><div class="row-s">seu@email.com</div><span class="badge ${plan.tone}">${icon(plan.icon, 'i14')} ${plan.label}</span></div></div>
+      <div class="stats"><div><span>Veículo</span><b>${vehicleLabel(S.vehicle)} · ${dec(S.fuel.kmPerL[S.vehicle], 0)} km/${fuelUnit(S.fuel.type)}</b></div><div><span>Áreas</span><b class="tnum">${areas}</b></div><div><span>Fixos</span><b class="tnum">${S.fixed.length}</b></div></div>
+    </div>
+    <div class="grid2">
+      <button class="tile" onclick="syncNow()">${icon('refresh', 'i22 pri')}<b>Sincronizar</b><span>${esc(S.syncTxt)}</span></button>
+      <button class="tile" onclick="toast('Envie o seu link de indicação')">${icon('gift', 'i22 pri')}<b>Indicar</b><span>Ganhe dias extras</span></button>
+    </div>
+    <section class="sec">${secH('Assinatura e acesso')}
+      <div class="card">
+        ${navRow('Planos e assinatura', plan.sub, "toast('Planos: diário, mensal e trimestral')", `<span class="lead-ic">${icon('crown', 'i18')}</span>`)}
+        ${navRow('Inserir cupom', 'Ganhe dias extras ou desconto', "toast('Digite o cupom')", `<span class="lead-ic">${icon('ticket', 'i18')}</span>`)}
+      </div></section>
+    <button class="btn ghost block" onclick="confirmLogout()">${icon('logout', 'i18')} Sair da conta</button>
+    <button class="btn text-danger block" onclick="confirmDeleteAccount()">Excluir minha conta</button>
+  </div>`;
+}
+const VIEWS = { operar: vOperar, zonas: vZonas, ganhos: vGanhos, ajustes: vAjustes };
+function vNav() {
+  return [['operar', 'Operar', 'bolt'], ['zonas', 'Zonas', 'map'], ['ganhos', 'Ganhos', 'wallet'], ['ajustes', 'Ajustes', 'gear']]
+    .map(([id, l, ic]) => `<button class="${S.tab === id ? 'on' : ''}" aria-current="${S.tab === id ? 'page' : 'false'}" onclick="goTab('${id}')">${icon(ic, 'i22')}<span>${l}</span></button>`).join('');
+}
+
+/* =====================================================================
+   Folhas
+   ===================================================================== */
+const SHEETS = {
+  vehicle: () => `${H('Trocar o veículo', 'Cada veículo tem as suas propostas e o seu consumo.')}
+    <div class="grid2" style="margin-top:14px">${['moto', 'carro'].map(v => `<button class="pcard ${S.vehicle === v ? 'on' : ''}" onclick="setVehicle('${v}')">
+      <span class="pcard-h">${icon(v === 'moto' ? 'moto' : 'car', 'i22')}<span class="pcard-n">${vehicleLabel(v)}</span>${S.vehicle === v ? `<span class="check">${icon('check', 'i14')}</span>` : ''}</span>
+      <span class="pcard-s tnum">${dec(S.fuel.kmPerL[v], 0)} km/${fuelUnit(S.fuel.type)}</span><span class="pcard-s">${esc(findPreset(v, S.activePreset[v]).name)}</span></button>`).join('')}</div>
+    <p class="hint">O consumo de cada um fica em Ajustes › Motor.</p>`,
+
+  keypad: t => {
+    const v = kpParse(t), ok = v != null && v >= t.min && v <= t.max;
+    return `${H(t.title, t.sub)}
+      <div class="kp-display tnum"><span class="kp-aff">${esc((t.prefix || '').trim())}</span><span class="kp-num">${esc(t.str || '0')}</span><span class="kp-aff">${esc((t.suffix || '').trim())}</span></div>
+      <div class="kp-hint ${ok || !t.str ? '' : 'bad'}">${ok || !t.str ? `De ${rangeTxt(t, t.min)} a ${rangeTxt(t, t.max)}` : `Use um valor entre ${rangeTxt(t, t.min)} e ${rangeTxt(t, t.max)}`}</div>
+      ${t.chips && t.chips.length ? `<div class="chips center">${t.chips.map(c => `<button class="chip ${v != null && Math.abs(v - c) < 0.001 ? 'on' : ''}" onclick="kpChip(${c})">${rangeTxt(t, c)}</button>`).join('')}</div>` : ''}
+      <div class="kp-grid">${['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'del'].map(k => `<button class="kp-key" ${k === ',' && t.dec === 0 ? 'disabled' : ''} aria-label="${k === 'del' ? 'Apagar' : k}" onclick="kpKey('${k}')">${k === 'del' ? icon('backspace', 'i22') : k}</button>`).join('')}</div>
+      <div class="btns two"><button class="btn ghost" onclick="closeSheet()">Cancelar</button><button class="btn primary" ${ok ? '' : 'disabled'} onclick="kpSave()">Salvar</button></div>`;
+  },
+
+  metaChooser: () => {
+    const p = activePreset();
+    return `${H('Mínimo e nota', `${vehicleLabel(S.vehicle)} · ${esc(p.name)}`)}
+      <div class="card" style="margin-top:14px">
+        ${row('Valor mínimo da corrida', p.fareOn ? null : 'Desligado nesta proposta', `<button class="val ${p.fareOn ? '' : 'off'}" onclick="chooseMeta('fare')">${p.fareOn ? money(p.fare) : 'Livre'}</button>`)}
+        ${row('Nota mínima do passageiro', p.ratingOn ? null : 'Desligado nesta proposta', `<button class="val ${p.ratingOn ? '' : 'off'}" onclick="chooseMeta('rating')">${p.ratingOn ? dec(p.rating, 2) : 'Qualquer'}</button>`)}
+      </div>
+      <p class="hint">Para desligar uma regra, use a chave dela em Ajustes › Propostas.</p>`;
+  },
+
+  presetEditor: ({ v, id }) => {
+    const p = findPreset(v, id), live = isLive(v, id), vl = vehicleLabel(v);
+    const R = (t, s, onKey, valText, editKey) => `<div class="row"><div class="row-main"><div class="row-t">${t}</div>${s ? `<div class="row-s">${s}</div>` : ''}</div>
+      ${valText != null ? `<button class="val" ${p[onKey] ? '' : 'disabled'} onclick="editPresetVal('${v}','${id}','${editKey}')">${valText}</button>` : ''}
+      ${sw(p[onKey], `togPreset('${v}','${id}','${onKey}')`, false, t)}</div>`;
+    return `<div class="handle"></div>
+      <div class="ed-h"><span class="ed-ic">${icon(p.icon, 'i22')}</span>
+        <div class="row-main"><h3>${esc(p.name)}</h3><p class="sub" style="margin:2px 0 0">${vl} · ${live ? '<b class="okt">Ativa agora</b>' : 'Não está ativa'}</p></div>
+        <button class="icon-btn" aria-label="Renomear" onclick="openSheet('rename',{kind:'preset',v:'${v}',id:'${id}',text:${esc(JSON.stringify(p.name))}})">${icon('pencil', 'i18')}</button>
+        <button class="icon-btn" aria-label="Duplicar" onclick="duplicatePreset('${v}','${id}')">${icon('copy', 'i18')}</button>
+        ${p.custom ? `<button class="icon-btn danger" aria-label="Excluir" onclick="confirmDeletePreset('${v}','${id}')">${icon('trash', 'i18')}</button>` : ''}
+      </div>
+      ${!live ? `<button class="btn tonal block" style="margin-top:14px" onclick="S.sheets=[]; selectPreset('${id}','${v}')">${v === S.vehicle ? 'Ativar esta proposta' : 'Trocar para ' + vl + ' e ativar'}</button>` : ''}
+      <div class="grp-t">Dinheiro</div><div class="card">
+        ${R('Ganho mínimo por hora', p.useNet ? 'Conta o líquido (já sem o combustível).' : 'Conta o bruto.', 'minHourOn', moneyInt(p.minHour) + '/h', 'minHour')}
+        ${R('Descontar o combustível', 'Usa o ganho líquido no R$/h.', 'useNet', null)}
+        ${R('Mínimo por km', null, 'minKmOn', money(p.minKm), 'minKm')}
+        ${R('Valor mínimo da corrida', null, 'fareOn', money(p.fare), 'fare')}
+      </div>
+      <div class="grp-t">Distância</div><div class="card">
+        ${R('Distância máxima até o embarque', null, 'pickupOn', dec(p.pickup) + ' km', 'pickup')}
+        ${R('Distância total máxima', 'Embarque + viagem.', 'totalOn', dec(p.total, 0) + ' km', 'total')}
+      </div>
+      <div class="grp-t">Passageiro e corrida</div><div class="card">
+        ${R('Nota mínima do passageiro', null, 'ratingOn', dec(p.rating, 2), 'rating')}
+        ${R('Recusar passageiro sem nota', 'Conta nova, sem histórico.', 'noNewPax', null)}
+        ${R('Recusar corrida com paradas (Uber)', null, 'noStops', null)}
+        ${R('Conferir o trânsito antes de aceitar', `Em corridas a partir de ${dec(S.cfg.trafficMinKm)} km (Ajustes › Motor).`, 'traffic', null)}
+      </div>
+      <div class="grp-t">Mínimo por hora próprio</div><div class="card">
+        ${R('Na Uber', 'Vale no lugar do mínimo padrão, só na Uber.', 'uberOn', moneyInt(p.uberHour) + '/h', 'uberHour')}
+        ${R('Na Negocia (99)', 'Para aceitar e calcular a contraproposta.', 'negociaOn', moneyInt(p.negociaHour) + '/h', 'negociaHour')}
+      </div>
+      <div class="grp-t">Região que entra junto</div>
+      <div class="chips wrap">${[{ id: '', name: 'Nenhuma' }].concat(S.zones).map(z => `<button class="chip ${p.linkedZoneId === z.id ? 'on' : ''}" onclick="setPresetZone('${v}','${id}','${z.id}')">${esc(z.name)}</button>`).join('')}</div>
+      ${S.ownership === 'preset' ? `<div class="grp-t">Também muda ao ativar <span class="badge warn">como está hoje</span></div>
+        <div class="card dashed">${R('Aceitar sozinho', null, 'autoAccept', null)}${R('Recusar sozinho', null, 'autoReject', null)}${R('Recusar área de risco (99)', null, 'risk99', null)}${R('Recusar endereço incerto', null, 'uncertain', null)}</div>
+        <p class="hint">Na sugestão do V7 este bloco some: essas 4 ficam só em Ajustes › Motor e Zonas › Segurança.</p>` : ''}
+      <button class="btn primary block" style="margin-top:18px" onclick="closeSheet()">Concluir</button>`;
+  },
+
+  newPreset: t => {
+    const icons = ['bolt', 'scale', 'flame', 'shield', 'moon', 'star'];
+    return `${H(`Nova proposta (${vehicleLabel(t.v)})`, 'Começa com os valores de uma proposta que você já tem.')}
+      <div class="sheet-gap">
+        <div><label class="lbl" for="npName">Nome</label><input id="npName" class="field" value="${esc(t.name)}" placeholder="Ex.: Chuva, Fim de semana" oninput="topSheet().name=this.value" data-autofocus></div>
+        <div><span class="lbl">Ícone</span><div class="chips wrap">${icons.map(ic => `<button class="chip ${t.icon === ic ? 'on' : ''}" aria-label="Ícone ${ic}" onclick="topSheet().icon='${ic}'; render()">${icon(ic, 'i18')}</button>`).join('')}</div></div>
+        <div><span class="lbl">Começar com os valores de</span><div class="chips wrap">${S.presets[t.v].map(p => `<button class="chip ${t.base === p.id ? 'on' : ''}" onclick="topSheet().base='${p.id}'; render()">${esc(p.name)}</button>`).join('')}</div></div>
+        <div><span class="lbl">Região que entra junto (opcional)</span><div class="chips wrap">${[{ id: '', name: 'Nenhuma' }].concat(S.zones).map(z => `<button class="chip ${t.zone === z.id ? 'on' : ''}" onclick="topSheet().zone='${z.id}'; render()">${esc(z.name)}</button>`).join('')}</div></div>
+      </div>
+      <button class="btn primary block" style="margin-top:18px" onclick="createPreset()">Criar e ativar</button>`;
+  },
+
+  rename: t => `${H(t.kind === 'preset' ? 'Renomear proposta' : 'Renomear região')}
+    <div class="sheet-gap"><input class="field" value="${esc(t.text)}" oninput="topSheet().text=this.value" onkeydown="if(event.key==='Enter')saveRename()" data-autofocus></div>
+    <div class="btns two" style="margin-top:16px"><button class="btn ghost" onclick="closeSheet()">Cancelar</button><button class="btn primary" onclick="saveRename()">Salvar</button></div>`,
+
+  confirm: t => `${H(t.title, t.msg)}
+    <div class="btns two" style="margin-top:18px"><button class="btn ghost" onclick="closeSheet()">Cancelar</button><button class="btn ${t.danger ? 'danger-fill' : 'primary'}" onclick="confirmOk()">${esc(t.ok)}</button></div>`,
+
+  manageZone: ({ id }) => {
+    const z = zoneById(id) || activeZone();
+    return `${H('Região: ' + esc(z.name), 'Renomeie ou exclua esta região. As áreas são desenhadas no mapa.')}
+      <div class="card" style="margin-top:14px">
+        ${navRow('Renomear', null, `openSheet('rename',{kind:'zone',id:'${z.id}',text:${esc(JSON.stringify(z.name))}})`, `<span class="lead-ic">${icon('pencil', 'i18')}</span>`)}
+        ${navRow('Abrir no mapa', 'Desenhar ou mudar as áreas', "toast('Abre o mapa em tela cheia')", `<span class="lead-ic">${icon('map', 'i18')}</span>`)}
+        ${S.zones.length > 1 ? `<button class="row nav-row" onclick="confirmDeleteZone('${z.id}')"><span class="lead-ic" style="background:var(--bad-soft);color:var(--bad)">${icon('trash', 'i18')}</span><span class="row-main"><span class="row-t" style="color:var(--bad)">Excluir região</span></span></button>` : ''}
+      </div>
+      <button class="btn ghost block" style="margin-top:16px" onclick="closeSheet()">Fechar</button>`;
+  },
+
+  newZone: t => `${H('Nova região', 'Ex.: Aeroporto, Fim de semana, Zona Sul.')}
+    <div class="sheet-gap">
+      <div><label class="lbl" for="nzName">Nome</label><input id="nzName" class="field" value="${esc(t.name)}" placeholder="Nome da região" oninput="topSheet().name=this.value" data-autofocus></div>
+      <div><span class="lbl">Como começar</span><div class="seg"><button class="${t.copy ? 'on' : ''}" onclick="topSheet().copy=true; render()">Copiar ${esc(activeZone().name)}</button><button class="${!t.copy ? 'on' : ''}" onclick="topSheet().copy=false; render()">Começar vazia</button></div></div>
+    </div>
+    <button class="btn primary block" style="margin-top:18px" onclick="createZone()">Criar região</button>`,
+
+  addStreet: t => `${H('Adicionar rua', `Vale para a região ${esc(activeZone().name)}.`)}
+    <div class="sheet-gap"><input class="field" value="${esc(t.text)}" placeholder="Ex.: Rua da Pedreira" oninput="topSheet().text=this.value" data-autofocus></div>
+    <div class="btns two" style="margin-top:16px"><button class="btn tonal" onclick="addStreet('allowed')">${icon('check', 'i18')} Liberar</button><button class="btn danger" onclick="addStreet('blocked')">${icon('x', 'i18')} Bloquear</button></div>`,
+
+  interZones: () => {
+    const areas = activeZone().areas.filter(a => a.mode === 'ok');
+    return `${H('Aceitar sozinho entre zonas', 'Escolha os destinos em que o app pode aceitar sozinho uma corrida que vem de outra zona.')}
+      <div class="card" style="margin-top:14px">${areas.map(a => swRow(esc(a.name), null, S.cfg.autoInterIds.includes(a.id), `toggleInterId(${a.id})`)).join('') || '<div class="empty">Esta região não tem áreas verdes.</div>'}</div>
+      <button class="btn primary block" style="margin-top:16px" onclick="doneInter()">Concluir</button>`;
+  },
+
+  zoneColors: () => {
+    const areas = activeZone().areas.filter(a => a.mode === 'ok');
+    return `${H('Cores das zonas', 'O card pinta com a cor da zona de destino. Verde, vermelho, laranja e amarelo ficam de fora para não confundir com a decisão.')}
+      <div class="card" style="margin-top:14px">${areas.map(a => `<div class="row col"><div class="row-t">${esc(a.name)}</div><div class="dots">${ZONE_COLORS.map(([n, hex]) => `<button class="dot-btn ${a.color === hex ? 'on' : ''}" style="background:${hex}" aria-label="${n}" onclick="setAreaColor(${a.id},'${hex}')"></button>`).join('')}</div></div>`).join('') || '<div class="empty">Esta região não tem áreas verdes.</div>'}</div>
+      <button class="btn primary block" style="margin-top:16px" onclick="closeSheet()">Concluir</button>`;
+  },
+
+  cardColor: ({ slot }) => {
+    const s = SLOTS.find(x => x.k === slot), cur = S.vis.colors[slot];
+    return `${H('Cor do card: ' + s.l, 'A prévia ao lado muda na hora.')}
+      <div class="color-grid">${COLOR_PRESETS.map(([n, hex]) => { const C = cardColors(hex, s.d, S.dark); return `<button class="color-cell" style="background:${C.bg};border-color:${C.acc}" aria-label="${n}" title="${n}" onclick="setCardColor('${slot}','${hex}')">${hex.toLowerCase() === cur.toLowerCase() ? '✓' : ''}</button>`; }).join('')}</div>
+      <div class="btns two" style="margin-top:16px"><button class="btn ghost" onclick="setCardColor('${slot}','${DEFAULT_COLORS[slot]}')">Padrão</button><button class="btn primary" onclick="closeSheet()">Concluir</button></div>`;
+  },
+
+  homePick: () => {
+    const areas = allOkAreas();
+    if (!areas.length) return `${H('Definir a zona de Casa', 'Você ainda não tem uma área verde desenhada no mapa para usar como Casa. Desenhe o seu bairro para ativar o Ir p/ Casa.')}
+      <div class="btns two" style="margin-top:18px"><button class="btn ghost" onclick="closeSheet()">Agora não</button><button class="btn primary" onclick="S.sheets=[]; goTab('zonas'); toast('Abre o mapa para desenhar')">Abrir o mapa</button></div>`;
+    return `${H('Qual área é a sua Casa?', 'O app guarda a escolha. Com o modo Casa ligado, só passam corridas com destino nela.')}
+      <div class="card" style="margin-top:14px">${areas.map(a => navRow(esc(a.name), null, `startHome(${a.id})`, `<span class="lead-ic">${icon('home', 'i18')}</span>`)).join('')}</div>
+      <div class="btns two" style="margin-top:16px"><button class="btn ghost" onclick="closeSheet()">Cancelar</button><button class="btn tonal" onclick="S.sheets=[]; goTab('zonas'); toast('Abre o mapa para desenhar')">Desenhar nova</button></div>`;
+  },
+
+  ride: ({ id }) => {
+    const r = S.rides.find(x => x.id === id), tone = r.status === 'Aceita' ? 'ok' : r.status === 'Recusada' ? 'bad' : 'inter';
+    return `${H(`Corrida das ${r.time}`, `${r.app} · ${money(r.fare)} · ${dec(r.km)} km · ${r.min} min`)}
+      <div class="shot-img">${r.shot && S.shotCount ? `${icon('image', 'i22')}<span>Foto da oferta · ${r.time}</span>` : '<span>Sem foto desta corrida</span>'}</div>
+      <div class="card" style="margin-top:12px">${row('Resultado', esc(r.reason), `<span class="badge ${tone}">${r.status}</span>`)}${row('Destino', esc(r.dest))}</div>
+      <div class="btns two" style="margin-top:12px"><button class="btn tonal" onclick="liberarRua(${r.id})">Liberar a rua</button><button class="btn danger" onclick="bloquearRua(${r.id})">Bloquear a rua</button></div>
+      <button class="btn ghost block" style="margin-top:8px" onclick="saveAsFixed(${r.id})">${icon('star', 'i18')} Salvar como passageiro fixo</button>`;
+  }
+};
+
+/* =====================================================================
+   Prévia do card na corrida (regras do motor, simplificadas)
+   ===================================================================== */
+function hexToHsl(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return { h: 0, s: 0, l: 0 };
+  const n = parseInt(m[1], 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  let h = 0, s = 0;
+  if (max !== min) { const d = max - min; s = l > .5 ? d / (2 - max - min) : d / (max + min); h = (max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60; }
+  return { h, s, l };
+}
+const hsl = (h, s, l) => `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
+// Como no CardPalette.kt: a cor escolhida vira o matiz; fundo escuro e travado; acento clareado; cor neutra usa o matiz da decisão
+function cardColors(hex, decision, night) {
+  const fb = { INSIDE: 145, INTER: 268, RETURN: 42, UNCERTAIN: 25, OUTSIDE: 2 }[decision];
+  const c = hexToHsl(hex), neutral = !hex || c.s < 0.12;
+  const hue = neutral ? fb : c.h;
+  const sat = !hex ? 0.45 : neutral ? 0.06 : Math.min(0.5, Math.max(0.25, c.s * 0.55));
+  const l = night ? 0.085 : 0.115;
+  const accHue = neutral ? fb : hue, accSat = neutral ? 0.7 : Math.min(0.9, Math.max(0.55, c.s));
+  return { bg: hsl(hue, sat, l), bg2: hsl(hue, sat, l * 0.72), acc: hsl(accHue, accSat, 0.68), text: night ? '#ECE9E2' : '#FFFFFF', sub: night ? 'rgba(236,233,226,.74)' : 'rgba(255,255,255,.76)' };
+}
+function evaluate(r) {
+  const p = activePreset(), z = activeZone(), c = S.cfg;
+  const totalKm = r.pk + r.km, fuelCost = totalKm / S.fuel.kmPerL[S.vehicle] * S.fuel.price, profit = r.fare - fuelCost;
+  const hour = (p.useNet ? Math.max(0, profit) : r.fare) / r.min * 60, perKm = r.fare / totalKm;
+  const items = [];
+  const reqHour = r.app === 'Uber' && p.uberOn ? p.uberHour : p.minHour;
+  if (p.minHourOn) { const ok = hour >= reqHour; items.push({ ok, text: ok ? `${moneyInt(hour)}/h` : `${moneyInt(hour)}/h (mín ${Math.round(reqHour)})` }); }
+  if (p.minKmOn) { const ok = perKm >= p.minKm; items.push({ ok, text: ok ? `${money(perKm)}/km` : `${money(perKm)}/km (mín ${dec(p.minKm, 2)})` }); }
+  if (p.pickupOn) { const ok = r.pk <= p.pickup; items.push({ ok, text: ok ? `Emb ${dec(r.pk)} km` : `Emb ${dec(r.pk)} km (máx ${dec(p.pickup)})` }); }
+  if (p.totalOn) { const ok = totalKm <= p.total; items.push({ ok, text: ok ? `Total ${dec(totalKm)} km` : `Total ${dec(totalKm)} km (máx ${dec(p.total, 0)})` }); }
+  if (p.fareOn) { const ok = r.fare >= p.fare; items.push({ ok, text: ok ? 'Valor mínimo ok' : `Abaixo de ${money(p.fare)}` }); }
+  if (r.rating == null) { if (p.noNewPax) items.push({ ok: false, text: 'Passageiro sem nota' }); }
+  else if (p.ratingOn) { const ok = r.rating >= p.rating; items.push({ ok, text: `Nota ${dec(r.rating, 2)}${ok ? '' : ` (mín ${dec(p.rating, 2)})`}` }); }
+  if (r.stops && p.noStops) items.push({ ok: false, text: 'Corrida com parada' });
+  if (r.risk && c.risk99) items.push({ ok: false, text: 'Selo “Área de risco” (99)' });
+
+  const zonesOn = S.goHome || z.zonesOn;
+  let zone = { kind: 'free' };
+  if (zonesOn) {
+    let okA, badA, both;
+    if (S.goHome) { const h = homeArea(); okA = h ? [h.name] : []; badA = allBadAreas().map(a => a.name); both = false; }
+    else { okA = z.areas.filter(a => a.mode === 'ok').map(a => a.name); badA = z.areas.filter(a => a.mode === 'bad').map(a => a.name); both = z.requireBoth; }
+    const fOk = okA.includes(r.from), tOk = okA.includes(r.to);
+    if (badA.includes(r.to)) zone = { kind: 'blocked', which: 'to', text: `Destino proibido: ${r.to}` };
+    else if (badA.includes(r.from)) zone = { kind: 'blocked', which: 'from', text: `Embarque proibido: ${r.from}` };
+    else if (!okA.length) zone = { kind: 'noarea' };
+    else if (S.goHome ? tOk : both ? (fOk && tOk) : (fOk || tOk)) {
+      zone = (!S.goHome && fOk && tOk && r.from !== r.to) ? (z.allowInter ? { kind: 'inter' } : { kind: 'outside', which: 'to', text: 'Corrida entre zonas desligada' }) : { kind: 'inside' };
+    } else zone = { kind: 'outside', which: !tOk ? 'to' : 'from', text: !tOk ? `Destino fora: ${street(r.drop)}` : `Embarque fora: ${street(r.pick)}` };
+  }
+  if (zone.text) items.push({ ok: false, text: zone.text, zone: true });
+
+  const fails = items.filter(i => !i.ok), oks = items.filter(i => i.ok), nonZoneFails = fails.filter(f => !f.zone);
+  const destArea = allOkAreas().find(a => a.name === r.to);
+  const autoOk = c.autoAccept && (S.goHome ? !!homeArea() : (z.zonesOn && hasArea()));
+  let d, title, status;
+  if (!nonZoneFails.length && r.uncertain && zonesOn && zone.kind !== 'blocked') {
+    d = 'UNCERTAIN'; title = 'Local incerto — confira';
+    status = c.uncertain && c.autoReject ? 'RECUSANDO (DÚVIDA)' : 'VOCÊ DECIDE';
+  } else if (fails.length) {
+    d = 'OUTSIDE'; title = zone.kind === 'blocked' ? 'Área proibida' : zone.kind === 'outside' ? 'Fora da área' : 'Fora dos seus filtros';
+    status = c.autoReject ? 'RECUSANDO' : 'RECUSA OFF';
+  } else if (zone.kind === 'inter') {
+    d = 'INTER'; title = `Entre zonas · ${r.from} → ${r.to}`;
+    status = c.autoInter && destArea && c.autoInterIds.includes(destArea.id) && autoOk ? 'ACEITANDO' : 'VOCÊ DECIDE';
+  } else {
+    d = 'INSIDE'; title = zone.kind === 'inside' ? (S.goHome ? 'Rumo à sua Casa' : 'Dentro da área') : 'Passou nos filtros';
+    status = zone.kind === 'inside' && autoOk ? 'ACEITANDO' : 'VOCÊ DECIDE';
+  }
+  if (S.run === 'pause') status = 'PAUSADO · SÓ LEITURA';
+  return { d, title, status, items, fails, oks, zone, hour, perKm, totalKm, fuelCost, profit, destArea };
+}
+function slotHexFor(res) {
+  const v = S.vis.colors;
+  if ((res.d === 'INSIDE' || res.d === 'INTER') && S.zoneColorsOn && res.destArea && res.zone.kind !== 'free' && !S.goHome) return res.destArea.color || '#7C3AED';
+  return { INSIDE: v.inside, OUTSIDE: v.outside, INTER: v.inter, RETURN: v.yellow, UNCERTAIN: null }[res.d];
+}
+function cardHtml(r, res) {
+  const size = S.vis.cardSize, C = cardColors(slotHexFor(res), res.d, S.dark);
+  const fuelLine = S.fuel.on && size !== 'compact' ? `<div class="rc-sub"><b>${money(res.fuelCost)}</b> de ${fuelNoun(S.fuel.type)} · Lucro <b class="${res.profit >= 0 ? 'pos' : 'neg'}">${money(res.profit)}</b></div>` : '';
+  let checks;
+  if (size === 'compact') checks = `<div class="rc-ck">${res.fails.length ? `<span class="f">✕ ${esc(res.fails[0].text)}</span>${res.fails.length > 1 ? `<span class="o">+${res.fails.length - 1}</span>` : ''}` : `<span class="o">✓ ${res.oks.length} ok</span>`}</div>`;
+  else if (size === 'normal') checks = `<div class="rc-ck">${res.fails.filter(f => !f.zone).map(f => `<span class="f">✕ ${esc(f.text)}</span>`).join('')}${res.oks.length ? `<span class="o">✓ ${res.oks.length} ok</span>` : ''}</div>`;
+  else checks = `<div class="rc-ck col">${res.items.filter(i => !i.zone).map(i => `<span class="${i.ok ? 'o' : 'f'}">${i.ok ? '✓' : '✕'} ${esc(i.text)}</span>`).join('')}</div>`;
+  const zf = res.zone.which;
+  const addr = size === 'compact' ? '' : `<div class="rc-addr ${zf === 'from' ? 'f' : ''}"><span>Embarque:</span> <b>${esc(r.pick)}</b></div><div class="rc-addr ${zf === 'to' ? 'f' : ''}"><span>Destino:</span> <b>${esc(r.drop)}</b></div>`;
+  const quick = r.app === '99' && res.d === 'OUTSIDE' && res.zone.text && S.run === 'on' ? '<div class="rc-quick">Aceitar se tocar de novo</div>' : '';
+  const sticky = res.status === 'VOCÊ DECIDE';
+  return `<div class="rc rc-${size}" style="--rc-bg:${C.bg};--rc-bg2:${C.bg2};--rc-acc:${C.acc};--rc-text:${C.text};--rc-subc:${C.sub}">
+    <div class="rc-bar"></div>
+    <div class="rc-body">
+      <div class="rc-r1"><span class="rc-app ${r.app === '99' ? 'a99' : 'auber'}">${r.app === '99' ? '99' : 'UBER'}</span><span class="rc-glyph">${GLYPH[res.d]}</span><span class="rc-title">${esc(res.title)}</span><span class="rc-pill ${res.status === 'ACEITANDO' ? 'fill' : ''}"><i></i>${res.status}</span></div>
+      <div class="rc-r2"><span class="rc-price">${money(r.fare)}</span><span class="rc-hour">${moneyInt(res.hour)}<small>/h ${activePreset().useNet ? 'líq.' : 'bruto'}</small></span></div>
+      ${size !== 'compact' ? `<div class="rc-sub">${money(res.perKm)}/km · ${dec(res.totalKm)} km · ${r.rating ? '★ ' + dec(r.rating, 2) : 'sem nota'}</div>` : ''}
+      ${fuelLine}
+      <div class="rc-div"></div>
+      ${checks}${addr}${quick}
+    </div>
+    ${sticky ? '' : `<div class="rc-time"><span style="animation-duration:${S.vis.cardSec}s"></span></div>`}
+  </div>`;
+}
+function stageMapSvg() {
+  const n = S.dark;
+  const C = n ? { bg: '#11151C', blk: '#171C25', st: '#232A36', big: '#2B3442', water: '#0E1B2C', park: '#132119' } : { bg: '#E4E8EE', blk: '#D9DEE6', st: '#FFFFFF', big: '#F7D58B', water: '#BFD7F2', park: '#CFE6D2' };
+  return `<svg class="stage-map" viewBox="0 0 324 584" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="324" height="584" fill="${C.bg}"/>
+    <rect x="20" y="40" width="110" height="120" rx="10" fill="${C.blk}"/><rect x="160" y="30" width="140" height="90" rx="10" fill="${C.park}"/>
+    <rect x="30" y="230" width="120" height="110" rx="10" fill="${C.blk}"/><rect x="190" y="250" width="110" height="150" rx="10" fill="${C.blk}"/>
+    <path d="M0 430 Q120 400 200 440 T324 430 L324 470 Q200 480 120 450 T0 470Z" fill="${C.water}"/>
+    <g stroke="${C.st}" stroke-width="7" stroke-linecap="round"><line x1="0" y1="200" x2="324" y2="190"/><line x1="150" y1="0" x2="165" y2="584"/><line x1="0" y1="380" x2="324" y2="365"/><line x1="70" y1="0" x2="60" y2="584"/></g>
+    <g stroke="${C.big}" stroke-width="10" stroke-linecap="round"><line x1="0" y1="520" x2="324" y2="505"/><line x1="260" y1="0" x2="250" y2="584"/></g>
+    <circle cx="162" cy="300" r="9" fill="#fff"/><circle cx="162" cy="300" r="6" fill="#2563EB"/>
+  </svg>`;
+}
+function renderSim() {
+  const ride = SIM.find(r => r.id === S.sim) || SIM[0], res = evaluate(ride), v = S.vis;
+  const dims = [40, 48, 56][v.bubbleSize];
+  const card = S.run === 'off' ? '<div class="stage-msg">Desligado: o Ligeirinho não lê a tela.</div>' : !v.card ? '<div class="stage-msg">Card desligado em Ajustes › Visual.</div>' : cardHtml(ride, res);
+  const bubble = v.bubble ? `<button class="bubble s-${S.run}" style="width:${dims}px;height:${dims}px;font-size:${Math.round(dims * (S.run === 'pause' ? .22 : .28))}px" title="Toque: troca o estado. Segure (ou botão direito): marca um erro." onclick="cycleRun()" oncontextmenu="event.preventDefault(); markError()">${{ on: 'ON', pause: 'PAUSA', off: 'OFF' }[S.run]}${S.run === 'off' && v.offMin > 0 ? `<small class="tnum">${v.offMin}:00</small>` : ''}</button>` : '';
+  const stage = $('simStage');
+  stage.classList.toggle('night', S.dark);
+  stage.innerHTML = `${stageMapSvg()}<div class="stage-top">${card}</div>${bubble}<div class="stage-cap">Tela da 99 ou da Uber (ilustração neutra)</div>`;
+  $('simSummary').textContent = `${vehicleLabel(S.vehicle)} · ${activePreset().name} · ${S.goHome ? 'Ir p/ Casa' : activeZone().name} · ${{ on: 'Ligado', pause: 'Pausa', off: 'Desligado' }[S.run]}`;
+  $('simRides').innerHTML = SIM.map(r => {
+    const e = evaluate(r), tone = { INSIDE: 'ok', OUTSIDE: 'bad', INTER: 'inter', UNCERTAIN: 'warn', RETURN: 'warn' }[e.d];
+    return `<button class="sim-ride ${r.id === S.sim ? 'on' : ''}" onclick="pickSim(${r.id})"><span class="sim-ride-t"><b>${r.app}</b> · ${esc(r.label)}</span><span class="sim-tag ${tone}">${GLYPH[e.d]} ${e.status}</span><span class="sim-ride-s tnum">${money(r.fare)} · ${dec(r.pk)} + ${dec(r.km)} km · ${r.min} min · ${r.rating ? '★ ' + dec(r.rating, 2) : 'sem nota'}</span></button>`;
+  }).join('');
+  $('simSwatches').innerHTML = SLOTS.map(s => { const C = cardColors(S.vis.colors[s.k], s.d, S.dark); return `<div class="mini" style="background:linear-gradient(180deg,${C.bg},${C.bg2});border-left-color:${C.acc}"><i style="background:${C.acc};color:#0B0D10">${GLYPH[s.d]}</i>${s.l}</div>`; }).join('')
+    + (() => { const C = cardColors(null, 'UNCERTAIN', S.dark); return `<div class="mini" style="background:linear-gradient(180deg,${C.bg},${C.bg2});border-left-color:${C.acc}"><i style="background:${C.acc};color:#0B0D10">?</i>Local incerto (fixa)</div>`; })();
+}
+
+/* =====================================================================
+   Controles da página e desenho
+   ===================================================================== */
+function renderControls() {
+  const b = (on, txt, js) => `<button class="ctl ${on ? 'on' : ''}" onclick="${js}">${txt}</button>`;
+  const grp = (label, items) => `<div class="ctl-row"><span class="ctl-label">${label}</span>${items.join('')}</div>`;
+  const cur = S.screen === 'profile' ? 'perfil' : S.tab === 'ajustes' ? 'ajustes:' + S.ajustesSub : S.tab;
+  $('controls').innerHTML = [
+    grp('Ir para', [b(cur === 'operar', 'Operar', "goTab('operar')"), b(cur === 'zonas', 'Zonas', "goTab('zonas')"), b(cur === 'ganhos', 'Ganhos', "goTab('ganhos')"), b(cur === 'ajustes:propostas', 'Ajustes · Propostas', "goAjustes('propostas')"), b(cur === 'ajustes:motor', 'Ajustes · Motor', "goAjustes('motor')"), b(cur === 'ajustes:visual', 'Ajustes · Visual', "goAjustes('visual')"), b(cur === 'ajustes:sistema', 'Ajustes · Sistema', "goAjustes('sistema')"), b(cur === 'perfil', 'Meu perfil', 'openProfile()')]),
+    grp('Tema', [b(!S.dark, 'Claro', 'setDark(false)'), b(S.dark, 'Escuro', 'setDark(true)')]),
+    grp('Cor principal', [b(S.palette === 'cobalt', 'Azul cobalto (como no V6)', "setPalette('cobalt')"), b(S.palette === 'navy', 'Azul-marinho da logo', "setPalette('navy')")]),
+    grp('Cenário', [b(S.scenario === 'normal', 'Dia normal', "setScenario('normal')"), b(S.scenario === 'first', 'Primeira vez', "setScenario('first')"), b(S.scenario === 'trial', 'Teste grátis acabando', "setScenario('trial')"), b(S.scenario === 'update', 'Versão nova', "setScenario('update')")]),
+    grp('Ações e segurança', [b(S.ownership === 'preset', 'Por proposta (como está hoje)', "setOwnership('preset')"), b(S.ownership === 'global', 'Só em Ajustes e Zonas (sugestão)', "setOwnership('global')")]),
+    grp('', [b(false, 'Restaurar tudo', 'resetAll()')])
+  ].join('');
+  $('decBtns').innerHTML = `<button class="dec-btn ${S.ownership === 'preset' ? 'on' : ''}" onclick="setOwnership('preset')">Deixar como está<small>Cada proposta continua mudando essas 4 chaves. O app passa a avisar o que mudou.</small></button>
+    <button class="dec-btn ${S.ownership === 'global' ? 'on' : ''}" onclick="setOwnership('global')">Sugestão do V7<small>As 4 chaves ficam só em Ajustes e Zonas. Trocar de proposta nunca mexe nelas.</small></button>`;
+}
+function render() {
+  const host = $('sheetHost'), oldSheet = host.querySelector('.sheet'), oldScroll = oldSheet ? oldSheet.scrollTop : 0, oldKey = host.dataset.key || '';
+  const scr = $('screen');
+  scr.className = `screen ${S.dark ? 't-dark' : 't-light'} ${S.palette === 'navy' ? 'p-navy' : 'p-cobalt'}`;
+  const content = $('content'), key = viewKey();
+  content.innerHTML = bannerHtml() + (S.screen === 'profile' ? vProfile() : VIEWS[S.tab]());
+  if (content.dataset.view !== key) { content.scrollTop = S.scroll[key] || 0; content.dataset.view = key; }
+  const nav = $('nav'); nav.innerHTML = vNav(); nav.style.display = S.screen === 'profile' ? 'none' : 'flex';
+  const top = topSheet();
+  if (!top) { host.innerHTML = ''; host.dataset.key = ''; }
+  else {
+    const sk = S.sheets.length + ':' + top.type;
+    host.innerHTML = `<div class="scrim" onclick="if(event.target===this)closeSheet()"><div class="sheet ${S.sheetAnim ? 'enter' : ''}" role="dialog" aria-modal="true">${SHEETS[top.type](top)}</div></div>`;
+    const sheet = host.querySelector('.sheet');
+    if (sk === oldKey && !S.sheetAnim) sheet.scrollTop = oldScroll;
+    if (S.sheetAnim) { const f = sheet.querySelector('[data-autofocus]'); if (f) setTimeout(() => f.focus(), 60); }
+    host.dataset.key = sk;
+  }
+  S.sheetAnim = false;
+  renderControls();
+  renderSim();
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sheets.length) closeSheet(); });
+render();
+</script>
+</body>
+</html>

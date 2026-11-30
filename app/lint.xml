@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Biblioteca do ADB (libadb-android): a conexao TLS e com o adbd do PROPRIO celular (Depuracao por
+         Wi-Fi), e a confianca vem do pareamento com o codigo de 6 digitos (SPAKE2), nao de certificado.
+         Nao e trafego de internet; o nosso codigo nao tem TrustManager proprio. -->
+    <issue id="TrustAllX509TrustManager">
+        <ignore path="**/libadb-android*/**" />
+    </issue>
+</lint>

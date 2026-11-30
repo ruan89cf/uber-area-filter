@@ -34,3 +34,7 @@ traffic.properties
 
 # Segredos do servidor (chaves de assinatura, senha do admin): nunca versionar
 server/secrets/
+
+# Login Google (ID do cliente Web)
+google.properties
+google-services.json

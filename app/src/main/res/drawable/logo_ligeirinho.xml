@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Emblema do Ligeirinho dentro do app (o mesmo icone, quadrado; o codigo arredonda os cantos). Gerado por tools/icone/logo_v3.py: nao edite a mao -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <path android:pathData="M0,0h72v72h-72z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="72" android:endY="72"
+                android:startColor="#FF3D63A8" android:endColor="#FF22406F" />
+        </aapt:attr>
+    </path>
+    <group android:translateX="-18" android:translateY="-18">
+        <!-- sombra suave do pino -->
+        <group android:translateX="66.89" android:translateY="51.05" android:rotation="14.0">
+            <path android:fillColor="#33000000" android:pathData="M14.22,9.32 L2.19,27.66 Q0,31.00 -2.19,27.66 L-14.22,9.32 A17.00,17.00 0 1,1 14.22,9.32 Z" />
+        </group>
+        <!-- pino inclinado para a frente, com o pingo no meio -->
+        <group android:translateX="66.89" android:translateY="48.85" android:rotation="14.0">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M14.22,9.32 L2.19,27.66 Q0,31.00 -2.19,27.66 L-14.22,9.32 A17.00,17.00 0 1,1 14.22,9.32 Z" />
+            <path android:fillColor="#FFD6336F" android:pathData="M-6.60,0.00 A6.60,6.60 0 1,0 6.60,0.00 A6.60,6.60 0 1,0 -6.60,0.00 Z" />
+        </group>
+        <!-- rastros de velocidade -->
+        <path android:strokeColor="#FFFF86B3" android:strokeWidth="4.8" android:strokeLineCap="round"
+            android:pathData="M33.20,42.35 L44.20,42.35" />
+        <path android:strokeColor="#FFFF86B3" android:strokeWidth="4.8" android:strokeLineCap="round"
+            android:pathData="M26.52,50.85 L43.02,50.85" />
+        <path android:strokeColor="#FFFF86B3" android:strokeWidth="4.8" android:strokeLineCap="round"
+            android:pathData="M36.55,59.35 L45.55,59.35" />
+    </group>
+</vector>

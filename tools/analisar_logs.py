@@ -19,7 +19,9 @@ import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
-PKG = "com.ruan.uberareafilter"
+# App novo (com.ligeirinho.filtrocorridas, 3.28+) primeiro; o antigo enquanto ainda existir no celular
+PKGS = ["com.ligeirinho.filtrocorridas", "com.ruan.uberareafilter"]
+PKG = PKGS[0]
 REMOTE_DIR = f"/sdcard/Android/data/{PKG}/files"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_ROOT = os.path.join(ROOT, "logs_celular")
@@ -54,8 +56,12 @@ def connected_device():
 
 def remote_signature(serial):
     """Tamanho + data de cada arquivo de log no celular (para nao baixar de novo se nada mudou)."""
-    code, out = adb("-s", serial, "shell", f"ls -l {REMOTE_DIR}")
-    lines = [l for l in out.splitlines() if "filtro_inteligente_logs" in l]
+    lines = []
+    for pkg in PKGS:
+        code, out = adb("-s", serial, "shell", f"ls -l /sdcard/Android/data/{pkg}/files")
+        lines = [l for l in out.splitlines() if "filtro_inteligente_logs" in l]
+        if lines:
+            break
     return "|".join(" ".join(l.split()[4:8]) for l in sorted(lines))
 
 
@@ -73,8 +79,15 @@ def pull_logs(serial):
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
     dest = os.path.join(OUT_ROOT, stamp)
     os.makedirs(dest, exist_ok=True)
-    code, out = adb("-s", serial, "shell", f"ls {REMOTE_DIR}")
-    names = [n.strip() for n in out.split() if n.strip().startswith("filtro_inteligente_logs")]
+    global PKG, REMOTE_DIR
+    names = []
+    for pkg in PKGS:
+        rd = f"/sdcard/Android/data/{pkg}/files"
+        code, out = adb("-s", serial, "shell", f"ls {rd}")
+        names = [n.strip() for n in out.split() if n.strip().startswith("filtro_inteligente_logs")]
+        if names:
+            PKG, REMOTE_DIR = pkg, rd
+            break
     for n in names:
         adb("-s", serial, "pull", f"{REMOTE_DIR}/{n}", os.path.join(dest, n), timeout=120)
     code, ver = adb("-s", serial, "shell", f"dumpsys package {PKG} | grep versionName")
@@ -132,7 +145,7 @@ def short(t, n=230):
     return t if len(t) <= n else t[:n] + "…"
 
 
-def analyze(events):
+def analyze(events, off_exits=None):
     rep = defaultdict(list)
     counts = Counter()
     decisions = Counter()
@@ -140,6 +153,10 @@ def analyze(events):
     reject_keys = Counter()
     recent_offers = []  # (ts, app, pickup, dropoff) das ultimas ofertas recusadas
     seen_unknown = set()  # telas nao reconhecidas ja listadas (uma vez cada)
+    # horas em que o proprio app se encerrou pelo OFF, inclusive antes do inicio deste relatorio
+    # (o motivo da saida so aparece quando o app volta, as vezes horas depois)
+    off_exits = list(off_exits or [])
+    last_unrec_fg = ""  # app na frente na ultima tela nao reconhecida
 
     for i, (ts, t) in enumerate(events):
         hhmm = ts.strftime("%d/%m %H:%M:%S")
@@ -148,9 +165,28 @@ def analyze(events):
             counts["sessoes"] += 1
             v = re.search(r"SESSAO (v[\d.]+ \(\d+\))", t)
             rep["Sessões (versão)"].append(f"{hhmm} {v.group(1) if v else ''}")
+        if t.startswith("[OFF]") and "app encerrado" in t:
+            off_exits.append(ts)  # o proprio app se encerra 10 min depois do OFF (economia de bateria)
         if t.startswith("[SAIDA]"):
-            if "atualização do app" not in t and "o próprio app encerrou" not in t:
-                rep["⚠ App fechado pelo Android (não foi atualização nem OFF)"].append(f"{hhmm} {short(t)}")
+            if "too many empty" in t:
+                # filtro desligado e nada rodando: o Android so limpou o processo parado (normal)
+                rep["ℹ Android limpou o app parado (filtro desligado)"].append(f"{hhmm} {short(t)}")
+            elif "REMOVE TASK" in t or "due to clear data" in t:
+                # foi o motorista: tirou o app dos recentes ou limpou os dados (outro "forcar parada" continua como alerta)
+                rep["ℹ Você fechou o app (tirou dos recentes ou limpou os dados)"].append(f"{hhmm} {short(t)}")
+            elif "atualização do app" not in t and "o próprio app encerrou" not in t:
+                # "encerrado pelo sistema (sinal)" logo depois do encerramento do OFF = o proprio app fechou (normal)
+                m_exit = re.search(r"fechou em (\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})", t)
+                by_off = False
+                if m_exit:
+                    d, mo, hh, mi, ss = (int(x) for x in m_exit.groups())
+                    try:
+                        exit_ts = ts.replace(month=mo, day=d, hour=hh, minute=mi, second=ss)
+                        by_off = any(abs((exit_ts - o).total_seconds()) <= 15 for o in off_exits)
+                    except ValueError:
+                        by_off = False
+                if not by_off:
+                    rep["⚠ App fechado pelo Android (não foi atualização nem OFF)"].append(f"{hhmm} {short(t)}")
         if t.startswith("[SERVICO]"):
             rep["⚠ Leitura de tela interrompida"].append(f"{hhmm} {short(t)}")
         if "⚠ ERRO" in t or "Exception" in t or "TRAVOU" in t or "Falha ao" in t or "⚠ Falha" in t:
@@ -207,7 +243,11 @@ def analyze(events):
         if t.startswith("[NEGOCIA]"):
             rep["💬 Negocia"].append(f"{hhmm} {short(t, 260)}")
         # Card de corrida com "Aceitar" + "N min" + "R$" que o app NAO reconheceu = visual novo do app?
-        if "[RAIO-X OCR-NAO-CASADO]" in t:
+        if t.startswith("OCR [NAO-RECONHECIDO]"):
+            m_fg = re.search(r"fg=([\w.]+)", t)
+            last_unrec_fg = m_fg.group(1) if m_fg else ""
+        # Tela da 99/Uber nao estava na frente (tela inicial do Android ou o proprio app): nao e card de corrida
+        if "[RAIO-X OCR-NAO-CASADO]" in t and not ("launcher" in last_unrec_fg or last_unrec_fg in PKGS):
             items = re.findall(r':"([^"]*)"', t)
             has_accept = any(re.match(r"(?i)\s*aceitar(?! se tocar)", s) for s in items)
             has_leg = any(re.search(r"\d\s*min", s) for s in items)
@@ -266,6 +306,8 @@ def analyze(events):
         if t.startswith("OCR [NAO-RECONHECIDO]"):
             low = t.lower()
             stats_screen = re.search(r"taxa de finaliza|dados diários|corridas finalizadas|últimos 30 dias|trava liberada", low)
+            # Tela inicial da Uber offline ("Você está offline / Tudo pronto?") nao e etapa de corrida
+            stats_screen = stats_screen or re.search(r"tudo pronto\?|página inicial.*descubra|você está offline \| tudo pronto", low)
             if not stats_screen and re.search(r"cancel|finalizar|avali|offline|online|você cancelou|motivo|chegou|iniciar", low):
                 body = re.sub(r"^.*?\): ", "", t)
                 sig = re.sub(r"\d", "", body.lower())[:70]
@@ -294,7 +336,8 @@ def build_report(events, since):
     sel = [e for e in events if since is None or e[0] > since]
     if not sel:
         return "Nada novo nos registros desde a última análise.\n", None
-    rep, counts, decisions, unc, rej = analyze(sel)
+    off_exits = [ts for ts, t in events if t.startswith("[OFF]") and "app encerrado" in t]
+    rep, counts, decisions, unc, rej = analyze(sel, off_exits=off_exits)
     out = []
     first, last = sel[0][0], sel[-1][0]
     out.append(f"RELATÓRIO DO FILTRO INTELIGENTE — {first:%d/%m %H:%M} até {last:%d/%m %H:%M} ({len(sel)} linhas)")

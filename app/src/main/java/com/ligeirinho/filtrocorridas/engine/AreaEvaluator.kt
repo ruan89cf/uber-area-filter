@@ -1,0 +1,1562 @@
+package com.ligeirinho.filtrocorridas.engine
+
+import android.content.Context
+import android.location.Address
+import android.location.Geocoder
+import android.os.Build
+import android.util.LruCache
+import com.ligeirinho.filtrocorridas.model.FilterConfig
+import com.ligeirinho.filtrocorridas.model.MapZone
+import com.ligeirinho.filtrocorridas.model.ZoneMode
+import com.ligeirinho.filtrocorridas.model.ZoneShape
+import com.ligeirinho.filtrocorridas.model.ZoneStreetIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+import com.ligeirinho.filtrocorridas.util.PT_BR
+import com.ligeirinho.filtrocorridas.util.suspendRunCatching
+import com.ligeirinho.filtrocorridas.util.AppLog
+import com.ligeirinho.filtrocorridas.util.logFailure
+
+/**
+ * Avaliador de corridas:
+ * - Checklist visual ✔ / ✘ / ⚠ para cada requisito
+ * - Motor de localizacao com NIVEL DE CONFIANCA (ver LocationRules):
+ *   so aprova quando ha prova de que embarque/destino estao dentro da zona.
+ * - Corrida entre zonas (card roxo), zonas proibidas, regra da Av. Brasil.
+ */
+class AreaEvaluator(private val context: Context? = null) {
+
+    private val geoCache = LruCache<String, List<GeoCandidate>>(400)
+    private val reverseCityCache = LruCache<String, String>(64)
+    private val streetKeyCache = HashMap<String, List<Pair<StreetKey, String>>>()
+
+    /**
+     * Busca de endereco na AWS/IBGE (pelo servidor). So e usada quando o mapa do celular nao achou o NUMERO de uma
+     * rua fora da lista da zona (ou "Avenida x Rua") e a corrida ainda nao foi reprovada por preco/nota/distancia.
+     * Devolve null quando falhou (sem rede, limite do dia): ai nada muda na decisao.
+     */
+    @Volatile
+    var remoteGeocoder: (suspend (query: String, nearLat: Double, nearLng: Double) -> List<RemoteGeoHit>?)? = null
+
+    /** Busca de POI/estabelecimento/BRT na AWS (/v2/search-text). Se null, usa [remoteGeocoder]. */
+    @Volatile
+    var remotePoiGeocoder: (suspend (query: String, nearLat: Double, nearLng: Double) -> List<RemoteGeoHit>?)? = null
+
+    /** Opcional (usado em testes JVM sem Geocoder do Android): resolve o centro de um bairro para recusa por proximidade. */
+    @Volatile
+    var bairroCenterResolver: (suspend (bairro: String, city: String?) -> List<Pair<Double, Double>>)? = null
+
+    /** Registro (log do celular) de cada busca na AWS. */
+    @Volatile
+    var remoteLog: ((String) -> Unit)? = null
+
+    // Cache da AWS: a mesma oferta e lida varias vezes; resultado vazio tambem fica guardado
+    private val remoteCache = object : LinkedHashMap<String, Pair<Long, List<RemoteGeoHit>>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<RemoteGeoHit>>>?): Boolean = size > 300
+    }
+
+    private val avBrasilNumberRegex = Regex(
+        """(?:av\.?|avenida)\s+brasil\s*[,nº°:-]*\s*(\d{1,5})\b""",
+        RegexOption.IGNORE_CASE
+    )
+    // Indicadores do lado Mare: SEMPRE palavra inteira ("mare" NAO pode casar com "Marechal Hermes")
+    private val mareSideIndicators = listOf(
+        "mare",
+        "vila do joao",
+        "vila do pinheiro",
+        "nova holanda",
+        "parque uniao",
+        "baixa do sapateiro",
+        "timbau",
+        "rubens vaz",
+        "conjunto esperanca",
+        "salsa e merengue",
+        "roquete pinto",
+        "piscinao"
+    ).map { wordRegex(it) }
+    private val bonsucessoSideIndicators = listOf(
+        "bonsucesso",
+        "ramos",
+        "olaria",
+        "penha",
+        "manguinhos",
+        "higienopolis"
+    ).map { wordRegex(it) }
+
+    suspend fun evaluate(
+        offer: ParsedRideOffer,
+        config: FilterConfig,
+        driverFix: DriverFix? = null,
+        inActiveRide: Boolean = false,
+        /** Onde o motorista esta agora (lat, lng), mesmo em corrida. */
+        driverPoint: Pair<Double, Double>? = null
+    ): EvaluationResult {
+        val learned = learnBlockedPlaces(offer, config)
+        val result = evaluateCore(offer, config, driverFix, inActiveRide, driverPoint)
+        return if (learned.isEmpty()) result else result.copy(learnedBlockedPlaces = learned)
+    }
+
+    /**
+     * Nome bloqueado que aparece como NOME DO LOCAL de um endereco com rua+numero
+     * ("Caxias Shopping, Rodovia Washington Luiz, 2895") -> guarda o endereco para bloquear
+     * as outras entradas/nomes do mesmo lugar ("Entrada norte, Rod. Washington Luiz, 2895").
+     */
+    internal fun learnBlockedPlaces(offer: ParsedRideOffer, config: FilterConfig): List<BlockedPlace> {
+        if (config.blockedKeywords.isEmpty()) return emptyList()
+        val out = mutableListOf<BlockedPlace>()
+        for (term in config.blockedKeywords) {
+            if (BlockedMatcher.addressKeyword(term) != null) continue
+            for (addr in listOf(offer.pickupAddress, offer.dropoffAddress)) {
+                val p = BlockedMatcher.learn(term, addr) ?: continue
+                if (config.blockedPlaces.none { BlockedMatcher.samePlace(it, p) } && out.none { BlockedMatcher.samePlace(it, p) }) {
+                    out.add(p)
+                }
+            }
+        }
+        return out
+    }
+
+    private suspend fun evaluateCore(
+        offer: ParsedRideOffer,
+        config: FilterConfig,
+        driverFix: DriverFix?,
+        inActiveRide: Boolean = false,
+        driverPoint: Pair<Double, Double>? = null
+    ): EvaluationResult = coroutineScope {
+        val violations = mutableListOf<String>()
+        val nonAreaViolations = mutableListOf<String>()
+        val filterChecks = mutableListOf<String>()
+        val ptBr = PT_BR
+
+        // 1. Etiqueta "! Area de risco" da 99
+        if (config.reject99RiskAreaBadge && offer.hasRiskAreaBadge) {
+            violations.add("Área de risco (99)")
+            nonAreaViolations.add("Área de risco (99)")
+            filterChecks.add("✘ Área de risco (99)")
+        }
+
+        // 1b. Corrida com Paradas intermediarias (Uber "1 parada", "2 paradas")
+        if (offer.hasMultipleStops) {
+            val stopLabel = "${offer.stopsCount.coerceAtLeast(1)} parada(s)"
+            if (config.rejectUberMultiStopRides) {
+                violations.add("Corrida c/ $stopLabel")
+                nonAreaViolations.add("Corrida c/ $stopLabel")
+                filterChecks.add("✘ $stopLabel")
+            } else {
+                filterChecks.add("⚠️ $stopLabel")
+            }
+        }
+
+        // 2. Filtro de Nota minima
+        if (config.filterByRatingEnabled) {
+            if (offer.passengerRating != null) {
+                val fmt = String.format(ptBr, "%.2f", offer.passengerRating)
+                val minFmt = String.format(ptBr, "%.2f", config.minRating)
+                if (offer.passengerRating + 0.0001 < config.minRating) {
+                    violations.add("Nota $fmt (mín $minFmt)")
+                    nonAreaViolations.add("Nota $fmt")
+                    filterChecks.add("✘ Nota $fmt (mín $minFmt)")
+                } else {
+                    filterChecks.add("✔ Nota $fmt")
+                }
+            } else if (offer.isNewPassenger) {
+                if (config.rejectNewPassenger) {
+                    violations.add("Passageiro novo")
+                    nonAreaViolations.add("Passageiro novo")
+                    filterChecks.add("✘ Passageiro novo")
+                } else {
+                    filterChecks.add("✔ Passageiro novo")
+                }
+            }
+        }
+
+        // 3. Filtro de Valor por Hora (bruto ou liquido apos descontar combustivel da corrida; Uber pode usar valor proprio)
+        val isUberOffer = offer.appSource.equals("UBER", ignoreCase = true)
+        val checkHourlyRate = config.filterByHourlyRateEnabled || (isUberOffer && config.uberCustomHourlyEnabled)
+        val filterHourly = FuelCalculator.estimateForFilter(offer, config)
+        val effectiveHourly = filterHourly.effectiveHourlyRate
+        if (checkHourlyRate && effectiveHourly != null) {
+            val targetMinHourly = config.effectiveMinHourlyRate(offer.appSource)
+            val fmt = FuelCalculator.hourlyAmount(effectiveHourly)
+            val minFmt = FuelCalculator.hourlyAmount(targetMinHourly)
+            val suffix = if (filterHourly.isNet) "/h líq." else "/h"
+            val tag = if (filterHourly.isNet) "R$/h líq." else "R$/h"
+            if (effectiveHourly < targetMinHourly) {
+                violations.add("$tag: R$$fmt (mín R$$minFmt)")
+                nonAreaViolations.add(tag)
+                filterChecks.add("✘ R$$fmt$suffix (mín $minFmt)")
+            } else {
+                filterChecks.add("✔ R$$fmt$suffix")
+            }
+        }
+
+        // 3b. Filtro de R$ minimo por KM (valor da corrida / KM total)
+        if (config.filterByPricePerKmEnabled && offer.pricePerKm != null) {
+            val fmt = String.format(ptBr, "%.2f", offer.pricePerKm)
+            val minFmt = String.format(ptBr, "%.2f", config.minPricePerKm)
+            if (offer.pricePerKm + 0.0001 < config.minPricePerKm) {
+                violations.add("R$/km: R$$fmt (mín R$$minFmt)")
+                nonAreaViolations.add("R$/km")
+                filterChecks.add("✘ R$$fmt/km (mín $minFmt)")
+            } else {
+                filterChecks.add("✔ R$$fmt/km")
+            }
+        }
+
+        // 4. Filtro de Distancia maxima ate o Embarque (km)
+        if (config.filterByPickupDistEnabled && offer.pickupDistanceKm != null) {
+            val fmt = String.format(ptBr, "%.1f", offer.pickupDistanceKm)
+            val maxFmt = String.format(ptBr, "%.1f", config.maxPickupDistanceKm)
+            if (offer.pickupDistanceKm > config.maxPickupDistanceKm) {
+                violations.add("Emb. longe: ${fmt}km (máx ${maxFmt}km)")
+                nonAreaViolations.add("Emb. longe")
+                filterChecks.add("✘ Emb ${fmt}km (máx $maxFmt)")
+            } else {
+                filterChecks.add("✔ Emb ${fmt}km")
+            }
+        }
+
+        // 5. Filtro de KM TOTAL Maximo (Embarque + Destino)
+        if (config.filterByTotalDistEnabled && offer.totalDistanceKm != null) {
+            val fmt = String.format(ptBr, "%.1f", offer.totalDistanceKm)
+            val maxFmt = String.format(ptBr, "%.1f", config.maxTotalDistanceKm)
+            if (offer.totalDistanceKm > config.maxTotalDistanceKm) {
+                violations.add("KM Total: ${fmt}km (máx ${maxFmt}km)")
+                nonAreaViolations.add("KM Total")
+                filterChecks.add("✘ KM Total ${fmt}km (máx $maxFmt)")
+            } else {
+                filterChecks.add("✔ KM Total ${fmt}km")
+            }
+        }
+
+        // 5b. Valor minimo da corrida (o valor que a 99/Uber mostra)
+        if (config.filterByMinPriceEnabled && offer.ridePrice != null) {
+            val fmt = String.format(ptBr, "%.2f", offer.ridePrice)
+            val minFmt = String.format(ptBr, "%.2f", config.minRidePrice)
+            if (offer.ridePrice < config.minRidePrice - 0.005) {
+                violations.add("Valor: R$ $fmt (mín R$ $minFmt)")
+                nonAreaViolations.add("Valor")
+                filterChecks.add("✘ R$ $fmt (mín $minFmt)")
+            } else {
+                filterChecks.add("✔ R$ $fmt")
+            }
+        }
+
+        // 6. Lista de palavras/locais bloqueados manualmente — PALAVRA INTEIRA
+        //    ("Penha" bloqueia "Rua X - Penha", mas "Luz" nao bloqueia mais "Luzia"/"Santa Luzia")
+        val normalizedTexts = offer.allTexts.map { TextNormalizer.normalize(it) }
+        var blockedHit: String? = null
+        for (blocked in config.blockedKeywords) {
+            if (BlockedMatcher.addressKeyword(blocked) != null) continue // endereco com numero: conferido abaixo
+            val normBlocked = TextNormalizer.normalize(blocked)
+            if (normBlocked.length < 2) continue
+            val rx = wordRegex(normBlocked)
+            if (normalizedTexts.any { rx.containsMatchIn(it) }) {
+                blockedHit = blocked
+                break
+            }
+        }
+        // 6b. Mesmo ENDERECO de um local bloqueado (outro nome do mesmo lugar) ou "Rua X nº 123" da lista
+        if (blockedHit == null) {
+            blockedHit = BlockedMatcher.matchAddress(
+                listOf(offer.pickupAddress, offer.dropoffAddress),
+                config.blockedKeywords,
+                config.blockedPlaces
+            )
+        }
+        if (blockedHit != null) {
+            violations.add("Bloqueado: $blockedHit")
+            nonAreaViolations.add("Bloqueado: $blockedHit")
+            filterChecks.add("✘ Bloqueado: $blockedHit")
+        }
+
+        // 7-. Zonas DESLIGADAS pelo motorista ("vou para qualquer lugar, so nao quero preco ruim"):
+        //     nenhuma zona vale (nem verde nem vermelha) e nao ha busca de endereco. Fora dos filtros = recusa;
+        //     passou = card verde, mas o servico NAO aceita sozinho (FilterConfig.forActions): toca normal e voce aceita.
+        if (!config.zonesEnabled) {
+            val summary = buildChecklistString(filterChecks, null, null)
+            // Sem zonas, o preço e as distâncias são a ÚNICA prova: faltou ler o que o filtro precisa = você confere.
+            // (21/11 00:24: tela lida sem R$/km, R$/h nem endereços virou card verde e foi aceita.)
+            val missing = buildList {
+                if (checkHourlyRate && effectiveHourly == null) add("R$/h")
+                if (config.filterByPricePerKmEnabled && offer.pricePerKm == null) add("R$/km")
+                if (config.filterByPickupDistEnabled && offer.pickupDistanceKm == null) add("distância do embarque")
+            if (config.filterByMinPriceEnabled && offer.ridePrice == null) add("valor da corrida")
+                if (offer.pickupAddress.isNullOrBlank() && offer.dropoffAddress.isNullOrBlank()) add("endereços")
+            }
+            return@coroutineScope if (violations.isNotEmpty()) {
+                EvaluationResult(Decision.OUTSIDE_AREA, "✘ " + violations.joinToString(" • "), summary)
+            } else if (missing.isNotEmpty()) {
+                EvaluationResult(Decision.UNKNOWN_KEEP, "Não consegui ler: ${missing.joinToString(", ")} — confira", summary)
+            } else {
+                EvaluationResult(Decision.INSIDE_AREA, ZONES_OFF_REASON, summary.ifBlank { ZONES_OFF_REASON })
+            }
+        }
+
+        // 7. Zonas Demarcadas no Mapa (Permitidas 🟢 e Proibidas 🔴)
+        val allowedZones = config.mapZones.filter { it.mode == ZoneMode.ALLOWED }
+        val blockedZones = config.mapZones.filter { it.mode == ZoneMode.BLOCKED }
+        val effectiveAllowedZones = if (allowedZones.isNotEmpty()) {
+            allowedZones
+        } else if (config.polygonPoints.size >= 3) {
+            listOf(
+                MapZone(
+                    id = 1L,
+                    name = "Zona 1",
+                    mode = ZoneMode.ALLOWED,
+                    shape = ZoneShape.POLYGON,
+                    points = config.polygonPoints
+                )
+            )
+        } else {
+            emptyList()
+        }
+        val hasStreetList = config.allowedKeywords.isNotEmpty() || config.trustedStreets.isNotEmpty()
+
+        val pickup = offer.pickupAddress
+        val dropoff = offer.dropoffAddress
+
+        if (effectiveAllowedZones.isEmpty() && !hasStreetList && blockedZones.isEmpty()) {
+            if (violations.isNotEmpty()) {
+                val summary = buildChecklistString(filterChecks, null, null)
+                return@coroutineScope EvaluationResult(
+                    Decision.OUTSIDE_AREA,
+                    "✘ " + violations.joinToString(" • "),
+                    summary
+                )
+            }
+            return@coroutineScope EvaluationResult(
+                Decision.UNKNOWN_KEEP,
+                "Demarque sua área no mapa para ativar o filtro de ruas"
+            )
+        }
+
+        val uncertainties = mutableListOf<String>()
+
+        fun lineFor(label: String, address: String, res: AreaVerdict, shortTag: String): String {
+            return when (res.kind) {
+                AreaVerdictKind.INSIDE -> "✔ $label: ${address.take(34)}"
+                AreaVerdictKind.OUTSIDE -> {
+                    violations.add("$shortTag fora (${res.reason})")
+                    "✘ $label: ${res.reason}"
+                }
+                AreaVerdictKind.UNCERTAIN -> {
+                    uncertainties.add("$shortTag incerto (${res.reason})")
+                    "⚠ $label: ${res.reason}"
+                }
+            }
+        }
+
+        // Se a corrida ja reprovou por preco/nota/distancia/bloqueio, pula SOMENTE a busca paga na AWS;
+        // a busca local do celular continua normalmente para o card mostrar dentro/fora corretamente.
+        val allowRemote = nonAreaViolations.isEmpty()
+        val effectiveDriverPoint = driverPoint ?: driverFix?.let { it.lat to it.lng }
+        val defaultCity = resolveDefaultCity(effectiveAllowedZones, effectiveDriverPoint)
+
+        if (config.effectiveRequireBoth) {
+            if (pickup.isNullOrBlank() || dropoff.isNullOrBlank()) {
+                if (violations.isNotEmpty()) {
+                    val summary = buildChecklistString(filterChecks, null, null)
+                    return@coroutineScope EvaluationResult(
+                        Decision.OUTSIDE_AREA,
+                        "✘ " + violations.joinToString(" • "),
+                        summary
+                    )
+                }
+                return@coroutineScope EvaluationResult(Decision.UNKNOWN_KEEP, "Lendo endereços da corrida...")
+            }
+
+            val driverEvidence = LocationRules.driverPickupEvidence(
+                driverFix, offer.pickupDistanceKm, effectiveAllowedZones, blockedZones
+            )
+            val pickupHint = if (inActiveRide) null else PickupHint.from(driverFix, offer.pickupDistanceKm)
+            val dropoffParts = AddressParser.parse(dropoff)
+            val dropoffStreet = streetEvidence(dropoffParts, config, effectiveAllowedZones)
+
+            // Roda o embarque completo e a busca LOCAL do destino em paralelo (zero atraso extra);
+            // depois o fallback remoto do destino ja recebe o DropoffHint calculado a partir do embarque.
+            val pickupDeferred = async {
+                checkAddressDetailed(
+                    pickup, config, effectiveAllowedZones, blockedZones,
+                    driverEvidence, pickupHint, null, defaultCity, allowRemote
+                )
+            }
+            val dropoffLocalDeferred = async {
+                if (effectiveAllowedZones.isNotEmpty() || blockedZones.isNotEmpty()) {
+                    locate(dropoffParts, effectiveAllowedZones, blockedZones, defaultCity)
+                } else {
+                    LocateResult(emptyList(), false, emptyList())
+                }
+            }
+            val pickupOutcome = pickupDeferred.await()
+            val dropoffLocal = dropoffLocalDeferred.await()
+
+            val dropoffHint = buildDropoffHint(pickupOutcome, driverFix, offer, inActiveRide)
+            val dropoffOutcome = finishAddressCheck(
+                dropoffParts, dropoffStreet, dropoffLocal, config, effectiveAllowedZones, blockedZones,
+                driverEvidence = null, pickupHint = null, dropoffHint = dropoffHint,
+                defaultCity = defaultCity, allowRemote = allowRemote
+            )
+            val pickupRes = pickupOutcome.verdict
+            val dropoffRes = dropoffOutcome.verdict
+
+            val mainZone = effectiveAllowedZones.firstOrNull()
+            val mainZoneId = mainZone?.id
+            val isExplicitlyForbiddenArea = pickupRes.explicitBlocked || dropoffRes.explicitBlocked
+            // Regra do dono (20/11/2026): zona demarcada = nenhuma corrida fora dela, tolerancia ZERO.
+            // Embarque FORA da zona e "fora da zona" e o app recusa, esteja voce onde estiver, mesmo com o
+            // destino dentro. Nao existe mais "leva voce para a area" nem "retorno" aceitando ou tocando sozinho:
+            // a excecao e sua, pelo botao "Aceitar se tocar de novo" (99). Nao mudar sem perguntar ao dono.
+            val pickupLine = lineFor("Embarque", pickup, pickupRes, "Emb.")
+            val dropoffLine = lineFor("Destino", dropoff, dropoffRes, "Dest.")
+
+            // Corrida ENTRE zonas permitidas diferentes:
+            // 1) Embarque em uma zona e destino em outra (Zona A -> Zona B)
+            // 2) Ou embarque e destino ambos em outra zona diferente de onde voce esta agora (ex.: voce na Zona 1, corrida toda na Zona 3)
+            val driverZones = driverPoint?.let { (lat, lng) ->
+                effectiveAllowedZones.filter { isPointInZone(lat, lng, it) }
+            }.orEmpty()
+            val driverZone = driverZones.firstOrNull()
+            val driverInMainZone = mainZoneId != null && driverZones.any { it.id == mainZoneId }
+
+            val pickupZoneId = pickupRes.zoneId
+            val dropoffZoneId = dropoffRes.zoneId
+            val multiZone = pickupRes.ok && dropoffRes.ok && effectiveAllowedZones.size > 1 &&
+                pickupZoneId != null && dropoffZoneId != null
+            val sameRideZone = multiZone && pickupZoneId == dropoffZoneId
+            val leavesDriverZone = sameRideZone && driverZones.isNotEmpty() &&
+                driverZones.none { it.id == dropoffZoneId }
+            val returnsToMainZone = multiZone &&
+                dropoffZoneId == mainZoneId &&
+                (pickupZoneId != mainZoneId || leavesDriverZone)
+            // "Volta para a Zona 1" vira ida-e-volta SOMENTE quando o GPS confirma que voce ja esta na Zona 1.
+            // Sem GPS, considera volta normal para a Zona 1 (evita perder corrida de retorno).
+            val outAndBack = multiZone &&
+                pickupZoneId != mainZoneId &&
+                dropoffZoneId == mainZoneId &&
+                driverInMainZone
+            // Com "Permitir corridas entre zonas" LIGADO, toda troca de zona (inclusive volta para Zona 1)
+            // passa por INTER_ZONE para respeitar as zonas selecionadas no aceite automatico (desligado = nenhuma aceita sozinha).
+            // Com "Permitir corridas entre zonas" DESLIGADO, voltar para a Zona 1 (estando fora dela) continua liberado.
+            val interZoneByReturn = returnsToMainZone && !outAndBack && config.allowInterZoneRides
+            val isDifferentZones = multiZone && (
+                (pickupZoneId != dropoffZoneId && !returnsToMainZone) ||
+                    (leavesDriverZone && !returnsToMainZone) ||
+                    interZoneByReturn
+                )
+            val fromZoneLabel = if (leavesDriverZone) {
+                driverZone?.name ?: pickupRes.zoneName
+            } else {
+                pickupRes.zoneName
+            }
+
+            if (outAndBack) {
+                filterChecks.add("⇄ Sai da ${dropoffRes.zoneName ?: "Zona 1"} p/ buscar na ${pickupRes.zoneName ?: "outra zona"} e volta")
+            } else if (returnsToMainZone && !interZoneByReturn) {
+                filterChecks.add("✔ Volta p/ ${dropoffRes.zoneName ?: "zona principal"}")
+            }
+
+            if (isDifferentZones && !config.allowInterZoneRides) {
+                violations.add("Entre zonas ($fromZoneLabel ➔ ${dropoffRes.zoneName})")
+                filterChecks.add("✘ Entre zonas ($fromZoneLabel ➔ ${dropoffRes.zoneName})")
+            } else if (isDifferentZones && config.allowInterZoneRides) {
+                filterChecks.add("⇄ $fromZoneLabel ➔ ${dropoffRes.zoneName}")
+            }
+
+            val checklist = buildChecklistString(filterChecks, pickupLine, dropoffLine)
+
+            if (violations.isNotEmpty()) {
+                return@coroutineScope EvaluationResult(
+                    Decision.OUTSIDE_AREA,
+                    "✘ " + violations.joinToString(" • "),
+                    checklist
+                )
+            }
+
+            if (uncertainties.isNotEmpty()) {
+                return@coroutineScope EvaluationResult(
+                    Decision.UNCERTAIN,
+                    "⚠ " + uncertainties.joinToString(" • "),
+                    checklist
+                )
+            }
+
+            if (outAndBack) {
+                return@coroutineScope EvaluationResult(
+                    Decision.INTER_ZONE,
+                    "⇄ Ida e volta: ${dropoffRes.zoneName ?: "Zona 1"} ➔ ${pickupRes.zoneName ?: "outra zona"} ➔ ${dropoffRes.zoneName ?: "Zona 1"} • Você decide",
+                    checklist,
+                    dropoffZoneId = pickupRes.zoneId
+                )
+            }
+
+            if (isDifferentZones && config.allowInterZoneRides) {
+                return@coroutineScope EvaluationResult(
+                    Decision.INTER_ZONE,
+                    "⇄ Corrida entre zonas: $fromZoneLabel ➔ ${dropoffRes.zoneName}",
+                    checklist,
+                    dropoffZoneId = dropoffRes.zoneId
+                )
+            }
+
+            return@coroutineScope EvaluationResult(
+                Decision.INSIDE_AREA,
+                "✔ Embarque e Destino na área (${dropoffRes.reason})",
+                checklist,
+                dropoffZoneId = dropoffRes.zoneId
+            )
+        } else {
+            val target = dropoff ?: pickup
+            val isDropoffTarget = !dropoff.isNullOrBlank()
+            val addrLabel = if (isDropoffTarget) "Destino" else "Embarque"
+            if (target.isNullOrBlank()) {
+                if (violations.isNotEmpty()) {
+                    val summary = buildChecklistString(filterChecks, null, null)
+                    return@coroutineScope EvaluationResult(
+                        Decision.OUTSIDE_AREA,
+                        "✘ " + violations.joinToString(" • "),
+                        summary
+                    )
+                }
+                return@coroutineScope EvaluationResult(Decision.UNKNOWN_KEEP, "Lendo endereço de destino...")
+            }
+
+            val driverEvidence = LocationRules.driverPickupEvidence(
+                driverFix, offer.pickupDistanceKm, effectiveAllowedZones, blockedZones
+            )
+            val pickupHint = if (inActiveRide) null else PickupHint.from(driverFix, offer.pickupDistanceKm)
+            val targetParts = AddressParser.parse(target)
+            val targetStreet = streetEvidence(targetParts, config, effectiveAllowedZones)
+
+            val pickupOutcomeDeferred = if (isDropoffTarget && !pickup.isNullOrBlank()) {
+                async {
+                    checkAddressDetailed(
+                        pickup, config, effectiveAllowedZones, blockedZones,
+                        driverEvidence, pickupHint, null, defaultCity, allowRemote
+                    )
+                }
+            } else {
+                null
+            }
+            val targetLocalDeferred = async {
+                if (effectiveAllowedZones.isNotEmpty() || blockedZones.isNotEmpty()) {
+                    locate(targetParts, effectiveAllowedZones, blockedZones, defaultCity)
+                } else {
+                    LocateResult(emptyList(), false, emptyList())
+                }
+            }
+            val pickupOutcome = pickupOutcomeDeferred?.await()
+            val targetLocal = targetLocalDeferred.await()
+            val dropoffHint = if (isDropoffTarget) buildDropoffHint(pickupOutcome, driverFix, offer, inActiveRide) else null
+            val resOutcome = finishAddressCheck(
+                targetParts, targetStreet, targetLocal, config, effectiveAllowedZones, blockedZones,
+                driverEvidence = if (isDropoffTarget) null else driverEvidence,
+                pickupHint = if (isDropoffTarget) null else pickupHint,
+                dropoffHint = dropoffHint,
+                defaultCity = defaultCity,
+                allowRemote = allowRemote
+            )
+            val res = resOutcome.verdict
+            val pickupRes = pickupOutcome?.verdict
+
+            val addrCheckLine = lineFor(addrLabel, target, res, if (isDropoffTarget) "Dest." else "Emb.")
+
+            val pickupDisplayLine = if (isDropoffTarget && !pickup.isNullOrBlank()) {
+                "📍 Embarque: ${pickup.take(34)}"
+            } else {
+                null
+            }
+
+            // Tambem bloqueia caso o embarque caia explicitamente em Zona Proibida 🔴 / Lado Par Mare
+            if (pickupRes?.explicitBlocked == true && isDropoffTarget) {
+                violations.add("Emb. bloqueado (${pickupRes.reason})")
+            }
+
+            val mainZone = effectiveAllowedZones.firstOrNull()
+            val mainZoneId = mainZone?.id
+            val driverZones = driverPoint?.let { (lat, lng) ->
+                effectiveAllowedZones.filter { isPointInZone(lat, lng, it) }
+            }.orEmpty()
+            val driverZone = driverZones.firstOrNull()
+            val driverInMainZone = mainZoneId != null && driverZones.any { it.id == mainZoneId }
+
+            val pickupZoneId = pickupRes?.zoneId
+            val dropoffZoneId = res.zoneId
+            val multiZone = isDropoffTarget && res.ok && effectiveAllowedZones.size > 1 && dropoffZoneId != null
+            val hasBothZoneIds = multiZone && pickupRes != null && pickupRes.ok && pickupZoneId != null
+            val leavesDriverZone = multiZone && driverZones.isNotEmpty() &&
+                driverZones.none { it.id == dropoffZoneId } &&
+                (!hasBothZoneIds || pickupZoneId == dropoffZoneId)
+            val returnsToMainZone = multiZone &&
+                dropoffZoneId == mainZoneId &&
+                ((hasBothZoneIds && pickupZoneId != mainZoneId) || leavesDriverZone)
+            val outAndBack = hasBothZoneIds &&
+                pickupZoneId != mainZoneId &&
+                dropoffZoneId == mainZoneId &&
+                driverInMainZone
+            val interZoneByReturn = returnsToMainZone && !outAndBack && config.allowInterZoneRides
+            val isDifferentZones = multiZone && (
+                (hasBothZoneIds && pickupZoneId != dropoffZoneId && !returnsToMainZone) ||
+                    (leavesDriverZone && !returnsToMainZone) ||
+                    interZoneByReturn
+                )
+            val fromZoneLabel = if (leavesDriverZone) {
+                driverZone?.name ?: pickupRes?.zoneName ?: "sua zona"
+            } else {
+                pickupRes?.zoneName ?: driverZone?.name ?: "sua zona"
+            }
+            if (outAndBack) {
+                filterChecks.add("⇄ Sai da ${res.zoneName ?: "Zona 1"} p/ buscar na ${pickupRes.zoneName ?: "outra zona"} e volta")
+            } else if (returnsToMainZone && !interZoneByReturn) {
+                filterChecks.add("✔ Volta p/ ${res.zoneName ?: "zona principal"}")
+            }
+
+            if (isDifferentZones && !config.allowInterZoneRides) {
+                violations.add("Entre zonas ($fromZoneLabel ➔ ${res.zoneName})")
+                filterChecks.add("✘ Entre zonas ($fromZoneLabel ➔ ${res.zoneName})")
+            } else if (isDifferentZones && config.allowInterZoneRides) {
+                filterChecks.add("⇄ $fromZoneLabel ➔ ${res.zoneName}")
+            }
+
+            val checklist = buildChecklistString(
+                filterChecks,
+                if (isDropoffTarget) pickupDisplayLine else addrCheckLine,
+                if (isDropoffTarget) addrCheckLine else null
+            )
+
+            if (violations.isNotEmpty()) {
+                return@coroutineScope EvaluationResult(
+                    Decision.OUTSIDE_AREA,
+                    "✘ " + violations.joinToString(" • "),
+                    checklist
+                )
+            }
+
+            if (uncertainties.isNotEmpty()) {
+                return@coroutineScope EvaluationResult(
+                    Decision.UNCERTAIN,
+                    "⚠ " + uncertainties.joinToString(" • "),
+                    checklist
+                )
+            }
+
+            if (outAndBack) {
+                return@coroutineScope EvaluationResult(
+                    Decision.INTER_ZONE,
+                    "⇄ Ida e volta: ${res.zoneName ?: "Zona 1"} ➔ ${pickupRes.zoneName ?: "outra zona"} ➔ ${res.zoneName ?: "Zona 1"} • Você decide",
+                    checklist,
+                    dropoffZoneId = pickupRes.zoneId
+                )
+            }
+
+            if (isDifferentZones && config.allowInterZoneRides) {
+                return@coroutineScope EvaluationResult(
+                    Decision.INTER_ZONE,
+                    "⇄ Corrida entre zonas: $fromZoneLabel ➔ ${res.zoneName}",
+                    checklist,
+                    dropoffZoneId = res.zoneId
+                )
+            }
+
+            return@coroutineScope EvaluationResult(
+                Decision.INSIDE_AREA,
+                "✔ $addrLabel na área (${res.reason})",
+                checklist,
+                dropoffZoneId = if (isDropoffTarget) res.zoneId else null
+            )
+        }
+    }
+
+    private fun buildChecklistString(
+        filterChecks: List<String>,
+        pickupLine: String?,
+        dropoffLine: String?
+    ): String {
+        val rows = mutableListOf<String>()
+        if (filterChecks.isNotEmpty()) {
+            rows.add(filterChecks.joinToString("  •  "))
+        }
+        if (!pickupLine.isNullOrBlank()) {
+            rows.add(pickupLine)
+        }
+        if (!dropoffLine.isNullOrBlank()) {
+            rows.add(dropoffLine)
+        }
+        return rows.joinToString("\n")
+    }
+
+    /**
+     * Mantido por compatibilidade: nucleo normalizado de uma rua ("R. Pirangi" == "Rua Pirangi").
+     */
+    internal fun normalizeStreetCore(raw: String): String =
+        AddressParser.streetKeyOf(raw)?.core ?: TextNormalizer.normalize(raw)
+
+    // ------------------------------------------------------------------
+    // Localizacao de um endereco
+    // ------------------------------------------------------------------
+
+    /** Resultado de UM endereco: o veredito e as coordenadas usadas (o ponto do embarque vira ancora do destino). */
+    private data class AddressOutcome(val verdict: AreaVerdict, val fixes: List<GeoFix>)
+
+    /** Verificacao completa de um endereco (regra da Av. Brasil, lista de ruas, mapa do celular e reserva da AWS). */
+    private suspend fun checkAddressDetailed(
+        address: String,
+        config: FilterConfig,
+        allowedZones: List<MapZone>,
+        blockedZones: List<MapZone>,
+        driverEvidence: AreaVerdict?,
+        pickupHint: PickupHint?,
+        dropoffHint: DropoffHint?,
+        defaultCity: String?,
+        allowRemote: Boolean
+    ): AddressOutcome {
+        avBrasilVerdict(address, config)?.let { return AddressOutcome(it, emptyList()) }
+        val parts = AddressParser.parse(address)
+        val street = streetEvidence(parts, config, allowedZones)
+        // Toda rua e procurada no mapa, inclusive a que NAO esta na lista da zona (antes havia um atalho que
+        // recusava sem procurar; em Caxias o mapa aberto nao tem varias ruas; dono, 20/11/2026).
+        val located = if (allowedZones.isNotEmpty() || blockedZones.isNotEmpty()) {
+            locate(parts, allowedZones, blockedZones, defaultCity)
+        } else {
+            LocateResult(emptyList(), false, emptyList())
+        }
+        return finishAddressCheck(
+            parts, street, located, config, allowedZones, blockedZones,
+            driverEvidence = driverEvidence, pickupHint = pickupHint, dropoffHint = dropoffHint,
+            defaultCity = defaultCity, allowRemote = allowRemote
+        )
+    }
+
+    /**
+     * Segunda metade da verificacao (o mapa do celular ja rodou): reserva da AWS (so se a corrida ainda nao
+     * reprovou por preco/nota/distancia), local bloqueado e a decisao final.
+     */
+    private suspend fun finishAddressCheck(
+        parts: AddressParts,
+        street: StreetEvidence,
+        local: LocateResult,
+        config: FilterConfig,
+        allowedZones: List<MapZone>,
+        blockedZones: List<MapZone>,
+        driverEvidence: AreaVerdict?,
+        pickupHint: PickupHint?,
+        dropoffHint: DropoffHint?,
+        defaultCity: String?,
+        allowRemote: Boolean
+    ): AddressOutcome {
+        avBrasilVerdict(parts.raw, config)?.let { return AddressOutcome(it, emptyList()) }
+        val located = if (allowRemote && (allowedZones.isNotEmpty() || blockedZones.isNotEmpty())) {
+            withRemoteFallback(parts, street, local, allowedZones, pickupHint, dropoffHint, defaultCity)
+        } else {
+            local
+        }
+
+        // Local bloqueado com coordenada: endereco com numero (ou ponto de referencia) a ate 150 m dele
+        if (config.blockedPlaces.any { it.lat != null }) {
+            val near = located.fixes
+                .filter {
+                    it.precision == FixPrecision.NUMBER || it.precision == FixPrecision.NEIGHBOR ||
+                        (it.precision == FixPrecision.AREA && parts.poi != null && !parts.hasStreet)
+                }
+                .firstNotNullOfOrNull { f -> BlockedMatcher.nearPlace(f.lat, f.lng, config.blockedPlaces) }
+            if (near != null) {
+                return AddressOutcome(
+                    AreaVerdict(AreaVerdictKind.OUTSIDE, "Perto de ${near.term} (bloqueado)", explicitBlocked = true),
+                    located.fixes
+                )
+            }
+        }
+
+        val verdict = LocationRules.decide(
+            parts, street, located.fixes, allowedZones, blockedZones, driverEvidence,
+            homonymSuspected = located.homonymSuspected
+        )
+        return AddressOutcome(verdict, located.fixes)
+    }
+
+    /** Regra do dono "Av. Brasil so lado impar" (lado Mare recusa). null = nao se aplica. */
+    private fun avBrasilVerdict(address: String, config: FilterConfig): AreaVerdict? {
+        if (!config.avBrasilOddSideOnly) return null
+        val normAddr = TextNormalizer.normalize(address)
+        if (!isAvBrasilAddress(normAddr)) return null
+        val violation = evaluateAvBrasilSide(address, normAddr) ?: return null
+        return AreaVerdict(AreaVerdictKind.OUTSIDE, violation, explicitBlocked = true)
+    }
+
+    /**
+     * Prova de distancia do DESTINO: o ponto do embarque ja achado no mapa (numero, vizinho ou rua curta) + os km
+     * da corrida mostrados no card (embarque -> destino). Sem ponto do embarque, usa o GPS do motorista quando o
+     * embarque esta bem perto dele (fora de corrida). Folga maior que 450 m nao serve de prova.
+     */
+    private fun buildDropoffHint(
+        pickup: AddressOutcome?,
+        driverFix: DriverFix?,
+        offer: ParsedRideOffer,
+        inActiveRide: Boolean
+    ): DropoffHint? {
+        val rideKm = offer.dropoffDistanceKm?.takeIf { it > 0.0 } ?: return null
+        val fixes = pickup?.fixes.orEmpty().filter { !it.rejectOnly }
+        val anchor: Pair<Pair<Double, Double>, Double>? =
+            fixes.firstOrNull { it.precision == FixPrecision.NUMBER }?.let { (it.lat to it.lng) to 30.0 }
+                ?: fixes.filter { it.precision == FixPrecision.NEIGHBOR }.minByOrNull { it.marginM }
+                    ?.let { (it.lat to it.lng) to it.marginM }
+                ?: fixes.firstOrNull { it.precision == FixPrecision.STREET && it.extent != null }
+                    ?.let { f -> (f.lat to f.lng) to halfDiagonalM(f.extent!!) }
+        if (anchor != null) return DropoffHint.from(anchor.first, anchor.second, rideKm)
+        if (inActiveRide || driverFix == null) return null
+        if (driverFix.ageMs > LocationRules.DRIVER_MAX_AGE_MS || driverFix.accuracyMeters > LocationRules.DRIVER_MAX_ACCURACY_M) return null
+        val pickupKm = offer.pickupDistanceKm ?: return null
+        val margin = pickupKm * 1000.0 * 1.05 + driverFix.accuracyMeters
+        return DropoffHint.from(driverFix.lat to driverFix.lng, margin, rideKm)
+    }
+
+    private fun halfDiagonalM(b: GeoBox): Double {
+        val h = (b.north - b.south) * 111_320.0
+        val w = (b.east - b.west) * 111_320.0 * cos(Math.toRadians((b.north + b.south) / 2.0))
+        return sqrt(h * h + w * w) / 2.0
+    }
+
+    /**
+     * Cidade para endereco SEM cidade no card: a da zona mais perto do motorista (ou do GPS). Antes o app
+     * completava com "Rio de Janeiro" e endereco de Duque de Caxias era buscado no Rio (outra IA, 20/11/2026).
+     */
+    private suspend fun resolveDefaultCity(allowedZones: List<MapZone>, driverPoint: Pair<Double, Double>?): String? =
+        suspendRunCatching {
+            MunicipalityResolver.resolveDefaultCity(allowedZones, driverPoint) { lat, lng -> reverseCity(lat, lng) }
+        }.logFailure("motor:cidade", "Descobrir a cidade pela zona mais perto").getOrNull()
+
+    /** Municipio de um ponto pelo mapa do celular (cache por ~1 km; no maximo 1,2 s). */
+    private suspend fun reverseCity(lat: Double, lng: Double): String? {
+        val ctx = context ?: return null
+        if (!Geocoder.isPresent()) return null
+        val key = String.format(Locale.US, "%.2f,%.2f", lat, lng)
+        reverseCityCache.get(key)?.let { return it.ifBlank { null } }
+        val found: List<Address> = withTimeoutOrNull(REVERSE_CITY_TIMEOUT_MS) {
+            val geocoder = Geocoder(ctx, PT_BR)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                suspendCancellableCoroutine<List<Address>?> { cont ->
+                    try {
+                        geocoder.getFromLocation(lat, lng, 1, object : Geocoder.GeocodeListener {
+                            override fun onGeocode(addresses: MutableList<Address>) {
+                                if (cont.isActive) cont.resume(addresses)
+                            }
+
+                            override fun onError(errorMessage: String?) {
+                                // A mensagem do Geocoder pode trazer o ponto: fica so o aviso
+                                AppLog.throttled("geocoder:reverso:erro", "⚠ Mapa do celular não achou a cidade de um ponto", everyMs = 10 * 60_000L)
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        })
+                    } catch (e: Exception) {
+                        AppLog.failure("geocoder:reverso", "Mapa do celular (cidade de um ponto)", e, everyMs = 10 * 60_000L)
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            } else {
+                withContext(Dispatchers.IO) {
+                    try {
+                        @Suppress("DEPRECATION")
+                        geocoder.getFromLocation(lat, lng, 1).orEmpty()
+                    } catch (e: Exception) {
+                        AppLog.failure("geocoder:reverso", "Mapa do celular (cidade de um ponto)", e, everyMs = 10 * 60_000L)
+                        null
+                    }
+                }
+            }
+        } ?: return null // sem resposta: nao guarda (tenta de novo depois)
+        val city = found.firstOrNull()?.let { a -> a.subAdminArea ?: a.locality }?.trim().orEmpty()
+        reverseCityCache.put(key, city)
+        return city.ifBlank { null }
+    }
+
+    /** Validacao/testes: o veredito de UM endereco, como embarque e sem GPS (mesmo caminho da corrida real). */
+    internal suspend fun verdictFor(address: String, config: FilterConfig): AreaVerdict {
+        val (allowed, blocked) = zonesFor(config)
+        return checkAddressDetailed(
+            address, config, allowed, blocked, null, null, null,
+            resolveDefaultCity(allowed, null), allowRemote = true
+        ).verdict
+    }
+
+    // Cidade(s) de cada zona pelo mapa offline da Regiao Metropolitana (em cache pela geometria da zona)
+    private val zoneCityCache = HashMap<String, Set<String>>()
+
+    private fun zoneCities(z: MapZone): Set<String> = synchronized(zoneCityCache) {
+        zoneCityCache.getOrPut(GeoMath.zoneGeometryHash(z)) {
+            val pts = buildList {
+                MunicipalityResolver.zoneCenter(z)?.let { add(it) }
+                if (z.shape == ZoneShape.POLYGON) {
+                    addAll(z.points)
+                } else if (z.centerLat != 0.0 || z.centerLng != 0.0) {
+                    val dLat = z.radiusMeters / 111_320.0
+                    val dLng = z.radiusMeters / (111_320.0 * cos(Math.toRadians(z.centerLat)))
+                    add(z.centerLat + dLat to z.centerLng)
+                    add(z.centerLat - dLat to z.centerLng)
+                    add(z.centerLat to z.centerLng + dLng)
+                    add(z.centerLat to z.centerLng - dLng)
+                }
+            }
+            pts.mapNotNull { MunicipalityResolver.rjMetroCityAt(it.first, it.second) }.toSet()
+        }
+    }
+
+    /** O card diz a cidade e ela nao e a da zona? Entao a rua de mesmo nome e OUTRA rua: nao aprova pelo nome. */
+    private fun cardCityFitsZone(parts: AddressParts, z: MapZone): Boolean {
+        val city = parts.city ?: return true
+        val cities = zoneCities(z)
+        if (cities.isEmpty()) return true
+        return cities.any { AddressParser.bairroCompatible(city, it) == true }
+    }
+
+    private fun keysFor(cacheKey: String, names: List<String>): List<Pair<StreetKey, String>> {
+        return synchronized(streetKeyCache) {
+            streetKeyCache.getOrPut(cacheKey) {
+                names.mapNotNull { n -> AddressParser.streetKeyOf(n)?.let { it to n } }
+            }
+        }
+    }
+
+    private fun streetEvidence(parts: AddressParts, config: FilterConfig, allowedZones: List<MapZone>): StreetEvidence {
+        val key = parts.street ?: return StreetEvidence(StreetKnowledge.UNKNOWN)
+
+        // Indices validos (geometria da zona nao mudou desde a varredura)
+        val validIndex = HashMap<Long, ZoneStreetIndex>()
+        for (z in allowedZones) {
+            val idx = config.streetIndex[z.id] ?: continue
+            if (idx.complete && idx.geometryHash == GeoMath.indexKeyFor(z, config.mapZones)) {
+                validIndex[z.id] = idx
+            }
+        }
+
+        // a) Rua INTERNA de alguma zona -> pode aprovar so pelo nome
+        //    (so se o card nao disser OUTRA cidade: "Av. Brasil, Cordovil, Rio de Janeiro" nao e a Avenida Brasil
+        //    de Caxias; aceite errado achado na validacao de 20/11/2026)
+        for (z in allowedZones) {
+            val idx = validIndex[z.id] ?: continue
+            if (!cardCityFitsZone(parts, z)) continue
+            val hit = keysFor("i:${z.id}:${idx.builtAtMs}", idx.internalStreets)
+                .firstOrNull { AddressParser.strictMatch(it.first, key) }
+            if (hit != null) return StreetEvidence(StreetKnowledge.INTERNAL, z, hit.second)
+        }
+
+        // b) Ruas que voce marcou como confiaveis pelo historico (mesma conferencia de cidade)
+        val trustedHit = if (allowedZones.isNotEmpty() && allowedZones.none { cardCityFitsZone(parts, it) }) {
+            null
+        } else {
+            keysFor("t:${config.trustedStreets.hashCode()}", config.trustedStreets)
+                .firstOrNull { AddressParser.strictMatch(it.first, key) }
+        }
+
+        // c) Ruas que encostam na zona (inclui as de divisa)
+        var touchingZone: MapZone? = null
+        var touchingName: String? = null
+        for (z in allowedZones) {
+            if (!cardCityFitsZone(parts, z)) continue
+            val idx = validIndex[z.id]
+            val names = idx?.touchingStreets ?: z.streetNames
+            val cacheKey = if (idx != null) "x:${z.id}:${idx.builtAtMs}" else "z:${z.id}:${z.streetNames.hashCode()}"
+            val hit = keysFor(cacheKey, names).firstOrNull { AddressParser.looseMatch(it.first, key) }
+            if (hit != null) {
+                touchingZone = z
+                touchingName = hit.second
+                break
+            }
+        }
+        // c2) Mesmo nome com TIPO diferente ("Avenida Raul Soares" na 99 x "Rua Raul Soares" na lista):
+        //     e a mesma rua (dono, 20/11/2026), mas conta so como rua que encosta na zona -> o numero e
+        //     conferido no mapa. Nunca aprova so pelo nome.
+        if (touchingZone == null) {
+            for (z in allowedZones) {
+                if (!cardCityFitsZone(parts, z)) continue
+                val idx = validIndex[z.id]
+                val names = idx?.touchingStreets ?: z.streetNames
+                val cacheKey = if (idx != null) "x:${z.id}:${idx.builtAtMs}" else "z:${z.id}:${z.streetNames.hashCode()}"
+                val hit = keysFor(cacheKey, names).firstOrNull { AddressParser.sameCoreAnyType(it.first, key) }
+                if (hit != null) {
+                    touchingZone = z
+                    touchingName = hit.second
+                    break
+                }
+            }
+        }
+        if (touchingZone == null) {
+            val hit = keysFor("g:${config.allowedKeywords.hashCode()}", config.allowedKeywords)
+                .firstOrNull { AddressParser.looseMatch(it.first, key) }
+            if (hit != null) {
+                touchingZone = allowedZones.firstOrNull()
+                touchingName = hit.second
+            }
+        }
+
+        if (trustedHit != null) {
+            return StreetEvidence(StreetKnowledge.TRUSTED, touchingZone ?: allowedZones.firstOrNull(), trustedHit.second)
+        }
+        if (touchingName != null) {
+            return StreetEvidence(StreetKnowledge.TOUCHES, touchingZone, touchingName)
+        }
+
+        // d) Nenhuma lista citou a rua: so e "fora" se TODAS as zonas tem lista confiavel
+        //    (ou, sem zona no mapa, se existe a lista manual de ruas)
+        val everyZoneHasList = if (allowedZones.isEmpty()) {
+            config.allowedKeywords.isNotEmpty()
+        } else {
+            allowedZones.all { validIndex.containsKey(it.id) || it.streetNames.isNotEmpty() }
+        }
+        return if (everyZoneHasList) {
+            StreetEvidence(StreetKnowledge.NOT_IN_ZONE)
+        } else {
+            StreetEvidence(StreetKnowledge.UNKNOWN)
+        }
+    }
+
+    private data class LocateResult(
+        val fixes: List<GeoFix>,
+        val homonymSuspected: Boolean,
+        /** Centro(s) do bairro do card achados no mapa: prova "bairro vizinho" (so serve para RECUSAR). */
+        val bairroCenters: List<Pair<Double, Double>> = emptyList()
+    )
+
+    /**
+     * Consulta o Geocoder em PARALELO (rua+numero e rua sem numero, ou POI/bairro; cada uma com e sem
+     * caixa de busca), com orcamento total de ~2,5 s, e valida cada candidato contra o card.
+     * A busca SEM caixa mostra onde a rua realmente fica (ex.: a "Rua Sao Jorge" do card e a de
+     * Campo Grande, nao a da sua zona). Um resultado longe nunca aprova: ele cai fora da area.
+     */
+    private suspend fun locate(
+        parts: AddressParts,
+        allowedZones: List<MapZone>,
+        blockedZones: List<MapZone>,
+        defaultCity: String? = null
+    ): LocateResult {
+        val zones = allowedZones + blockedZones
+        val ctx = context ?: return LocateResult(emptyList(), false)
+        if (!Geocoder.isPresent()) return LocateResult(emptyList(), false)
+
+        val restrictToRj = GeoMath.isRioDeJaneiroArea(zones)
+        val queries = buildList {
+            if (parts.hasStreet) {
+                parts.canonicalQuery(withNumber = true, restrictToRj = restrictToRj, defaultCity = defaultCity)?.let { add(it) }
+                if (parts.hasNumber) {
+                    parts.canonicalQuery(withNumber = false, restrictToRj = restrictToRj, defaultCity = defaultCity)?.let { add(it) }
+                }
+            } else {
+                add(parts.placeQuery(restrictToRj = restrictToRj, defaultCity = defaultCity))
+            }
+        }.distinct()
+        if (queries.isEmpty()) return LocateResult(emptyList(), false)
+
+        val bounds = computeZoneBoundingBox(zones)
+        // Bairro do card sozinho (resultado vai pro cache: os bairros se repetem o turno inteiro)
+        // Cidade do card ou a da zona/GPS (antes chutava "Rio de Janeiro": o "Centro" de Caxias virava o do Rio)
+        val bairroCity = parts.cityRaw ?: defaultCity
+        val bairroQuery = if (parts.hasStreet && parts.bairroRaw != null) {
+            listOfNotNull(parts.bairroRaw, bairroCity, if (restrictToRj) "RJ" else "Brasil").joinToString(", ")
+        } else {
+            null
+        }
+        var bairroCandidates: List<GeoCandidate> = emptyList()
+        val candidateLists = coroutineScope {
+            val bairroDeferred = bairroQuery?.let { bq -> async { runCachedGeocode(ctx, bq, null) } }
+            val lists = queries.flatMap { q ->
+                listOfNotNull(
+                    async { runCachedGeocode(ctx, q, bounds) },
+                    if (bounds != null) async { runCachedGeocode(ctx, q, null) } else null
+                )
+            }.awaitAll()
+            bairroCandidates = bairroDeferred?.await().orEmpty()
+            lists
+        }
+
+        fun depthToAllowed(lat: Double, lng: Double): Double =
+            GeoMath.bestZoneDepth(lat, lng, allowedZones)?.second ?: Double.NEGATIVE_INFINITY
+
+        val fixes = mutableListOf<GeoFix>()
+        var streetInOtherBairroFar = false
+        for (list in candidateLists) {
+            for (c in list) {
+                if (allowedZones.isNotEmpty() &&
+                    GeoCandidateRules.isSameStreetInOtherBairro(c, parts, restrictToRj = restrictToRj) &&
+                    depthToAllowed(c.lat, c.lng) < LocationRules.STREET_CONTRADICTION_M
+                ) {
+                    streetInOtherBairroFar = true
+                }
+                val precision = GeoCandidateRules.classify(c, parts, restrictToRj = restrictToRj) ?: continue
+                val margin = if (precision == FixPrecision.NEIGHBOR) {
+                    if (parts.numberRangeSpan > 0) {
+                        GeoCandidateRules.rangeMarginM(parts, c.subThoroughfare ?: c.featureName) ?: continue
+                    } else {
+                        parts.number?.let { GeoCandidateRules.neighborMarginM(it, c.subThoroughfare) } ?: continue
+                    }
+                } else {
+                    0.0
+                }
+                if (fixes.none { it.precision == precision && haversineKm(it.lat, it.lng, c.lat, c.lng) < 0.01 }) {
+                    fixes.add(GeoFix(c.lat, c.lng, precision, marginM = margin))
+                }
+            }
+        }
+        // O bairro do card fica longe da area? Entao a "rua interna" de mesmo nome e outra rua (homonimo).
+        val bairroHits = bairroCandidates.filter { GeoCandidateRules.isBairroResult(it, parts, restrictToRj = restrictToRj) }
+        val bairroFar = allowedZones.isNotEmpty() && bairroHits.isNotEmpty() &&
+            bairroHits.all { depthToAllowed(it.lat, it.lng) < -LocationRules.BAIRRO_FAR_M }
+
+        return LocateResult(
+            GeoCandidateRules.applyConsistency(fixes, parts),
+            homonymSuspected = streetInOtherBairroFar || bairroFar,
+            bairroCenters = bairroHits.map { it.lat to it.lng }
+        )
+    }
+
+    /**
+     * Mapa da AWS como reserva: so quando a rua NAO esta na lista da zona (ou e "Avenida x Rua") e o mapa do
+     * celular nao achou o numero. O resultado passa pela conferencia de nome e bairro do card.
+     */
+    private suspend fun withRemoteFallback(
+        parts: AddressParts,
+        street: StreetEvidence,
+        located: LocateResult,
+        allowedZones: List<MapZone>,
+        pickupHint: PickupHint?,
+        dropoffHint: DropoffHint?,
+        defaultCity: String?
+    ): LocateResult {
+        val isPoiOnly = !parts.hasStreet && !parts.poi.isNullOrBlank()
+        val remote = (if (isPoiOnly) (remotePoiGeocoder ?: remoteGeocoder) else remoteGeocoder) ?: return located
+        if (allowedZones.isEmpty() || (!parts.hasStreet && !isPoiOnly)) return located
+        // Zona ainda sem lista de ruas (UNKNOWN) tambem pode consultar (antes ficava sem nada enquanto indexava)
+        if (!isPoiOnly &&
+            street.knowledge != StreetKnowledge.NOT_IN_ZONE && street.knowledge != StreetKnowledge.TOUCHES &&
+            street.knowledge != StreetKnowledge.UNKNOWN
+        ) return located
+        if (located.fixes.any { it.precision == FixPrecision.NUMBER && !it.rejectOnly }) return located
+        // O mapa do celular ja achou a rua longe da zona: nao ha o que conferir
+        val farAway = located.fixes.isNotEmpty() && located.fixes.all {
+            (GeoMath.bestZoneDepth(it.lat, it.lng, allowedZones)?.second ?: Double.NEGATIVE_INFINITY) <=
+                LocationRules.STREET_FAR_OUTSIDE_M
+        }
+        if (farAway) return located
+
+        val restrictToRj = GeoMath.isRioDeJaneiroArea(allowedZones)
+        val query = if (isPoiOnly) {
+            parts.placeQuery(restrictToRj = restrictToRj, defaultCity = defaultCity).takeIf { it.isNotBlank() }
+        } else {
+            parts.canonicalQuery(withNumber = true, restrictToRj = restrictToRj, defaultCity = defaultCity)
+        } ?: return located
+        val near = pickupHint?.let { it.lat to it.lng }
+            ?: dropoffHint?.let { it.pickupLat to it.pickupLng }
+            ?: computeZoneBoundingBox(allowedZones)?.let { (it.minLat + it.maxLat) / 2.0 to (it.minLng + it.maxLng) / 2.0 }
+            ?: return located
+        val hits = remoteHits(remote, query, near.first, near.second, isPoi = isPoiOnly) ?: return located
+
+        // Centro do bairro do card (prova "bairro vizinho", so para recusar): do mapa do celular ou do resolvedor
+        val centers = located.bairroCenters.ifEmpty {
+            val b = parts.bairroRaw
+            if (b == null) {
+                emptyList()
+            } else {
+                suspendRunCatching { bairroCenterResolver?.invoke(b, parts.cityRaw ?: defaultCity) }
+                    .logFailure("motor:bairro", "Achar o centro do bairro").getOrNull().orEmpty()
+            }
+        }
+        // Regra escolhida pelo dono (20/11/2026, "recusar e aceitar com prova"): mesmo bairro = vale; bairro diferente
+        // so aceita com prova de distancia (GPS no embarque / km da corrida no destino) e um unico candidato coerente;
+        // bairro vizinho (ate 2,5 km) sem prova serve SOMENTE para recusar.
+        val extra = mutableListOf<GeoFix>()
+        extra += GeoCandidateRules.classifyRemoteBatch(hits, parts, restrictToRj, pickupHint, dropoffHint, centers)
+
+        // Solucao 1 (rua de divisa sem numero + POI, ex.: "Estação de BRT Ibiapina, Rua Ibiapina - Olaria"):
+        // se a busca pela rua so devolveu STREET (ou nada) e existe um POI no card, consulta o POI no /v2/search-text!
+        if (!isPoiOnly && !parts.hasNumber && !parts.poi.isNullOrBlank() &&
+            extra.none { it.precision == FixPrecision.NUMBER && !it.rejectOnly }
+        ) {
+            val poiRemote = remotePoiGeocoder ?: remoteGeocoder
+            val poiQuery = parts.poiWithStreetQuery(restrictToRj = restrictToRj, defaultCity = defaultCity)
+            if (poiRemote != null && poiQuery != null) {
+                val poiHits = remoteHits(poiRemote, poiQuery, near.first, near.second, isPoi = true).orEmpty()
+                val poiExtra = GeoCandidateRules.classifyRemotePoiBatch(poiHits, parts, restrictToRj, pickupHint, dropoffHint, centers)
+                if (poiExtra.isNotEmpty()) {
+                    val poiFound = poiHits.take(2).joinToString(" | ") { h ->
+                        "${h.title ?: h.placeType} (${h.district ?: "?"}) " +
+                            String.format(java.util.Locale.US, "%.5f,%.5f", h.lat, h.lng)
+                    }
+                    remoteLog?.invoke("[MAPA-AWS-POI] \"$poiQuery\" → $poiFound ⇒ local/POI em rua sem nº confere")
+                    extra += poiExtra
+                }
+            }
+        }
+
+        val found = if (hits.isEmpty()) "nada" else hits.take(2).joinToString(" | ") { h ->
+            val label = if (isPoiOnly) (h.title ?: h.street ?: h.placeType) else (h.street ?: h.placeType)
+            "$label ${h.number.orEmpty()} (${h.district ?: "?"}) " +
+                String.format(java.util.Locale.US, "%.5f,%.5f", h.lat, h.lng)
+        }
+        val best = extra.minByOrNull { it.precision.ordinal }
+        val verdict = when (best?.precision) {
+            null -> if (isPoiOnly) "descartado (outro local ou bairro)" else "descartado (outra rua ou bairro)"
+            FixPrecision.NUMBER -> if (isPoiOnly) "local/POI confere" else "número confere"
+            FixPrecision.NEIGHBOR -> "número vizinho confere (folga ${best.marginM.toInt()} m)"
+            FixPrecision.STREET -> best.extent?.let { b ->
+                val h = (b.north - b.south) * 111_320.0
+                val w = (b.east - b.west) * 111_320.0 * kotlin.math.cos(Math.toRadians(b.south))
+                "só a rua confere (ocupa ${w.toInt()} x ${h.toInt()} m)"
+            } ?: "só a rua confere"
+            else -> "local aproximado"
+        } + if (best?.rejectOnly == true) " — bairro diverge: só para recusar" else ""
+        val logTag = if (isPoiOnly) "[MAPA-AWS-POI]" else "[MAPA-AWS]"
+        remoteLog?.invoke("$logTag \"$query\" → $found ⇒ $verdict")
+        if (extra.isEmpty()) return located
+
+        val merged = mutableListOf<GeoFix>()
+        for (f in extra + located.fixes) {
+            if (merged.none { it.precision == f.precision && haversineKm(it.lat, it.lng, f.lat, f.lng) < 0.01 }) merged.add(f)
+        }
+        return located.copy(fixes = GeoCandidateRules.applyConsistency(merged, parts))
+    }
+
+    private suspend fun remoteHits(
+        remote: suspend (String, Double, Double) -> List<RemoteGeoHit>?,
+        query: String,
+        lat: Double,
+        lng: Double,
+        isPoi: Boolean = false
+    ): List<RemoteGeoHit>? {
+        val key = (if (isPoi) "poi:" else "addr:") + AddressParser.normalizeLoose(query)
+        val now = System.currentTimeMillis()
+        synchronized(remoteCache) {
+            remoteCache[key]?.takeIf { now - it.first < REMOTE_CACHE_MS }?.let { return it.second }
+        }
+        val res = suspendRunCatching { remote(query, lat, lng) }
+            .logFailure("motor:remoto", "Busca de endereço no servidor").getOrNull() ?: return null
+        synchronized(remoteCache) { remoteCache[key] = now to res }
+        return res
+    }
+
+    private fun zonesFor(config: FilterConfig): Pair<List<MapZone>, List<MapZone>> {
+        val allowed = config.mapZones.filter { it.mode == ZoneMode.ALLOWED }.ifEmpty {
+            if (config.polygonPoints.size >= 3) {
+                listOf(MapZone(1L, "Zona 1", ZoneMode.ALLOWED, ZoneShape.POLYGON, config.polygonPoints))
+            } else {
+                emptyList()
+            }
+        }
+        return allowed to config.mapZones.filter { it.mode == ZoneMode.BLOCKED }
+    }
+
+    /**
+     * Coordenada de um endereco do card (rua+numero, rua ou ponto de referencia), validada contra o texto.
+     * Usa o mesmo cache do avaliador: o destino da corrida atual normalmente ja foi consultado.
+     */
+    /**
+     * Ponto de um endereco para os Favoritos (pino no mapa): primeiro o NUMERO exato na base do IBGE/AWS
+     * (pelo servidor), depois o mapa do celular. Nunca chuta um ponto padrao: null = sem pino.
+     */
+    suspend fun favoritePointOf(address: String, config: FilterConfig): Pair<Double, Double>? {
+        val clean = FavoriteAddress.clean(address)
+        if (FavoriteAddress.isPlaceholder(clean)) return null
+        val (allowed, _) = zonesFor(config)
+        val parts = AddressParser.parse(clean)
+        val remote = remoteGeocoder
+        if (remote != null && parts.hasStreet && parts.hasNumber) {
+            val restrictToRj = allowed.isEmpty() || GeoMath.isRioDeJaneiroArea(allowed)
+            val defaultCity = resolveDefaultCity(allowed, null)
+            val query = parts.canonicalQuery(withNumber = true, restrictToRj = restrictToRj, defaultCity = defaultCity)
+            val near = computeZoneBoundingBox(allowed)?.let { (it.minLat + it.maxLat) / 2.0 to (it.minLng + it.maxLng) / 2.0 }
+                ?: (-22.90 to -43.25)
+            if (query != null) {
+                val hits = remoteHits(remote, query, near.first, near.second).orEmpty()
+                val exact = GeoCandidateRules.classifyRemoteBatch(hits, parts, restrictToRj)
+                    .firstOrNull { it.precision == FixPrecision.NUMBER && !it.rejectOnly }
+                if (exact != null) return exact.lat to exact.lng
+            }
+        }
+        return pointOf(clean, config)
+    }
+
+    /** Todos os pontos possiveis do endereco (o melhor primeiro): para trocar de ponto quando o primeiro nao confere. */
+    suspend fun pointCandidatesOf(address: String, config: FilterConfig): List<Pair<Double, Double>> {
+        if (address.isBlank()) return emptyList()
+        val (allowed, blocked) = zonesFor(config)
+        val parts = AddressParser.parse(address)
+        val located = locate(parts, allowed, blocked, resolveDefaultCity(allowed, null))
+        return located.fixes.filter { !it.rejectOnly }.sortedBy { it.precision.ordinal }.map { it.lat to it.lng }
+    }
+
+    suspend fun pointOf(address: String, config: FilterConfig): Pair<Double, Double>? {
+        if (address.isBlank()) return null
+        val (allowed, blocked) = zonesFor(config)
+        val parts = AddressParser.parse(address)
+        val located = locate(parts, allowed, blocked, resolveDefaultCity(allowed, null))
+        val best = located.fixes.minByOrNull { it.precision.ordinal } ?: return null
+        return best.lat to best.lng
+    }
+
+    /**
+     * Acha no mapa um NOME bloqueado (ex.: "caxias shopping") perto das suas zonas: devolve rua, numero e
+     * coordenada para bloquear tambem as outras entradas/nomes do mesmo lugar. Bairro (sem rua) nao conta.
+     */
+    suspend fun resolveBlockedTerm(term: String, config: FilterConfig): BlockedPlace? {
+        val ctx = context ?: return null
+        if (!Geocoder.isPresent()) return null
+        val nt = TextNormalizer.normalize(term).trim()
+        if (nt.length < 4) return null
+        if (AddressParser.parse(term).street != null) return null // nome de rua: nao e um local
+        val (allowed, blocked) = zonesFor(config)
+        val bounds = computeZoneBoundingBox(allowed + blocked) ?: return null
+        val rx = wordRegex(nt)
+        val hit = runCachedGeocode(ctx, term, bounds).firstOrNull { c ->
+            val feature = c.featureName?.trim().orEmpty()
+            val street = c.thoroughfare?.trim().orEmpty()
+            if (feature.isEmpty() || street.isEmpty()) return@firstOrNull false
+            val nf = TextNormalizer.normalize(feature)
+            // "Avenida Beira Mar" / "Rua Doutor Noguchi" sao RUAS, nao locais: so vale nome proprio (shopping, hospital...)
+            val featureIsStreet = AddressParser.streetKeyOf(feature)?.type != null ||
+                nf == TextNormalizer.normalize(street) ||
+                feature.all { it.isDigit() || it == '-' || it == ' ' }
+            !featureIsStreet && rx.containsMatchIn(nf) &&
+                c.lat in bounds.minLat..bounds.maxLat && c.lng in bounds.minLng..bounds.maxLng
+        } ?: return null
+        val street = hit.thoroughfare?.trim().orEmpty()
+        val number = hit.subThoroughfare?.let { Regex("[0-9]{1,5}").find(it)?.value }.orEmpty()
+        return BlockedPlace(term.trim(), street, BlockedMatcher.normNumber(number), hit.lat, hit.lng)
+    }
+
+    private suspend fun runCachedGeocode(ctx: Context, query: String, bounds: GeoBounds?): List<GeoCandidate> {
+        val cacheKey = "$query|${bounds?.hashCode() ?: 0}"
+        geoCache.get(cacheKey)?.let { return it }
+        val result = runSingleGeocode(ctx, query, bounds) ?: return emptyList()
+        geoCache.put(cacheKey, result)
+        return result
+    }
+
+    /** @return null quando estourou o tempo/deu erro (nao entra no cache). */
+    private suspend fun runSingleGeocode(
+        ctx: Context,
+        query: String,
+        bounds: GeoBounds?
+    ): List<GeoCandidate>? {
+        val results: List<Address>? = withTimeoutOrNull(GEOCODE_TIMEOUT_MS) {
+            val geocoder = Geocoder(ctx, PT_BR)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                suspendCancellableCoroutine<List<Address>?> { cont ->
+                    val listener = object : Geocoder.GeocodeListener {
+                        override fun onGeocode(addresses: MutableList<Address>) {
+                            if (cont.isActive) cont.resume(addresses)
+                        }
+
+                        override fun onError(errorMessage: String?) {
+                            AppLog.throttled("geocoder:busca:erro", "⚠ Mapa do celular não respondeu a uma busca de endereço", everyMs = 10 * 60_000L)
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    }
+                    try {
+                        if (bounds != null) {
+                            geocoder.getFromLocationName(
+                                query, 5,
+                                bounds.minLat, bounds.minLng, bounds.maxLat, bounds.maxLng,
+                                listener
+                            )
+                        } else {
+                            geocoder.getFromLocationName(query, 5, listener)
+                        }
+                    } catch (e: Exception) {
+                        AppLog.failure("geocoder:busca", "Mapa do celular (busca de endereço)", e, everyMs = 10 * 60_000L)
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            } else {
+                withContext(Dispatchers.IO) {
+                    try {
+                        @Suppress("DEPRECATION")
+                        if (bounds != null) {
+                            geocoder.getFromLocationName(
+                                query, 5,
+                                bounds.minLat, bounds.minLng, bounds.maxLat, bounds.maxLng
+                            ).orEmpty()
+                        } else {
+                            geocoder.getFromLocationName(query, 5).orEmpty()
+                        }
+                    } catch (e: Exception) {
+                        AppLog.failure("geocoder:busca", "Mapa do celular (busca de endereço)", e, everyMs = 10 * 60_000L)
+                        null
+                    }
+                }
+            }
+        }
+        return results?.map { a ->
+            GeoCandidate(
+                lat = a.latitude,
+                lng = a.longitude,
+                thoroughfare = a.thoroughfare,
+                subThoroughfare = a.subThoroughfare,
+                featureName = a.featureName,
+                subLocality = a.subLocality,
+                locality = a.locality,
+                subAdminArea = a.subAdminArea,
+                adminArea = a.adminArea,
+                addressLine = runCatching { a.getAddressLine(0) }.getOrNull()
+            )
+        }
+    }
+
+    private fun isAvBrasilAddress(normAddr: String): Boolean {
+        return normAddr.contains("av brasil") ||
+            normAddr.contains("av. brasil") ||
+            normAddr.contains("avenida brasil")
+    }
+
+    private fun evaluateAvBrasilSide(rawAddress: String, normAddr: String): String? {
+        if (mareSideIndicators.any { it.containsMatchIn(normAddr) }) {
+            return "Av. Brasil (Lado Maré)"
+        }
+
+        val match = avBrasilNumberRegex.find(normAddr)
+        if (match != null) {
+            val number = match.groupValues[1].toIntOrNull()
+            if (number != null) {
+                return if (number % 2 == 0) {
+                    "Av. Brasil nº $number (Lado Par / Maré)"
+                } else {
+                    null
+                }
+            }
+        }
+
+        if (normAddr.contains("passarela")) {
+            return "Av. Brasil (Passarela s/ nº ímpar)"
+        }
+
+        if (bonsucessoSideIndicators.none { it.containsMatchIn(normAddr) }) {
+            return "Av. Brasil s/ nº ímpar (${rawAddress.take(20)})"
+        }
+
+        return null
+    }
+
+    private data class GeoBounds(val minLat: Double, val minLng: Double, val maxLat: Double, val maxLng: Double)
+
+    private fun computeZoneBoundingBox(zones: List<MapZone>): GeoBounds? {
+        if (zones.isEmpty()) return null
+        var minLat = Double.POSITIVE_INFINITY
+        var maxLat = Double.NEGATIVE_INFINITY
+        var minLng = Double.POSITIVE_INFINITY
+        var maxLng = Double.NEGATIVE_INFINITY
+        for (z in zones) {
+            when (z.shape) {
+                ZoneShape.POLYGON -> z.points.forEach { (la, ln) ->
+                    if (la < minLat) minLat = la
+                    if (la > maxLat) maxLat = la
+                    if (ln < minLng) minLng = ln
+                    if (ln > maxLng) maxLng = ln
+                }
+                ZoneShape.CIRCLE -> {
+                    val dLat = (z.radiusMeters / 111320.0)
+                    val dLng = (z.radiusMeters / (111320.0 * cos(Math.toRadians(z.centerLat)).coerceAtLeast(0.2)))
+                    if (z.centerLat - dLat < minLat) minLat = z.centerLat - dLat
+                    if (z.centerLat + dLat > maxLat) maxLat = z.centerLat + dLat
+                    if (z.centerLng - dLng < minLng) minLng = z.centerLng - dLng
+                    if (z.centerLng + dLng > maxLng) maxLng = z.centerLng + dLng
+                }
+            }
+        }
+        if (!minLat.isFinite() || !maxLat.isFinite()) return null
+        // ~9 km ao redor: grande o bastante para o Geocoder devolver o lugar REAL (e nao um homonimo
+        // "forcado" para dentro da caixa); o que cair fora da zona e tratado como fora.
+        val pad = 0.08
+        return GeoBounds(minLat - pad, minLng - pad, maxLat + pad, maxLng + pad)
+    }
+
+    companion object {
+        /** Motivo do card verde quando o motorista desligou as zonas (qualquer lugar, so os filtros). */
+        const val ZONES_OFF_REASON = "✔ Passou nos filtros (zonas desligadas: você aceita)"
+        private const val GEOCODE_TIMEOUT_MS = 2400L
+        /** Cidade do GPS/zona pelo mapa do celular (em cache): nunca segura a decisao por mais que isso. */
+        private const val REVERSE_CITY_TIMEOUT_MS = 1200L
+        /** Resultado da AWS vale 6 h (a mesma oferta/endereco se repete no turno). */
+        private const val REMOTE_CACHE_MS = 6L * 3_600_000L
+
+        internal fun wordRegex(normalizedTerm: String): Regex =
+            Regex("""(^|[^a-z0-9])""" + Regex.escape(normalizedTerm) + """($|[^a-z0-9])""")
+
+        /**
+         * Calcula a menor distancia aproximada (borda a borda, em km) entre duas zonas permitidas diferentes,
+         * para validar se o KM Total Maximo configurado permite viajar de uma zona para outra.
+         */
+        fun calculateMinDistanceBetweenAllowedZonesKm(zones: List<MapZone>): Double? {
+            val allowed = zones.filter { it.mode == ZoneMode.ALLOWED }
+            if (allowed.size < 2) return null
+
+            var minDistKm = Double.MAX_VALUE
+            for (i in 0 until allowed.size) {
+                for (j in i + 1 until allowed.size) {
+                    val d = distanceBetweenTwoZonesKm(allowed[i], allowed[j])
+                    if (d < minDistKm) {
+                        minDistKm = d
+                    }
+                }
+            }
+            return if (minDistKm < Double.MAX_VALUE) minDistKm else null
+        }
+
+        private fun distanceBetweenTwoZonesKm(z1: MapZone, z2: MapZone): Double {
+            val (c1Lat, c1Lng, r1Km) = getZoneCenterAndRadiusKm(z1)
+            val (c2Lat, c2Lng, r2Km) = getZoneCenterAndRadiusKm(z2)
+            val centerDistKm = haversineKm(c1Lat, c1Lng, c2Lat, c2Lng)
+            // Distancia minima borda-a-borda multiplicada por 1.25 (fator de rota de rua vs linha reta)
+            return ((centerDistKm - r1Km - r2Km).coerceAtLeast(0.5)) * 1.25
+        }
+
+        private fun getZoneCenterAndRadiusKm(z: MapZone): Triple<Double, Double, Double> {
+            return if (z.shape == ZoneShape.CIRCLE) {
+                Triple(z.centerLat, z.centerLng, z.radiusMeters / 1000.0)
+            } else if (z.points.isNotEmpty()) {
+                val avgLat = z.points.map { it.first }.average()
+                val avgLng = z.points.map { it.second }.average()
+                val maxR = z.points.maxOfOrNull { haversineKm(avgLat, avgLng, it.first, it.second) } ?: 0.5
+                Triple(avgLat, avgLng, maxR)
+            } else {
+                Triple(0.0, 0.0, 0.0)
+            }
+        }
+
+        fun isPointInZone(
+            lat: Double,
+            lng: Double,
+            zone: MapZone,
+            toleranceMeters: Double = 25.0
+        ): Boolean {
+            return GeoMath.depthMeters(lat, lng, zone) >= -toleranceMeters
+        }
+
+        fun isPointInOrNearPolygon(
+            lat: Double,
+            lng: Double,
+            polygon: List<Pair<Double, Double>>,
+            toleranceMeters: Double = 25.0
+        ): Boolean {
+            if (polygon.size < 3) return false
+            return GeoMath.polygonDepthMeters(lat, lng, polygon) >= -toleranceMeters
+        }
+
+        fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val r = 6371.0
+            val dLat = Math.toRadians(lat2 - lat1)
+            val dLon = Math.toRadians(lon2 - lon1)
+            val a = sin(dLat / 2) * sin(dLat / 2) +
+                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+                sin(dLon / 2) * sin(dLon / 2)
+            val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+            return r * c
+        }
+    }
+}

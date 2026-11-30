@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Assistente de configuração: uma lista de passos com status ao vivo.
-    Os cards de cada passo são montados pelo SetupWizardActivity (o conteúdo muda com o estado do celular).
+    Assistente de configuração: uma lista de passos com o estado do celular ao vivo.
+    Os cartões de cada passo são montados pelo SetupWizardActivity (o conteúdo muda com o estado do celular).
+    Mesmo visual do painel: título grande, cartões claros sem contorno, botões em pílula.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -16,10 +17,9 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="4dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="2dp">
+        android:paddingStart="8dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnWizardBack"
@@ -27,7 +27,11 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:text="@string/wizard_back" />
+            android:text="@string/wizard_back"
+            app:icon="@drawable/ic_arrow_back"
+            app:iconGravity="textStart"
+            app:iconPadding="6dp"
+            app:iconSize="18dp" />
     </LinearLayout>
 
     <ScrollView
@@ -36,45 +40,49 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:fillViewport="true">
+        android:fillViewport="true"
+        android:scrollbars="none">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="16dp"
-            android:paddingBottom="16dp">
+            android:paddingBottom="24dp">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginHorizontal="6dp"
                 android:accessibilityHeading="true"
                 android:text="@string/wizard_title"
-                android:textAppearance="@style/TextAppearance.Filtro.Headline" />
+                android:textAppearance="@style/TextAppearance.Filtro.PageTitle" />
 
             <TextView
                 android:id="@+id/txtWizardSubtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:lineSpacingExtra="2dp"
-                android:textAppearance="@style/TextAppearance.Filtro.Body"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:layout_marginHorizontal="6dp"
+                android:layout_marginTop="8dp"
+                android:textAppearance="@style/TextAppearance.Filtro.Body" />
 
             <com.google.android.material.progressindicator.LinearProgressIndicator
                 android:id="@+id/progressWizard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                app:trackCornerRadius="4dp"
-                app:trackThickness="6dp" />
+                android:layout_marginHorizontal="6dp"
+                android:layout_marginTop="18dp"
+                app:trackCornerRadius="99dp"
+                app:trackThickness="8dp" />
 
             <TextView
                 android:id="@+id/txtWizardProgress"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="12dp"
+                android:layout_marginHorizontal="6dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="18dp"
+                android:fontFamily="@font/inter_bold"
                 android:textAppearance="@style/TextAppearance.Filtro.Caption" />
 
             <LinearLayout
@@ -86,17 +94,12 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginHorizontal="6dp"
                 android:layout_marginTop="8dp"
-                android:lineSpacingExtra="2dp"
                 android:text="@string/wizard_footer_note"
                 android:textAppearance="@style/TextAppearance.Filtro.Caption" />
         </LinearLayout>
     </ScrollView>
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="?attr/colorOutlineVariant" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnWizardDone"
@@ -104,7 +107,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="16dp"
-        android:layout_marginVertical="10dp"
-        android:minHeight="52dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="14dp"
+        android:minHeight="54dp"
         android:text="@string/wizard_done_later" />
 </LinearLayout>

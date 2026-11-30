@@ -8,6 +8,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"
+    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <ScrollView
@@ -37,10 +38,8 @@
                     android:layout_height="56dp"
                     android:contentDescription="@string/whats_new_logo_description"
                     android:padding="1dp"
-                    android:src="@drawable/ic_app_logo"
-                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Filtro.Logo"
-                    app:strokeColor="?attr/colorOutlineVariant"
-                    app:strokeWidth="1dp" />
+                    android:src="@drawable/logo_ligeirinho"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Filtro.LogoTile" />
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -49,12 +48,11 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
 
-                    <TextView
-                        android:layout_width="match_parent"
+                    <com.ligeirinho.filtrocorridas.ui.WordmarkView
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/whats_new_app_title"
-                        android:textAppearance="@style/TextAppearance.Filtro.ItemTitle"
-                        android:textSize="18sp" />
+                        android:contentDescription="@string/whats_new_app_title"
+                        android:textSize="26sp" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -71,7 +69,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
                 android:background="@drawable/bg_pill"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="@font/inter_bold"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="6dp"
                 android:textAppearance="@style/TextAppearance.Filtro.Caption"
@@ -83,7 +81,7 @@
                 android:layout_marginTop="12dp"
                 android:accessibilityHeading="true"
                 android:text="@string/whats_new_list_headline"
-                android:textAppearance="@style/TextAppearance.Filtro.Headline" />
+                android:textAppearance="@style/TextAppearance.Filtro.PageTitle" />
 
             <LinearLayout
                 android:id="@+id/releasesContainer"
@@ -93,15 +91,9 @@
         </LinearLayout>
     </ScrollView>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="?attr/colorOutlineVariant" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurface"
         android:orientation="vertical"
         android:paddingHorizontal="20dp"
         android:paddingTop="14dp"

@@ -1,57 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Paleta do Filtro Inteligente (modo claro): neutros quentes (marfim) + verde da marca mais sóbrio.
-    Marfim em vez de branco-azulado cansa menos a vista e deixa os cards brancos "flutuarem" sem sombra.
-    A versão escura fica em values-night/colors.xml.
+    Paleta do Ligeirinho (Modo Claro Profissional V4): fundo branco gelo (#F7F9FC),
+    cartoes puros (#FFFFFF) com borda fina de 1dp (#E2E8F0), azul cobalto (#2563EB)
+    para selecao/acoes e esmeralda (#059669) para estado ativo e chaves ligadas.
 -->
 <resources>
-    <!-- Marca: verde do logo, menos saturado -->
-    <color name="fi_primary">#111111</color>
+    <color name="fi_primary">#2563EB</color>
     <color name="fi_on_primary">#FFFFFF</color>
-    <color name="fi_primary_container">#E8E8E6</color>
-    <color name="fi_on_primary_container">#111111</color>
-    <color name="fi_primary_inverse">#06C167</color>
+    <color name="fi_primary_container">#DBEAFE</color>
+    <color name="fi_on_primary_container">#1E3A8A</color>
+    <color name="fi_primary_inverse">#60A5FA</color>
 
-    <!-- Âmbar: dinheiro, combustível, atenção -->
-    <color name="fi_secondary">#7A5C00</color>
+    <color name="fi_accent">#D6336F</color>
+    <color name="fi_on_accent">#FFFFFF</color>
+    <color name="fi_accent_container">#FFE4EC</color>
+    <color name="fi_on_accent_container">#7A1340</color>
+
+    <color name="fi_secondary">#475569</color>
     <color name="fi_on_secondary">#FFFFFF</color>
-    <color name="fi_secondary_container">#FFE14D</color>
-    <color name="fi_on_secondary_container">#1F1A00</color>
+    <color name="fi_secondary_container">#EBF2FF</color>
+    <color name="fi_on_secondary_container">#1D4ED8</color>
 
-    <!-- Roxo: corrida entre zonas -->
-    <color name="fi_tertiary">#C8102E</color>
+    <color name="fi_tertiary">#B51A59</color>
     <color name="fi_on_tertiary">#FFFFFF</color>
-    <color name="fi_tertiary_container">#FDE0E3</color>
-    <color name="fi_on_tertiary_container">#5C0A12</color>
+    <color name="fi_tertiary_container">#FFE4EC</color>
+    <color name="fi_on_tertiary_container">#570020</color>
 
-    <!-- Atenção (status "recomendado"): âmbar legível sobre os fundos do tema -->
-    <color name="fi_warning">#8A5300</color>
-    <color name="fi_error">#D0101F</color>
+    <color name="fi_warning">#D97706</color>
+    <color name="fi_error">#E11D48</color>
     <color name="fi_on_error">#FFFFFF</color>
-    <color name="fi_error_container">#FDDCDF</color>
-    <color name="fi_on_error_container">#4D060C</color>
+    <color name="fi_error_container">#FFE4E6</color>
+    <color name="fi_on_error_container">#881337</color>
 
-    <!-- Superfícies (marfim quente) -->
-    <color name="fi_background">#F6F5F0</color>
-    <color name="fi_surface">#FFFEFC</color>
-    <color name="fi_surface_dim">#DDD9CF</color>
-    <color name="fi_surface_bright">#FFFEFC</color>
+    <color name="fi_background">#F7F9FC</color>
+    <color name="fi_surface">#F7F9FC</color>
+    <color name="fi_surface_dim">#E2E8F0</color>
+    <color name="fi_surface_bright">#FFFFFF</color>
     <color name="fi_surface_container_lowest">#FFFFFF</color>
-    <color name="fi_surface_container_low">#FAF9F5</color>
-    <color name="fi_surface_container">#F1EFE8</color>
-    <color name="fi_surface_container_high">#EAE7DF</color>
-    <color name="fi_surface_container_highest">#E2DED4</color>
-    <color name="fi_surface_variant">#ECE9E1</color>
-    <color name="fi_surface_inverse">#2B2A27</color>
-    <color name="fi_on_surface_inverse">#F1EFE8</color>
+    <color name="fi_surface_container_low">#FFFFFF</color>
+    <color name="fi_surface_container">#FFFFFF</color>
+    <color name="fi_surface_container_high">#EEF2F8</color>
+    <color name="fi_surface_container_highest">#CBD5E1</color>
+    <color name="fi_surface_variant">#E8EEF6</color>
+    <color name="fi_surface_inverse">#0F172A</color>
+    <color name="fi_on_surface_inverse">#F8FAFC</color>
 
-    <!-- Texto e linhas -->
-    <color name="fi_on_surface">#22211E</color>
-    <color name="fi_on_surface_variant">#5F5C55</color>
-    <color name="fi_outline">#8B877D</color>
-    <color name="fi_outline_variant">#E2DED5</color>
+    <color name="fi_on_surface">#0F172A</color>
+    <color name="fi_on_surface_variant">#5B677D</color>
+    <color name="fi_outline">#64748B</color>
+    <color name="fi_outline_variant">#E2E8F0</color>
+    <color name="fi_outline_soft">#EEF2F7</color>
 
-    <!-- Console de logs (escuro nos dois temas, como um terminal) -->
-    <color name="fi_console_bg">#171615</color>
-    <color name="fi_console_stroke">#33312D</color>
+    <color name="fi_shadow">#1F0F172A</color>
+
+    <color name="fi_volt">#D6336F</color>
+    <color name="fi_volt_deep">#A82457</color>
+    <color name="fi_obsidian">#080A0F</color>
+
+    <color name="fi_console_bg">#0B0E15</color>
+    <color name="fi_console_stroke">#1E2636</color>
 </resources>

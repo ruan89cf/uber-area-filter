@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Um item da barra de abas (pílula flutuante). A aba escolhida mostra ícone + nome num fundo claro;
+    as outras, só o ícone. Montado por SectionTabsLayout a partir de menu/main_tabs.xml.
+-->
+<com.google.android.material.button.MaterialButton xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Widget.Filtro.NavItem"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content" />

@@ -19,16 +19,29 @@
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- Trava: versoes antigas da biblioteca do ADB pediam estas permissoes (o app NAO usa). A versao atual
+         nao pede mais, entao o aviso "no other declaration present" na compilacao e esperado; a trava fica
+         para uma atualizacao futura nao trazer de volta (menos alerta do Play Protect e da Play). -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+
+    <!-- App novo (com.ligeirinho): pedir para desinstalar o app antigo, que tocaria nas mesmas corridas -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.ruan.uberareafilter" />
+        <package android:name="com.google.android.apps.maps" />
     </queries>
 
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@drawable/ic_app_logo"
-        android:roundIcon="@drawable/ic_app_logo"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.FiltroInteligente">
@@ -48,7 +61,8 @@
 
         <activity
             android:name=".ui.OnboardingActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:theme="@style/Theme.FiltroInteligente" />
 
         <activity
             android:name=".ui.AdminPanelActivity"
@@ -119,7 +133,7 @@
 
         <service
             android:name=".service.UberAccessibilityService"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/accessibility_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
