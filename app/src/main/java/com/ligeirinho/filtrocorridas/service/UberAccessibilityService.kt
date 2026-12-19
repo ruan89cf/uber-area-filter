@@ -84,10 +84,17 @@ import com.ligeirinho.filtrocorridas.account.AccountGate
 import com.ligeirinho.filtrocorridas.account.UsageTelemetry
 import com.ligeirinho.filtrocorridas.audio.OfferAudioFeedback
 import com.ligeirinho.filtrocorridas.platforms.AndroidPlatformFrameSource
+import com.ligeirinho.filtrocorridas.platforms.DriverFallbackModality
+import com.ligeirinho.filtrocorridas.platforms.DriverModalityFallback
+import com.ligeirinho.filtrocorridas.platforms.OcrLine
+import com.ligeirinho.filtrocorridas.platforms.OcrRect
+import com.ligeirinho.filtrocorridas.platforms.OfferCardEventType
+import com.ligeirinho.filtrocorridas.platforms.OfferObservationDedup
 import com.ligeirinho.filtrocorridas.platforms.PlatformEligibilityContext
 import com.ligeirinho.filtrocorridas.platforms.PlatformGoalSnapshot
 import com.ligeirinho.filtrocorridas.platforms.PlatformId
 import com.ligeirinho.filtrocorridas.platforms.PlatformObserverCoordinator
+import com.ligeirinho.filtrocorridas.platforms.PlatformOfferEvaluator
 import com.ligeirinho.filtrocorridas.platforms.PlatformOverlayCard
 import com.ligeirinho.filtrocorridas.platforms.PlatformProfileRegistry
 import com.ligeirinho.filtrocorridas.platforms.PlatformReaderSettings
@@ -252,6 +259,12 @@ class UberAccessibilityService : AccessibilityService() {
     // Leitor isolado de outras plataformas (somente observacao, 100% lazy e sem interferir em Uber/99 Moto)
     private val betaSettingsLazy = lazy { PlatformReaderSettings(this) }
     @Volatile private var betaCoordinator: PlatformObserverCoordinator? = null
+    private val driverAdaptiveOcr = DriverAdaptiveOcr()
+    private val driverFallbackDedup = OfferObservationDedup()
+    private val driverFallbackOverlayLazy = lazy { PlatformOverlayCard(this) }
+    @Volatile private var driverFallbackOverlayActive: Boolean = false
+    @Volatile private var lastDriverFrameWasIdleNonOffer: Boolean = false
+    private val driverFallbackFrameCounter = java.util.concurrent.atomic.AtomicLong(0L)
     private val offerAudioFeedbackLazy = lazy { OfferAudioFeedback(applicationContext) }
     private var lastOfferAudioFingerprint: String = ""
 
@@ -411,6 +424,7 @@ class UberAccessibilityService : AccessibilityService() {
 
         // 1. Mudanca na lista global de janelas (captura instantaneamente pop-up da Uber em 2o plano / SYSTEM_ALERT_WINDOW)
         if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            driverAdaptiveOcr.invalidateIdleSkip()
             val state = resolveVisibleDriverState(config, applyAntiOscillationHold = true)
             if (state.preferredAppSource == "UBER" && state.uberWindowBounds != null) {
                 lastUberEventAt = now
@@ -1098,25 +1112,113 @@ class UberAccessibilityService : AccessibilityService() {
         val frameStartedAt = System.currentTimeMillis()
         val ownBannerRange = QuietUberProbeGuard.mergeExclusionVerticalRange(
             stableRange = overlayManager.visibleBannerVerticalRange(),
-            betaExclusionRects = betaCoordinator?.currentOverlayExclusionRects().orEmpty()
+            betaExclusionRects = buildList {
+                addAll(betaCoordinator?.currentOverlayExclusionRects().orEmpty())
+                if (driverFallbackOverlayLazy.isInitialized()) {
+                    addAll(driverFallbackOverlayLazy.value.currentExclusionRects(android.os.SystemClock.elapsedRealtime()))
+                }
+            }
         )
         val bitmap = captureScreenBitmapWithBetaCooldownRetry() ?: return
-        val visionText: Text
-        val width: Int
-        val height: Int
-        val ocrParsed: ParsedRideOffer?
-        val pendingShotBytes: ByteArray?
-        val recognized = recognizeText(bitmap)
+        val width = bitmap.width
+        val height = bitmap.height
+        val captureMode = CaptureMode.from(config)
+        val effectiveOwnBannerRange = sanitizeOwnBannerRange(ownBannerRange, height)
+
+        var legacyVisionText: Text? = null
+        val orderedLines: List<Pair<String, Rect?>>
+        val rawTextLines: List<String>
+        var ocrParsed: ParsedRideOffer?
+
+        if (config.adaptiveDriverOcrEnabled) {
+            val allowIdleSkip = DriverAdaptiveOcr.canSkipIdleFrame(
+                allowIdleSkip = true,
+                quietProbeOnly = quietProbeOnly,
+                bannerVisible = overlayManager.isBannerVisible(),
+                routeCheckInFlight = isRouteCheckInFlight(),
+                pendingAutoAction = hasActiveAutoActionCountdown(),
+                lastFrameWasIdleNonOffer = lastDriverFrameWasIdleNonOffer
+            )
+            val pass1 = driverAdaptiveOcr.recognizeFirstPass(
+                bitmap = bitmap,
+                packageKey = visibleState.resolvedPkg.ifBlank { visibleState.preferredAppSource ?: "driver" },
+                captureMode = captureMode,
+                uberWindowBounds = visibleState.uberWindowBounds,
+                allowIdleSkip = allowIdleSkip,
+                recognizer = textRecognizer,
+                nowMonotonicMs = android.os.SystemClock.elapsedRealtime()
+            )
+            if (pass1.skippedSimilar) {
+                return
+            }
+            var curLines = pass1.orderedLines
+            ocrParsed = withContext(Dispatchers.Default) {
+                AppCaptureRouter.parseOrderedLines(
+                    orderedLines = curLines,
+                    bitmap = bitmap,
+                    screenWidth = width,
+                    screenHeight = height,
+                    config = config,
+                    preferredAppSource = visibleState.preferredAppSource,
+                    uberWindowBounds = visibleState.uberWindowBounds,
+                    ownBannerRange = effectiveOwnBannerRange
+                )
+            }
+            if (ocrParsed == null && DriverAdaptiveOcr.shouldAttemptSecondPass(pass1.rawTextLines)) {
+                val retryLines = driverAdaptiveOcr.recognizeSecondPassRetry(
+                    bitmap = bitmap,
+                    crop = pass1.cropUsed,
+                    baseScale = pass1.scaleUsed,
+                    recognizer = textRecognizer
+                )
+                if (retryLines.isNotEmpty()) {
+                    val retryParsed = withContext(Dispatchers.Default) {
+                        AppCaptureRouter.parseOrderedLines(
+                            orderedLines = retryLines,
+                            bitmap = bitmap,
+                            screenWidth = width,
+                            screenHeight = height,
+                            config = config,
+                            preferredAppSource = visibleState.preferredAppSource,
+                            uberWindowBounds = visibleState.uberWindowBounds,
+                            ownBannerRange = effectiveOwnBannerRange
+                        )
+                    }
+                    if (retryParsed != null) {
+                        ocrParsed = retryParsed
+                        curLines = retryLines
+                    }
+                }
+            }
+            orderedLines = curLines
+            rawTextLines = orderedLines.map { it.first }
+        } else {
+            val recognized = recognizeText(bitmap)
+            legacyVisionText = recognized ?: return
+            orderedLines = legacyVisionText.textBlocks
+                .flatMap { it.lines }
+                .sortedWith(compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 }))
+                .map { it.text to it.boundingBox }
+            rawTextLines = orderedLines.map { it.first }
+            ocrParsed = withContext(Dispatchers.Default) {
+                AppCaptureRouter.parseOrderedLines(
+                    orderedLines = orderedLines,
+                    bitmap = bitmap,
+                    screenWidth = width,
+                    screenHeight = height,
+                    config = config,
+                    preferredAppSource = visibleState.preferredAppSource,
+                    uberWindowBounds = visibleState.uberWindowBounds,
+                    ownBannerRange = effectiveOwnBannerRange
+                )
+            }
+        }
         statFrames++
         statOcrMsTotal += System.currentTimeMillis() - frameStartedAt
-        width = bitmap.width
-        height = bitmap.height
-        visionText = recognized ?: return
 
         // "Voce esta online/offline": o painel de Ganhos so conta horas com voce online
         if (!quietProbeOnly && visibleState.isMonitored) {
-            val lines = visionText.textBlocks.flatMap { it.lines }.map { it.text }
-            DriverPresence.detect(lines)?.let { online ->
+            DriverPresence.detect(rawTextLines)?.let { online ->
                 val app = visibleState.preferredAppSource
                     ?: if (visibleState.resolvedPkg.contains("ubercab")) "UBER" else "99"
                 val nowP = System.currentTimeMillis()
@@ -1128,21 +1230,13 @@ class UberAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Parsing e varredura de pixels fora da Main Thread (evita ANR); nao chamamos bitmap.recycle()
-        // manualmente porque a Task nativa do ML Kit pode continuar lendo o buffer apos timeout.
-        val effectiveOwnBannerRange = sanitizeOwnBannerRange(ownBannerRange, height)
-        ocrParsed = withContext(Dispatchers.Default) {
-            AppCaptureRouter.parseActiveScreen(
-                visionText = visionText,
-                bitmap = bitmap,
-                screenWidth = width,
-                screenHeight = height,
-                config = config,
-                preferredAppSource = visibleState.preferredAppSource,
-                uberWindowBounds = visibleState.uberWindowBounds,
-                ownBannerRange = effectiveOwnBannerRange
-            )
+        // Uber/99 principal sempre tem prioridade: se casou, derruba imediatamente qualquer card de modalidade secundaria.
+        if (ocrParsed != null) {
+            lastDriverFrameWasIdleNonOffer = false
+            dismissDriverFallbackOverlay()
         }
+
+        val pendingShotBytes: ByteArray?
         val isPostVoiceAcceptResidual = ocrParsed != null &&
             ocrParsed.isRideOffer &&
             isWithinPostVoiceAcceptCooldown(ocrParsed, System.currentTimeMillis())
@@ -1191,9 +1285,24 @@ class UberAccessibilityService : AccessibilityService() {
                     }
                 }
             }
+            // Fallback somente leitura para modalidades no mesmo pacote (Uber Delivery, 99 Food, 99 Opcoes).
+            // Reusa orderedLines ja reconhecido (zero screenshot / OCR extra, zero toque, zero historico).
+            val fallbackMatched = if (!quietProbeOnly && betaSettingsLazy.value.isMasterEnabled()) {
+                tryHandleDriverModalityFallback(
+                    config = config,
+                    visibleState = visibleState,
+                    orderedLines = orderedLines,
+                    screenWidth = width,
+                    screenHeight = height
+                )
+            } else {
+                dismissDriverFallbackOverlay()
+                false
+            }
+            lastDriverFrameWasIdleNonOffer = (!quietProbeOnly && !fallbackMatched)
             if (config.debugMode && now - lastUnmatchedDebugAt > 3500L) {
-                val snippet = visionText.textBlocks.flatMap { it.lines }
-                    .map { it.text.trim() }
+                val snippet = rawTextLines
+                    .map { it.trim() }
                     .filter { it.isNotEmpty() }
                     .filterNot { raw -> RideOfferParser.isOwnOverlayLine(raw) }
                 val lower = snippet.joinToString(" | ").lowercase()
@@ -1212,7 +1321,12 @@ class UberAccessibilityService : AccessibilityService() {
                     log("OCR [NAO-RECONHECIDO] (probe=$quietProbeOnly, modo=${CaptureMode.from(config).label}, prefer=${visibleState.preferredAppSource ?: "N/A"}, fg=$currentForegroundPkg): ${snippet.take(10).joinToString(" | ")}")
                     if (config.xrayDiagnosticEnabled) {
                         log("[RAIO-X WIN-NAO-CASADO] ${buildWindowsXraySummary()}")
-                        log("[RAIO-X OCR-NAO-CASADO] ${buildOcrXrayLines(visionText, height)}")
+                        val xrayText = legacyVisionText
+                        if (xrayText != null) {
+                            log("[RAIO-X OCR-NAO-CASADO] ${buildOcrXrayLines(xrayText, height)}")
+                        } else {
+                            log("[RAIO-X OCR-NAO-CASADO] ${orderedLines.take(12).joinToString(" | ") { it.first }}")
+                        }
                     }
                 }
             }
@@ -1329,7 +1443,7 @@ class UberAccessibilityService : AccessibilityService() {
                 val aPt = resolvedParsed.acceptTapPoint?.let { "${it.first.toInt()}x${it.second.toInt()}" } ?: "?"
                 val bgTag = if (quietProbeOnly) " [2o-PLANO]" else ""
                 log("[RAIO-X OFERTA ${resolvedParsed.appSource}]$bgTag X=$rPt Aceitar=$aPt | ${buildWindowsXraySummary()}")
-                log("[RAIO-X OCR-OFERTA] ${buildOcrXrayLines(visionText, height)}")
+                log("[RAIO-X OCR-OFERTA] ${legacyVisionText?.let { buildOcrXrayLines(it, height) } ?: orderedLines.take(12).joinToString(" | ") { it.first }}")
             } else if (!resolvedParsed.isRideOffer) {
                 val cycleTag = when {
                     resolvedParsed.isCounterOfferEditor -> "CONTRAPROPOSTA"
@@ -1348,7 +1462,7 @@ class UberAccessibilityService : AccessibilityService() {
                         lastXrayCycleKey = cycleKey
                         lastXrayCycleAt = nowX
                         log("[RAIO-X CICLO $cycleKey] ${buildWindowsXraySummary()}")
-                        log("[RAIO-X OCR-CICLO] ${buildOcrXrayLines(visionText, height)}")
+                        log("[RAIO-X OCR-CICLO] ${legacyVisionText?.let { buildOcrXrayLines(it, height) } ?: orderedLines.take(12).joinToString(" | ") { it.first }}")
                     }
                 }
             }
@@ -5830,13 +5944,101 @@ class UberAccessibilityService : AccessibilityService() {
         UsageTelemetry.maybeFlushPeriodic(applicationContext)
     }
 
+    private fun dismissDriverFallbackOverlay() {
+        if (driverFallbackOverlayActive || driverFallbackOverlayLazy.isInitialized()) {
+            driverFallbackOverlayActive = false
+            driverFallbackDedup.resetAll()
+            if (driverFallbackOverlayLazy.isInitialized()) {
+                driverFallbackOverlayLazy.value.dismissImmediate()
+            }
+        }
+    }
+
+    private fun tryHandleDriverModalityFallback(
+        config: FilterConfig,
+        visibleState: VisibleDriverState,
+        orderedLines: List<Pair<String, Rect?>>,
+        screenWidth: Int,
+        screenHeight: Int
+    ): Boolean {
+        val enabled = betaSettingsLazy.value.getEnabledFallbackModalities()
+        if (enabled.isEmpty()) {
+            dismissDriverFallbackOverlay()
+            return false
+        }
+        val parentApp = visibleState.preferredAppSource
+            ?: if (visibleState.resolvedPkg.contains("ubercab", ignoreCase = true)) "UBER" else "99"
+        val ocrLines = orderedLines.mapNotNull { (text, box) ->
+            if (text.isBlank()) return@mapNotNull null
+            val ocrBox = if (box != null) OcrRect(box.left, box.top, box.right, box.bottom) else OcrRect(0, 0, screenWidth, 24)
+            OcrLine(text = text, box = ocrBox)
+        }
+        val match = DriverModalityFallback.extractIfMatched(
+            parentApp = parentApp,
+            exactPackage = visibleState.resolvedPkg.ifBlank { parentApp },
+            ocrLines = ocrLines,
+            screenWidth = screenWidth,
+            screenHeight = screenHeight,
+            enabledModalities = enabled,
+            sessionGen = 1L,
+            frameId = driverFallbackFrameCounter.incrementAndGet(),
+            monotonicMs = android.os.SystemClock.elapsedRealtime()
+        )
+        if (match == null) {
+            dismissDriverFallbackOverlay()
+            return false
+        }
+        val dedupDecision = driverFallbackDedup.processFrame(match.observation, match.extraction)
+        if (!dedupDecision.shouldShowOverlay || dedupDecision.activeCards.isEmpty()) {
+            if (dedupDecision.shouldHideOverlay) dismissDriverFallbackOverlay()
+            return false
+        }
+        val goals = buildPlatformGoalSnapshot(config)
+        val incomplete = match.extraction.completeness == com.ligeirinho.filtrocorridas.platforms.ParseCompleteness.PARTIAL_USABLE ||
+            match.extraction.completeness == com.ligeirinho.filtrocorridas.platforms.ParseCompleteness.AMBIGUOUS
+        UsageTelemetry.recordBetaObservation(
+            context = applicationContext,
+            platformKey = match.modality.telemetryKey,
+            parseOk = true,
+            incomplete = incomplete,
+            hadError = false,
+            ocrMs = 0L,
+            vehicle = configRepository.loadVehicleProfile().key,
+            zonesEnabled = config.zonesEnabled
+        )
+        driverFallbackOverlayActive = true
+        driverFallbackOverlayLazy.value.show(
+            cards = dedupDecision.activeCards,
+            profile = match.profile,
+            goals = goals,
+            completeness = match.extraction.completeness,
+            prePublishCheck = { driverFallbackOverlayActive && running && !offRequested }
+        )
+        val newEv = dedupDecision.events.firstOrNull { it.type == OfferCardEventType.NEW_OFFER }
+        if (newEv != null) {
+            val evaluated = PlatformOfferEvaluator.evaluate(newEv.card.offer, match.profile, goals)
+            if (config.offerSoundsEnabled) {
+                offerAudioFeedbackLazy.value.playClassificationSound(OfferAudioFeedback.toneForVerdict(evaluated.verdict))
+            }
+            if (config.standaloneTtsSummaryEnabled) {
+                val text = OfferAudioFeedback.buildPlatformSpeechSummary(match.modality.displayName, newEv.card.offer, evaluated.verdict)
+                offerAudioFeedbackLazy.value.speakSummaryIfAllowed(text, voskAlreadySpeaking = false)
+            }
+        }
+        return true
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        driverAdaptiveOcr.invalidateIdleSkip()
+        dismissDriverFallbackOverlay()
         betaCoordinator?.onConfigurationChanged()
     }
 
     override fun onInterrupt() {
         log("[SERVICO] O Android interrompeu a leitura de tela (onInterrupt)")
+        driverAdaptiveOcr.invalidateIdleSkip()
+        dismissDriverFallbackOverlay()
         betaCoordinator?.onInterrupt()
         cancelPendingAutoAction("serviço interrompido")
         stopRouteAlert()
@@ -5880,6 +6082,8 @@ class UberAccessibilityService : AccessibilityService() {
         super.onDestroy()
         betaCoordinator?.shutdown()
         betaCoordinator = null
+        dismissDriverFallbackOverlay()
+        driverAdaptiveOcr.resetAll()
         if (offerAudioFeedbackLazy.isInitialized()) {
             offerAudioFeedbackLazy.value.shutdown()
         }

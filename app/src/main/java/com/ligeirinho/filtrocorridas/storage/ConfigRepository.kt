@@ -285,6 +285,7 @@ class ConfigRepository(private val appContext: Context) {
             offerSoundsEnabled = prefs.getBoolean(KEY_OFFER_SOUNDS_ENABLED, false),
             standaloneTtsSummaryEnabled = prefs.getBoolean(KEY_STANDALONE_TTS_SUMMARY, false),
             saveScreenshotFilter = FilterConfig.normalizeScreenshotFilter(prefs.getString(KEY_SAVE_SCREENSHOT_FILTER, FilterConfig.SCREENSHOT_FILTER_ALL)),
+            adaptiveDriverOcrEnabled = prefs.getBoolean(KEY_ADAPTIVE_DRIVER_OCR, true),
             colorBlindMode = ColorBlindMode.fromKey(prefs.getString(KEY_COLOR_BLIND_MODE, ColorBlindMode.NORMAL.key)).key,
             colorInsideHex = prefs.getString(KEY_COLOR_INSIDE, "#0A2E1D") ?: "#0A2E1D",
             colorOutsideHex = prefs.getString(KEY_COLOR_OUTSIDE, "#330A0A") ?: "#330A0A",
@@ -394,6 +395,7 @@ class ConfigRepository(private val appContext: Context) {
             putBoolean(KEY_OFFER_SOUNDS_ENABLED, config.offerSoundsEnabled)
             putBoolean(KEY_STANDALONE_TTS_SUMMARY, config.standaloneTtsSummaryEnabled)
             putString(KEY_SAVE_SCREENSHOT_FILTER, FilterConfig.normalizeScreenshotFilter(config.saveScreenshotFilter))
+            putBoolean(KEY_ADAPTIVE_DRIVER_OCR, config.adaptiveDriverOcrEnabled)
             putString(KEY_COLOR_BLIND_MODE, ColorBlindMode.fromKey(config.colorBlindMode).key)
             putString(KEY_COLOR_INSIDE, config.colorInsideHex)
             putString(KEY_COLOR_OUTSIDE, config.colorOutsideHex)
@@ -1447,6 +1449,7 @@ class ConfigRepository(private val appContext: Context) {
         private const val KEY_OFFER_SOUNDS_ENABLED = "v4_offer_sounds_enabled"
         private const val KEY_STANDALONE_TTS_SUMMARY = "v4_standalone_tts_summary"
         private const val KEY_SAVE_SCREENSHOT_FILTER = "v4_save_screenshot_filter"
+        private const val KEY_ADAPTIVE_DRIVER_OCR = "v4_adaptive_driver_ocr_enabled"
         private const val KEY_COLOR_BLIND_MODE = "v4_color_blind_mode"
         private const val KEY_MODE_PRESETS_MOTO = "v4_mode_presets_moto_json"
         private const val KEY_MODE_PRESETS_CARRO = "v4_mode_presets_carro_json"

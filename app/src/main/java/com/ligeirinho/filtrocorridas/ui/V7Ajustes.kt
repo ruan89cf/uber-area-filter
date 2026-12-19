@@ -19,6 +19,7 @@ import com.ligeirinho.filtrocorridas.R
 import com.ligeirinho.filtrocorridas.account.AccountGate
 import com.ligeirinho.filtrocorridas.account.PlanProducts
 import com.ligeirinho.filtrocorridas.account.SyncManager
+import com.ligeirinho.filtrocorridas.platforms.DriverFallbackModality
 import com.ligeirinho.filtrocorridas.platforms.OfferDomain
 import com.ligeirinho.filtrocorridas.platforms.PlatformProfileRegistry
 import com.ligeirinho.filtrocorridas.platforms.PlatformReaderSettings
@@ -581,7 +582,16 @@ private fun MainActivity.appsAndAutoParts(v: V7, cfg: FilterConfig): List<View?>
                     if (touchBtn == null) v.badge("Liberado", V7.Tone.OK, R.drawable.v7_ic_check, 14f)
                     else v.button(touchBtn, V7.Btn.PRIMARY, small = true) { binding.btnStandaloneAdb.performClick() }
                 )
-            } else null
+            } else null,
+            v.row(
+                "OCR adaptativo (Uber e 99)",
+                "Ajusta escala de texto, pula OCR em tela parada e faz 2ª tentativa se falhar.",
+                v.newSwitch(cfg.adaptiveDriverOcrEnabled) { checked ->
+                    val updated = repository.load().copy(adaptiveDriverOcrEnabled = checked)
+                    repository.save(updated)
+                    scheduleV7Render()
+                }
+            )
         )
     }
 
@@ -770,6 +780,16 @@ private fun MainActivity.buildBetaSettingsSection(v: V7): View? {
                 domainTxt,
                 v.newSwitch(readerSettings.isPlatformEnabled(profile.platformId)) { checked ->
                     readerSettings.setPlatformEnabled(profile.platformId, checked)
+                    scheduleV7Render()
+                }
+            )
+        }
+        for (modality in DriverFallbackModality.entries) {
+            rows += v.row(
+                modality.displayName,
+                "Somente leitura · dentro do app ${modality.parentApp}",
+                v.newSwitch(readerSettings.isFallbackModalityEnabled(modality)) { checked ->
+                    readerSettings.setFallbackModalityEnabled(modality, checked)
                     scheduleV7Render()
                 }
             )

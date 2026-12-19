@@ -2743,6 +2743,9 @@ test("telemetria zero-PII (/v1/usage-summary): sanitizacao estrita, 4KB cap, ide
     reason: "shift_end",
     platforms: {
       "99": { offersSeen: 12, offersAcceptedAuto: 0, offersAcceptedManual: 4, offersRejected: 8 },
+      uber_delivery_beta: { betaParseOk: 3, betaParseIncomplete: 0, betaParseErrors: 0, ocrP50Ms: 0, ocrP95Ms: 0 },
+      "99_food_beta": { betaParseOk: 2, betaParseIncomplete: 0, betaParseErrors: 0, ocrP50Ms: 0, ocrP95Ms: 0 },
+      "99_options_beta": { betaParseOk: 4, betaParseIncomplete: 0, betaParseErrors: 0, ocrP50Ms: 0, ocrP95Ms: 0 },
       indrive_beta: { betaParseOk: 9, betaParseIncomplete: 0, betaParseErrors: 1, ocrP50Ms: 210, ocrP95Ms: 420 }
     }
   });

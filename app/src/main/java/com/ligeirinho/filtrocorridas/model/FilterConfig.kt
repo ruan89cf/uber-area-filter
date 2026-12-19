@@ -144,6 +144,7 @@ data class FilterConfig(
     val offerSoundsEnabled: Boolean = false,
     val standaloneTtsSummaryEnabled: Boolean = false,
     val saveScreenshotFilter: String = SCREENSHOT_FILTER_ALL,
+    val adaptiveDriverOcrEnabled: Boolean = true,
     val colorBlindMode: String = "normal",
     val colorInsideHex: String = "#0A2E1D",
     val colorOutsideHex: String = "#330A0A",

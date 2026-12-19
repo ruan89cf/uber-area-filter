@@ -4848,6 +4848,9 @@ export const USAGE_MAX_BYTES = 4096;
 export const USAGE_ALLOWED_PLATFORMS = new Set([
   "uber",
   "99",
+  "uber_delivery_beta",
+  "99_food_beta",
+  "99_options_beta",
   "ifood_beta",
   "indrive_beta",
   "keeta_beta",

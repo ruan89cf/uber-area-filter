@@ -156,6 +156,29 @@ class PlatformReaderSettings(
         store.putStringSet(KEY_ENABLED_PLATFORMS, platforms.map { it.name }.toSet())
     }
 
+    fun getEnabledFallbackModalities(): Set<DriverFallbackModality> {
+        if (!isMasterEnabled()) return emptySet()
+        if (!store.contains(KEY_ENABLED_FALLBACK_MODALITIES)) {
+            return DEFAULT_ENABLED_FALLBACK_MODALITIES
+        }
+        return store.getStringSet(KEY_ENABLED_FALLBACK_MODALITIES)
+            .mapNotNull { name -> runCatching { DriverFallbackModality.valueOf(name) }.getOrNull() }
+            .toSet()
+    }
+
+    fun isFallbackModalityEnabled(modality: DriverFallbackModality): Boolean =
+        modality in getEnabledFallbackModalities()
+
+    fun setFallbackModalityEnabled(modality: DriverFallbackModality, enabled: Boolean) {
+        val current = if (!store.contains(KEY_ENABLED_FALLBACK_MODALITIES)) {
+            DEFAULT_ENABLED_FALLBACK_MODALITIES.map { it.name }.toMutableSet()
+        } else {
+            store.getStringSet(KEY_ENABLED_FALLBACK_MODALITIES).toMutableSet()
+        }
+        if (enabled) current.add(modality.name) else current.remove(modality.name)
+        store.putStringSet(KEY_ENABLED_FALLBACK_MODALITIES, current)
+    }
+
     fun observeChanges(listener: () -> Unit) {
         stopObserving()
         activeObservationHandle = store.registerListener(listener)
@@ -175,6 +198,10 @@ class PlatformReaderSettings(
         const val LEGACY_PREFS_NAME = "ligeirinho_beta_local_v1"
         private const val KEY_MASTER_ENABLED = "multiplatform_master_enabled"
         private const val KEY_ENABLED_PLATFORMS = "multiplatform_enabled_platforms"
+        private const val KEY_ENABLED_FALLBACK_MODALITIES = "multiplatform_enabled_fallback_modalities"
+
+        val DEFAULT_ENABLED_FALLBACK_MODALITIES: Set<DriverFallbackModality> =
+            DriverFallbackModality.entries.toSet()
 
         val DEFAULT_ENABLED_PLATFORMS: Set<PlatformId> = setOf(
             PlatformId.IFOOD,
