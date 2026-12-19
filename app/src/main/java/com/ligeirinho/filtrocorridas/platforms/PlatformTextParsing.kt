@@ -1,13 +1,13 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import java.text.Normalizer
 import kotlin.math.roundToInt
 
 /**
  * Utilitarios internos puros em Kotlin para normalizacao e leitura de moeda (BRL),
- * distancia (km/m), duracao (h/min), nota e precisao de endereco na camada BETA.
+ * distancia (km/m), duracao (h/min), nota e precisao de endereco em plataformas externas.
  */
-internal object BetaTextParsing {
+internal object PlatformTextParsing {
 
     private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
@@ -162,7 +162,6 @@ internal object BetaTextParsing {
         val found = mutableListOf<Pair<Int, Int>>()
 
         for (m in HOURS_MIN_REGEX.findAll(cleaned)) {
-            // Evita "24h" de horario de funcionamento de loja se nao houver contexto de tempo de rota
             val h = m.groupValues[1].toIntOrNull() ?: continue
             val min = m.groupValues[2].toIntOrNull() ?: 0
             if (h in 1..8 && min in 0..59) {
@@ -192,7 +191,6 @@ internal object BetaTextParsing {
         for (m in RATING_REGEX.findAll(cleaned)) {
             val value = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: continue
             if (value in 1.0..5.0) {
-                // Aceita direto se tiver indicador visual/estrela/contagem, ou se a linha for curta/dedicada a nota.
                 if (hasStarOrReviewHint || cleaned.trim().length <= 14) {
                     return value
                 }

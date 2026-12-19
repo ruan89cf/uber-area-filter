@@ -1,11 +1,11 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 /**
- * Descritor tipado em Kotlin para uma plataforma experimental (sem JSON/schema runtime).
+ * Descritor tipado em Kotlin para uma plataforma externa suportada em modo somente leitura.
  */
-data class BetaPlatformProfile(
+data class PlatformProfile(
     val profileId: String,
-    val platformId: BetaPlatformId,
+    val platformId: PlatformId,
     val displayName: String,
     val packageBindings: List<PackageBinding>,
     val layoutFamily: LayoutFamily,
@@ -14,7 +14,8 @@ data class BetaPlatformProfile(
     val capabilities: DomainCapabilities,
     val currencyCode: String = "BRL",
     val distanceUnits: Set<String> = setOf("km", "m"),
-    val readyForBetaPilot: Boolean,
+    val enabledByDefault: Boolean = true,
+    val readyForPilot: Boolean = true,
     val positiveMarkers: List<String> = emptyList(),
     val negativeMarkers: List<String> = emptyList()
 ) {
@@ -26,12 +27,12 @@ data class BetaPlatformProfile(
 }
 
 /**
- * Sink desacoplado de telemetria agregada para o integrador da Wave 3 plugar em UsageTelemetry
- * sem acoplar beta/ a account/ e sem jamais enviar texto de tela.
+ * Sink desacoplado de telemetria agregada para o servico plugar em UsageTelemetry
+ * sem acoplar platforms/ a account/ e sem jamais enviar texto de tela.
  */
-interface BetaTelemetrySink {
-    fun onBetaObservation(
-        platformId: BetaPlatformId,
+interface PlatformTelemetrySink {
+    fun onPlatformObservation(
+        platformId: PlatformId,
         parseOk: Boolean,
         incomplete: Boolean,
         hadError: Boolean,
@@ -39,9 +40,9 @@ interface BetaTelemetrySink {
     )
 
     companion object {
-        val NOOP: BetaTelemetrySink = object : BetaTelemetrySink {
-            override fun onBetaObservation(
-                platformId: BetaPlatformId,
+        val NOOP: PlatformTelemetrySink = object : PlatformTelemetrySink {
+            override fun onPlatformObservation(
+                platformId: PlatformId,
                 parseOk: Boolean,
                 incomplete: Boolean,
                 hadError: Boolean,
@@ -52,11 +53,11 @@ interface BetaTelemetrySink {
 }
 
 /**
- * Registro tipado e imutavel das plataformas BETA.
+ * Registro tipado e imutavel das plataformas externas suportadas em modo somente leitura.
  * Toda resolucao de pacote e estritamente case-sensitive e sem curingas.
  */
-class BetaProfileRegistry(
-    private val profiles: List<BetaPlatformProfile>
+class PlatformProfileRegistry(
+    private val profiles: List<PlatformProfile>
 ) {
     init {
         val seenIds = HashSet<String>()
@@ -64,20 +65,22 @@ class BetaProfileRegistry(
             require(seenIds.add(p.profileId)) { "profileId duplicado: ${p.profileId}" }
             for (binding in p.packageBindings) {
                 require(!isProtectedStableDriverPackage(binding.exactPackage)) {
-                    "Pacote protegido da camada estavel nao pode ser registrado na BETA: ${binding.exactPackage}"
+                    "Pacote protegido da camada estavel nao pode ser registrado aqui: ${binding.exactPackage}"
                 }
             }
         }
     }
 
-    fun allProfiles(): List<BetaPlatformProfile> = profiles
+    fun allProfiles(): List<PlatformProfile> = profiles
 
-    fun pilotReadyProfiles(): List<BetaPlatformProfile> = profiles.filter { it.readyForBetaPilot }
+    fun defaultEnabledProfiles(): List<PlatformProfile> = profiles.filter { it.enabledByDefault }
 
-    fun findByPlatform(platformId: BetaPlatformId): BetaPlatformProfile? =
+    fun pilotReadyProfiles(): List<PlatformProfile> = profiles.filter { it.readyForPilot }
+
+    fun findByPlatform(platformId: PlatformId): PlatformProfile? =
         profiles.firstOrNull { it.platformId == platformId }
 
-    fun findByProfileId(profileId: String): BetaPlatformProfile? =
+    fun findByProfileId(profileId: String): PlatformProfile? =
         profiles.firstOrNull { it.profileId == profileId }
 
     /**
@@ -87,35 +90,35 @@ class BetaProfileRegistry(
     fun findByExactPackage(
         rawPackage: String?,
         onlyPilotReady: Boolean = false
-    ): List<BetaPlatformProfile> {
+    ): List<PlatformProfile> {
         if (rawPackage.isNullOrEmpty()) return emptyList()
         if (isProtectedStableDriverPackage(rawPackage)) return emptyList()
         return profiles.filter { profile ->
-            (!onlyPilotReady || profile.readyForBetaPilot) && profile.matchesExactPackage(rawPackage)
+            (!onlyPilotReady || profile.readyForPilot) && profile.matchesExactPackage(rawPackage)
         }
     }
 
     fun findPrimaryByExactPackage(
         rawPackage: String?,
         onlyPilotReady: Boolean = false
-    ): BetaPlatformProfile? = findByExactPackage(rawPackage, onlyPilotReady).firstOrNull()
+    ): PlatformProfile? = findByExactPackage(rawPackage, onlyPilotReady).firstOrNull()
 
-    fun isKnownBetaPackage(rawPackage: String?, onlyPilotReady: Boolean = false): Boolean =
+    fun isKnownPlatformPackage(rawPackage: String?, onlyPilotReady: Boolean = false): Boolean =
         findByExactPackage(rawPackage, onlyPilotReady).isNotEmpty()
 
     /**
      * Retorna uma nova instancia do registro acrescentando bindings explicitos verificados
-     * (util para familias white-label Machine / Fabrica 704 sem curingas nem prefixos).
+     * (util para familias regionais/white-label sem curingas nem prefixos).
      */
     fun withAdditionalBindings(
-        platformId: BetaPlatformId,
+        platformId: PlatformId,
         additionalBindings: List<PackageBinding>
-    ): BetaProfileRegistry {
+    ): PlatformProfileRegistry {
         val target = findByPlatform(platformId)
             ?: throw IllegalArgumentException("Plataforma desconhecida: $platformId")
         for (binding in additionalBindings) {
             require(!isProtectedStableDriverPackage(binding.exactPackage)) {
-                "Pacote protegido nao permitido na BETA: ${binding.exactPackage}"
+                "Pacote protegido nao permitido: ${binding.exactPackage}"
             }
             require(binding.familyId == target.layoutFamily.familyId) {
                 "familyId '${binding.familyId}' incompativel com '${target.layoutFamily.familyId}'"
@@ -128,7 +131,7 @@ class BetaProfileRegistry(
             .toSet()
         for (binding in additionalBindings) {
             require(binding.exactPackage !in existingExact) {
-                "Pacote '${binding.exactPackage}' ja vinculado a outra plataforma BETA"
+                "Pacote '${binding.exactPackage}' ja vinculado a outra plataforma"
             }
         }
         val updated = profiles.map { p ->
@@ -139,7 +142,7 @@ class BetaProfileRegistry(
                 p.copy(packageBindings = merged)
             }
         }
-        return BetaProfileRegistry(updated)
+        return PlatformProfileRegistry(updated)
     }
 
     companion object {
@@ -148,10 +151,12 @@ class BetaProfileRegistry(
         const val PKG_KEETA_COURIER = "com.sankuai.sailor.courier"
         const val PKG_URBANO_NORTE = "br.com.urbanonorte.taxi.drivermachine"
         const val PKG_LADY_DRIVER = "br.com.ladydriver.driver"
+        const val PKG_MACHINE = "machine.global.drivers"
+        const val PKG_FABRICA_704 = "br.com.fabrica704.fabrica704.driver"
 
         /**
          * Pacotes da camada estavel (Uber/99) protegidos por denylist case-insensitive
-         * para impedir qualquer sequestro ou sobreposicao com a BETA.
+         * para impedir qualquer sequestro ou sobreposicao.
          */
         val STABLE_PROTECTED_PACKAGES: Set<String> = setOf(
             "com.ubercab.driver",
@@ -168,9 +173,9 @@ class BetaProfileRegistry(
             return lower in STABLE_PROTECTED_PACKAGES
         }
 
-        val IFOOD_PROFILE = BetaPlatformProfile(
+        val IFOOD_PROFILE = PlatformProfile(
             profileId = "ifood_delivery_v1",
-            platformId = BetaPlatformId.IFOOD,
+            platformId = PlatformId.IFOOD,
             displayName = "iFood Entregador",
             packageBindings = listOf(
                 PackageBinding(PKG_IFOOD_DRIVER, LayoutFamily.DELIVERY_SINGLE_CARD.familyId)
@@ -186,7 +191,8 @@ class BetaProfileRegistry(
             ),
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
-            readyForBetaPilot = true,
+            enabledByDefault = true,
+            readyForPilot = true,
             positiveMarkers = listOf(
                 "aceitar", "aceitar rota", "aceitar entrega", "nova entrega", "nova rota",
                 "coleta", "retirada", "recusar", "rejeitar", "rota agrupada"
@@ -199,9 +205,9 @@ class BetaProfileRegistry(
             )
         )
 
-        val INDRIVE_PROFILE = BetaPlatformProfile(
+        val INDRIVE_PROFILE = PlatformProfile(
             profileId = "indrive_passenger_v1",
-            platformId = BetaPlatformId.INDRIVE,
+            platformId = PlatformId.INDRIVE,
             displayName = "inDrive",
             packageBindings = listOf(
                 PackageBinding(PKG_INDRIVE, LayoutFamily.MULTI_CARD_OFFER_LIST.familyId)
@@ -217,7 +223,8 @@ class BetaProfileRegistry(
             ),
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
-            readyForBetaPilot = true,
+            enabledByDefault = true,
+            readyForPilot = true,
             positiveMarkers = listOf(
                 "aceitar", "aceitar por", "oferecer", "oferecer sua tarifa",
                 "solicitacoes", "pedidos", "contraproposta"
@@ -230,9 +237,9 @@ class BetaProfileRegistry(
             )
         )
 
-        val KEETA_PROFILE = BetaPlatformProfile(
+        val KEETA_PROFILE = PlatformProfile(
             profileId = "keeta_delivery_v1",
-            platformId = BetaPlatformId.KEETA,
+            platformId = PlatformId.KEETA,
             displayName = "Keeta Entregador",
             packageBindings = listOf(
                 PackageBinding(PKG_KEETA_COURIER, LayoutFamily.DELIVERY_SINGLE_CARD.familyId)
@@ -248,14 +255,15 @@ class BetaProfileRegistry(
             ),
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
-            readyForBetaPilot = false,
+            enabledByDefault = true,
+            readyForPilot = true,
             positiveMarkers = listOf("aceitar", "nova entrega", "coleta", "retirada", "recusar"),
             negativeMarkers = listOf("saldo", "carteira", "ganhos", "historico", "procurando pedidos")
         )
 
-        val URBANO_NORTE_PROFILE = BetaPlatformProfile(
+        val URBANO_NORTE_PROFILE = PlatformProfile(
             profileId = "urbano_norte_wl_v1",
-            platformId = BetaPlatformId.URBANO_NORTE,
+            platformId = PlatformId.URBANO_NORTE,
             displayName = "Urbano Norte",
             packageBindings = listOf(
                 PackageBinding(PKG_URBANO_NORTE, LayoutFamily.WHITE_LABEL_RIDE_CARD.familyId)
@@ -271,12 +279,13 @@ class BetaProfileRegistry(
             ),
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
-            readyForBetaPilot = false
+            enabledByDefault = true,
+            readyForPilot = true
         )
 
-        val LADY_DRIVER_PROFILE = BetaPlatformProfile(
+        val LADY_DRIVER_PROFILE = PlatformProfile(
             profileId = "lady_driver_v1",
-            platformId = BetaPlatformId.LADY_DRIVER,
+            platformId = PlatformId.LADY_DRIVER,
             displayName = "Lady Driver",
             packageBindings = listOf(
                 PackageBinding(PKG_LADY_DRIVER, LayoutFamily.WHITE_LABEL_RIDE_CARD.familyId)
@@ -292,14 +301,17 @@ class BetaProfileRegistry(
             ),
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
-            readyForBetaPilot = false
+            enabledByDefault = true,
+            readyForPilot = true
         )
 
-        val MACHINE_WL_PROFILE = BetaPlatformProfile(
+        val MACHINE_WL_PROFILE = PlatformProfile(
             profileId = "machine_wl_v1",
-            platformId = BetaPlatformId.MACHINE_WL,
-            displayName = "Machine (White-Label)",
-            packageBindings = emptyList(),
+            platformId = PlatformId.MACHINE_WL,
+            displayName = "Machine",
+            packageBindings = listOf(
+                PackageBinding(PKG_MACHINE, LayoutFamily.WHITE_LABEL_RIDE_CARD.familyId)
+            ),
             layoutFamily = LayoutFamily.WHITE_LABEL_RIDE_CARD,
             domain = OfferDomain.PASSENGER_RIDE,
             surface = OfferSurface.SINGLE_CARD,
@@ -311,14 +323,17 @@ class BetaProfileRegistry(
             ),
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
-            readyForBetaPilot = false
+            enabledByDefault = true,
+            readyForPilot = true
         )
 
-        val FABRICA704_WL_PROFILE = BetaPlatformProfile(
+        val FABRICA704_WL_PROFILE = PlatformProfile(
             profileId = "fabrica704_wl_v1",
-            platformId = BetaPlatformId.FABRICA704_WL,
-            displayName = "Fábrica 704 (White-Label)",
-            packageBindings = emptyList(),
+            platformId = PlatformId.FABRICA704_WL,
+            displayName = "Fábrica 704",
+            packageBindings = listOf(
+                PackageBinding(PKG_FABRICA_704, LayoutFamily.WHITE_LABEL_RIDE_CARD.familyId)
+            ),
             layoutFamily = LayoutFamily.WHITE_LABEL_RIDE_CARD,
             domain = OfferDomain.PASSENGER_RIDE,
             surface = OfferSurface.SINGLE_CARD,
@@ -330,10 +345,11 @@ class BetaProfileRegistry(
             ),
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
-            readyForBetaPilot = false
+            enabledByDefault = true,
+            readyForPilot = true
         )
 
-        fun default(): BetaProfileRegistry = BetaProfileRegistry(
+        fun default(): PlatformProfileRegistry = PlatformProfileRegistry(
             listOf(
                 IFOOD_PROFILE,
                 INDRIVE_PROFILE,

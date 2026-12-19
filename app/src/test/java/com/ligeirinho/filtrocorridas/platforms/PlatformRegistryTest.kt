@@ -1,4 +1,4 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,16 +7,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class BetaRegistryTest {
+class PlatformRegistryTest {
 
     @Test
     fun exactCaseSensitiveMatchAcceptsInDriverAndRejectsWrongCase() {
-        val registry = BetaProfileRegistry.default()
+        val registry = PlatformProfileRegistry.default()
 
         val exact = registry.findPrimaryByExactPackage("sinet.startup.inDriver")
         assertNotNull("sinet.startup.inDriver deve casar exatamente", exact)
-        assertEquals(BetaPlatformId.INDRIVE, exact!!.platformId)
-        assertTrue(exact.readyForBetaPilot)
+        assertEquals(PlatformId.INDRIVE, exact!!.platformId)
+        assertTrue(exact.readyForPilot)
 
         // Grafia minuscula ou alterada JAMAIS pode casar
         assertTrue(registry.findByExactPackage("sinet.startup.indriver").isEmpty())
@@ -54,7 +54,7 @@ class BetaRegistryTest {
 
     @Test
     fun protectedStableDriverPackagesCanNeverBeRegisteredOrMatched() {
-        val registry = BetaProfileRegistry.default()
+        val registry = PlatformProfileRegistry.default()
         val stablePkgs = listOf(
             "com.ubercab.driver",
             "COM.UBERCAB.DRIVER",
@@ -63,13 +63,13 @@ class BetaRegistryTest {
             "com.didiglobal.driver"
         )
         for (pkg in stablePkgs) {
-            assertTrue(BetaProfileRegistry.isProtectedStableDriverPackage(pkg))
+            assertTrue(PlatformProfileRegistry.isProtectedStableDriverPackage(pkg))
             assertTrue(registry.findByExactPackage(pkg).isEmpty())
 
             var threw = false
             try {
                 registry.withAdditionalBindings(
-                    BetaPlatformId.MACHINE_WL,
+                    PlatformId.MACHINE_WL,
                     listOf(PackageBinding(pkg, LayoutFamily.WHITE_LABEL_RIDE_CARD.familyId))
                 )
             } catch (_: IllegalArgumentException) {
@@ -81,9 +81,20 @@ class BetaRegistryTest {
 
     @Test
     fun defaultProfilesPilotReadinessAndCurrencyMetadata() {
-        val registry = BetaProfileRegistry.default()
-        val pilotIds = registry.pilotReadyProfiles().map { it.platformId }.toSet()
-        assertEquals(setOf(BetaPlatformId.IFOOD, BetaPlatformId.INDRIVE), pilotIds)
+        val registry = PlatformProfileRegistry.default()
+        val allIds = registry.allProfiles().map { it.platformId }.toSet()
+        val expectedAll = setOf(
+            PlatformId.IFOOD,
+            PlatformId.INDRIVE,
+            PlatformId.KEETA,
+            PlatformId.URBANO_NORTE,
+            PlatformId.LADY_DRIVER,
+            PlatformId.MACHINE_WL,
+            PlatformId.FABRICA704_WL
+        )
+        assertEquals(expectedAll, allIds)
+        assertEquals(expectedAll, registry.defaultEnabledProfiles().map { it.platformId }.toSet())
+        assertEquals(expectedAll, registry.pilotReadyProfiles().map { it.platformId }.toSet())
 
         val ifood = registry.findPrimaryByExactPackage("br.com.ifood.driver.app")!!
         assertEquals(OfferDomain.FOOD_DELIVERY, ifood.domain)
@@ -94,64 +105,47 @@ class BetaRegistryTest {
         assertTrue(ifood.capabilities.supportsStackedOrders)
         assertFalse(ifood.capabilities.allowAutoActions)
 
-        val keeta = registry.findPrimaryByExactPackage("com.sankuai.sailor.courier")!!
-        assertFalse(keeta.readyForBetaPilot)
-
-        val urbano = registry.findPrimaryByExactPackage("br.com.urbanonorte.taxi.drivermachine")!!
-        assertFalse(urbano.readyForBetaPilot)
-
-        val lady = registry.findPrimaryByExactPackage("br.com.ladydriver.driver")!!
-        assertFalse(lady.readyForBetaPilot)
+        assertNotNull(registry.findPrimaryByExactPackage("com.sankuai.sailor.courier"))
+        assertNotNull(registry.findPrimaryByExactPackage("br.com.urbanonorte.taxi.drivermachine"))
+        assertNotNull(registry.findPrimaryByExactPackage("br.com.ladydriver.driver"))
+        assertNotNull(registry.findPrimaryByExactPackage("machine.global.drivers"))
+        assertNotNull(registry.findPrimaryByExactPackage("br.com.fabrica704.fabrica704.driver"))
 
         // White-label extensivel somente via PackageBinding explicito
         val extended = registry.withAdditionalBindings(
-            BetaPlatformId.MACHINE_WL,
+            PlatformId.MACHINE_WL,
             listOf(PackageBinding("br.com.coop.exemplo.driver", LayoutFamily.WHITE_LABEL_RIDE_CARD.familyId))
         )
         val matchedWl = extended.findPrimaryByExactPackage("br.com.coop.exemplo.driver")
         assertNotNull(matchedWl)
-        assertEquals(BetaPlatformId.MACHINE_WL, matchedWl!!.platformId)
+        assertEquals(PlatformId.MACHINE_WL, matchedWl!!.platformId)
         assertNull(extended.findPrimaryByExactPackage("br.com.coop.exemplo.Driver"))
     }
 
     @Test
-    fun betaSettingsAreOffByDefaultAndIsolatedFromStablePrefsAndPlayBuild() {
-        assertEquals("ligeirinho_beta_local_v1", BetaSettings.PREFS_NAME)
-        assertFalse(BetaSettings.PREFS_NAME == "uber_area_filter_prefs")
+    fun platformReaderSettingsDefaultOnForAllSevenPlatformsAndIsolatedFromStablePrefs() {
+        assertEquals("ligeirinho_multiplatform_local_v1", PlatformReaderSettings.PREFS_NAME)
+        assertFalse(PlatformReaderSettings.PREFS_NAME == "uber_area_filter_prefs")
 
-        // Sideload: desligado de fabrica
-        val sideloadStore = InMemoryBetaPreferencesStore()
-        val sideloadSettings = BetaSettings(sideloadStore, isPlayBuild = false, isDebugBuild = false)
-        assertTrue(sideloadSettings.isAvailableInBuild)
-        assertFalse(sideloadSettings.isMasterEnabled())
-        assertTrue(sideloadSettings.getEnabledPlatforms().isEmpty())
+        val store = InMemoryPlatformPreferencesStore()
+        val settings = PlatformReaderSettings(store)
+        assertTrue(settings.isAvailableInBuild)
+        assertTrue(settings.isMasterEnabled())
+        assertEquals(PlatformReaderSettings.DEFAULT_ENABLED_PLATFORMS, settings.getEnabledPlatforms())
+        assertEquals(7, settings.getEnabledPlatforms().size)
 
         var changeEvents = 0
-        sideloadSettings.observeChanges { changeEvents++ }
-        sideloadSettings.setMasterEnabled(true)
-        sideloadSettings.setPlatformEnabled(BetaPlatformId.IFOOD, true)
-        assertTrue(sideloadSettings.isMasterEnabled())
-        assertEquals(setOf(BetaPlatformId.IFOOD), sideloadSettings.getEnabledPlatforms())
+        settings.observeChanges { changeEvents++ }
+        // Desligar 1 plataforma preserva as outras 6 ligadas!
+        settings.setPlatformEnabled(PlatformId.KEETA, false)
+        assertFalse(settings.isPlatformEnabled(PlatformId.KEETA))
+        assertEquals(6, settings.getEnabledPlatforms().size)
+        assertTrue(settings.isPlatformEnabled(PlatformId.IFOOD))
+
+        settings.setMasterEnabled(false)
+        assertFalse(settings.isMasterEnabled())
+        assertTrue(settings.getEnabledPlatforms().isEmpty())
         assertTrue(changeEvents >= 2)
-
-        // Play release: SEMPRE forcado false mesmo com tentativa de ativacao ou override
-        val playStore = InMemoryBetaPreferencesStore()
-        playStore.putBoolean("beta_master_enabled", true)
-        playStore.putStringSet("beta_enabled_platforms", setOf("IFOOD"))
-        val playReleaseSettings = BetaSettings(playStore, isPlayBuild = true, isDebugBuild = false, allowPlayOverrideInDebug = true)
-        assertFalse(playReleaseSettings.isAvailableInBuild)
-        assertFalse(playReleaseSettings.isMasterEnabled())
-        assertTrue(playReleaseSettings.getEnabledPlatforms().isEmpty())
-
-        // Play debug sem override explicito: tambem forcado false
-        val playDebugDefault = BetaSettings(playStore, isPlayBuild = true, isDebugBuild = true, allowPlayOverrideInDebug = false)
-        assertFalse(playDebugDefault.isAvailableInBuild)
-        assertFalse(playDebugDefault.isMasterEnabled())
-
-        // Play debug COM override explicito em teste: permitido
-        val playDebugOverride = BetaSettings(playStore, isPlayBuild = true, isDebugBuild = true, allowPlayOverrideInDebug = true)
-        assertTrue(playDebugOverride.isAvailableInBuild)
-        assertTrue(playDebugOverride.isMasterEnabled())
     }
 
     @Test

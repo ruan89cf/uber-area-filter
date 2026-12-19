@@ -1,4 +1,4 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -6,18 +6,44 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Eixo 1 (Plataforma): identidade explicita da plataforma experimental observada.
+ * Eixo 1 (Plataforma): identidade explicita da plataforma externa observada.
  * Jamais mistura Uber/99 da camada estavel nem presume plataforma por fallback.
  */
-enum class BetaPlatformId {
-    IFOOD,
-    INDRIVE,
-    KEETA,
-    URBANO_NORTE,
-    LADY_DRIVER,
-    MACHINE_WL,
-    FABRICA704_WL
+enum class PlatformId(val telemetryKey: String) {
+    IFOOD("ifood_beta"),
+    INDRIVE("indrive_beta"),
+    KEETA("keeta_beta"),
+    URBANO_NORTE("urbano_norte_beta"),
+    LADY_DRIVER("lady_driver_beta"),
+    MACHINE_WL("machine_wl_beta"),
+    FABRICA704_WL("fabrica704_wl_beta")
 }
+
+/**
+ * Snapshot imutavel das metas do motorista usadas pelo card somente leitura de outras plataformas.
+ * Desacopla platforms/ de FilterConfig e do motor estavel de Uber/99.
+ */
+data class PlatformGoalSnapshot(
+    val filterByMinPriceEnabled: Boolean = false,
+    val minRidePrice: Double = 5.0,
+    val filterByPricePerKmEnabled: Boolean = true,
+    val minPricePerKm: Double = 1.40,
+    val filterByHourlyRateEnabled: Boolean = false,
+    val minHourlyRate: Double = 25.0,
+    val useNetHourlyRate: Boolean = true,
+    val filterByRatingEnabled: Boolean = true,
+    val minRating: Double = 4.75,
+    val filterByPickupDistEnabled: Boolean = true,
+    val maxPickupDistanceKm: Double = 3.0,
+    val filterByTotalDistEnabled: Boolean = false,
+    val maxTotalDistanceKm: Double = 20.0,
+    val fuelCostEnabled: Boolean = true,
+    val fuelPricePerUnit: Double = 6.29,
+    val kmPerUnit: Double = 47.0,
+    val showProfitMarginPct: Boolean = false,
+    val darkThemeEnabled: Boolean = false,
+    val colorBlindMode: String = "normal"
+)
 
 /**
  * Eixo 2 (Pacote Android): vinculacao ESTRITAMENTE case-sensitive e integral.
@@ -339,7 +365,7 @@ data class NegotiationSpec(
     val state: FieldState = FieldState.OBSERVED
 )
 
-/** Capacidades de dominio da plataforma BETA — allowAutoActions e sempre false em producao. */
+/** Capacidades de dominio da plataforma externa — allowAutoActions e sempre false no modo somente leitura. */
 data class DomainCapabilities(
     val hasPassengerRating: Boolean,
     val supportsStackedOrders: Boolean,
@@ -348,10 +374,10 @@ data class DomainCapabilities(
 )
 
 /**
- * Oferta observada em um unico cartao BETA (somente leitura).
+ * Oferta observada em um unico cartao de plataforma externa (somente leitura).
  */
-data class BetaCardOffer(
-    val platformId: BetaPlatformId,
+data class PlatformCardOffer(
+    val platformId: PlatformId,
     val exactPackage: String,
     val profileId: String,
     val domain: OfferDomain,
@@ -431,8 +457,8 @@ enum class ObservationQuality {
     EMPTY
 }
 
-/** Observacao imutavel de uma unica janela capturada na camada BETA (zero referencias Android/Bitmap). */
-data class BetaScreenObservation(
+/** Observacao imutavel de uma unica janela capturada (zero referencias Android/Bitmap). */
+data class PlatformScreenObservation(
     val sessionGen: Long,
     val frameId: Long,
     val monotonicMs: Long,
@@ -451,17 +477,17 @@ data class BetaScreenObservation(
 )
 
 /** Resultado da extracao stateless sobre uma observacao de tela. */
-data class BetaExtractionResult(
+data class PlatformExtractionResult(
     val profileId: String,
-    val platformId: BetaPlatformId,
+    val platformId: PlatformId,
     val completeness: ParseCompleteness,
-    val offers: List<BetaCardOffer>,
+    val offers: List<PlatformCardOffer>,
     val isConfirmedNegativeScreen: Boolean = false,
     val reason: String? = null
 )
 
 /** Contrato puro Kotlin para extratores por familia de layout. */
-interface BetaCardExtractor {
+interface PlatformCardExtractor {
     val supportedFamily: LayoutFamily
-    fun extract(observation: BetaScreenObservation, profile: BetaPlatformProfile): BetaExtractionResult
+    fun extract(observation: PlatformScreenObservation, profile: PlatformProfile): PlatformExtractionResult
 }

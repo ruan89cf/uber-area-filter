@@ -1,4 +1,4 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import kotlin.math.abs
 import kotlin.math.max
@@ -153,9 +153,9 @@ object CardRegionSegmenter {
             val sortedRow = rowLines.sortedBy { it.box.left }
             val bounds = OcrRect.boundingBox(sortedRow.map { it.box })
             val joined = sortedRow.joinToString(" ") { it.text.trim() }
-            val folded = BetaTextParsing.fold(joined)
+            val folded = PlatformTextParsing.fold(joined)
 
-            val moneyMatches = sortedRow.flatMap { BetaTextParsing.extractMoneyMatches(it.text) }
+            val moneyMatches = sortedRow.flatMap { PlatformTextParsing.extractMoneyMatches(it.text) }
             val plusCount = moneyMatches.count { it.hasPlusPrefix }
             val nonPlusMoney = moneyMatches.filter { !it.hasPlusPrefix }
 
@@ -296,20 +296,20 @@ object CardRegionSegmenter {
  * - Suporta tanto lista multi-cartao (2-5 propostas simultaneas) quanto cartao negociavel expandido.
  * - Distingue rigorosamente tarifa proposta pelo passageiro vs botoes de contraproposta (+R$ / Oferecer).
  */
-class InDriveExtractor : BetaCardExtractor {
+class InDriveExtractor : PlatformCardExtractor {
 
     override val supportedFamily: LayoutFamily = LayoutFamily.MULTI_CARD_OFFER_LIST
 
     override fun extract(
-        observation: BetaScreenObservation,
-        profile: BetaPlatformProfile
-    ): BetaExtractionResult {
+        observation: PlatformScreenObservation,
+        profile: PlatformProfile
+    ): PlatformExtractionResult {
         val lines = observation.ocrLines
             .filter { it.text.isNotBlank() }
             .sortedWith(compareBy<OcrLine> { it.box.top }.thenBy { it.box.left })
 
         if (lines.isEmpty()) {
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.NON_OFFER,
@@ -319,14 +319,14 @@ class InDriveExtractor : BetaCardExtractor {
             )
         }
 
-        val foldedAll = lines.joinToString("\n") { BetaTextParsing.fold(it.text) }
+        val foldedAll = lines.joinToString("\n") { PlatformTextParsing.fold(it.text) }
 
         val hasHardNegative = INDRIVE_HARD_NEGATIVE_MARKERS.any { it in foldedAll }
         val hasLoading = INDRIVE_LOADING_MARKERS.any { it in foldedAll }
-        val hasAnyPrice = lines.any { BetaTextParsing.extractMoneyMatches(it.text).isNotEmpty() }
+        val hasAnyPrice = lines.any { PlatformTextParsing.extractMoneyMatches(it.text).isNotEmpty() }
 
         if (hasHardNegative) {
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.NON_OFFER,
@@ -336,7 +336,7 @@ class InDriveExtractor : BetaCardExtractor {
             )
         }
         if (hasLoading && !hasAnyPrice) {
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.LOADING,
@@ -348,7 +348,7 @@ class InDriveExtractor : BetaCardExtractor {
 
         val regions = CardRegionSegmenter.segment(lines, observation.cropBounds)
         if (regions.isEmpty()) {
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.NON_OFFER,
@@ -358,7 +358,7 @@ class InDriveExtractor : BetaCardExtractor {
             )
         }
 
-        val offers = mutableListOf<BetaCardOffer>()
+        val offers = mutableListOf<PlatformCardOffer>()
         for (region in regions) {
             val extracted = extractSingleRegion(region, observation, profile)
             if (extracted != null) {
@@ -368,7 +368,7 @@ class InDriveExtractor : BetaCardExtractor {
 
         if (offers.isEmpty()) {
             val hasWalletMarker = INDRIVE_WALLET_MARKERS.any { it in foldedAll }
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.NON_OFFER,
@@ -385,7 +385,7 @@ class InDriveExtractor : BetaCardExtractor {
             else -> ParseCompleteness.AMBIGUOUS
         }
 
-        return BetaExtractionResult(
+        return PlatformExtractionResult(
             profileId = profile.profileId,
             platformId = profile.platformId,
             completeness = overallCompleteness,
@@ -396,9 +396,9 @@ class InDriveExtractor : BetaCardExtractor {
 
     private fun extractSingleRegion(
         region: CardRegion,
-        observation: BetaScreenObservation,
-        profile: BetaPlatformProfile
-    ): BetaCardOffer? {
+        observation: PlatformScreenObservation,
+        profile: PlatformProfile
+    ): PlatformCardOffer? {
         val cardLines = region.lines
         if (cardLines.isEmpty()) return null
 
@@ -422,7 +422,7 @@ class InDriveExtractor : BetaCardExtractor {
             stops.isNotEmpty() ||
             negotiation != null ||
             cardLines.any {
-                val f = BetaTextParsing.fold(it.text)
+                val f = PlatformTextParsing.fold(it.text)
                 "aceitar" in f || "oferecer" in f || "passageiro" in f
             }
         if (!hasOfferEvidence) return null
@@ -444,7 +444,7 @@ class InDriveExtractor : BetaCardExtractor {
             OfferSurface.MULTI_OFFER_LIST
         }
 
-        return BetaCardOffer(
+        return PlatformCardOffer(
             platformId = profile.platformId,
             exactPackage = observation.exactPackage,
             profileId = profile.profileId,
@@ -485,7 +485,7 @@ class InDriveExtractor : BetaCardExtractor {
 
         for (row in visualRows) {
             val rowJoined = row.joinToString(" ") { it.text.trim() }
-            val rowFolded = BetaTextParsing.fold(rowJoined)
+            val rowFolded = PlatformTextParsing.fold(rowJoined)
 
             if ("oferecer sua tarifa" in rowFolded || "contraproposta" in rowFolded || "sua tarifa" in rowFolded) {
                 hasNegotiationCue = true
@@ -493,7 +493,7 @@ class InDriveExtractor : BetaCardExtractor {
             }
 
             val rowMatches = row.flatMap { line ->
-                BetaTextParsing.extractMoneyMatches(line.text).map { line to it }
+                PlatformTextParsing.extractMoneyMatches(line.text).map { line to it }
             }
             if (rowMatches.isEmpty()) {
                 if (rowFolded == "oferecer" || rowFolded.startsWith("oferecer ")) hasNegotiationCue = true
@@ -582,8 +582,8 @@ class InDriveExtractor : BetaCardExtractor {
         val unlabeled = mutableListOf<Int>()
 
         for (line in cardLines) {
-            val folded = BetaTextParsing.fold(line.text)
-            val dists = BetaTextParsing.extractDistancesMeters(line.text)
+            val folded = PlatformTextParsing.fold(line.text)
+            val dists = PlatformTextParsing.extractDistancesMeters(line.text)
             if (dists.isEmpty()) continue
 
             when {
@@ -675,7 +675,7 @@ class InDriveExtractor : BetaCardExtractor {
     private fun parseCardDuration(cardLines: List<OcrLine>): DurationSpec {
         val durs = mutableListOf<Int>()
         for (line in cardLines) {
-            durs.addAll(BetaTextParsing.extractDurationsSeconds(line.text))
+            durs.addAll(PlatformTextParsing.extractDurationsSeconds(line.text))
         }
         return when (durs.size) {
             0 -> DurationSpec.MISSING
@@ -696,7 +696,7 @@ class InDriveExtractor : BetaCardExtractor {
 
     private fun parseCardRating(cardLines: List<OcrLine>): Double? {
         for (line in cardLines) {
-            val r = BetaTextParsing.extractPassengerRating(line.text)
+            val r = PlatformTextParsing.extractPassengerRating(line.text)
             if (r != null) return r
         }
         return null
@@ -706,9 +706,9 @@ class InDriveExtractor : BetaCardExtractor {
         val addressCandidates = mutableListOf<String>()
         for (line in cardLines) {
             val raw = line.text.trim()
-            val folded = BetaTextParsing.fold(raw)
+            val folded = PlatformTextParsing.fold(raw)
             if (raw.length < 4) continue
-            if (BetaTextParsing.extractMoneyMatches(raw).isNotEmpty()) continue
+            if (PlatformTextParsing.extractMoneyMatches(raw).isNotEmpty()) continue
             if (isNonAddressCardLine(raw, folded)) continue
             if (looksLikeAddressLine(raw, folded)) {
                 addressCandidates.add(stripStopPrefix(raw))
@@ -719,7 +719,7 @@ class InDriveExtractor : BetaCardExtractor {
             return listOf(
                 StopPoint(
                     kind = StopKind.PICKUP,
-                    address = BetaTextParsing.classifyAddress(addressCandidates[0]),
+                    address = PlatformTextParsing.classifyAddress(addressCandidates[0]),
                     orderIndex = 0
                 )
             )
@@ -734,7 +734,7 @@ class InDriveExtractor : BetaCardExtractor {
             stops.add(
                 StopPoint(
                     kind = kind,
-                    address = BetaTextParsing.classifyAddress(addr),
+                    address = PlatformTextParsing.classifyAddress(addr),
                     orderIndex = idx
                 )
             )
@@ -744,7 +744,7 @@ class InDriveExtractor : BetaCardExtractor {
 
     private fun isNonAddressCardLine(raw: String, folded: String): Boolean {
         if (NON_ADDRESS_CARD_MARKERS.any { folded == it || folded.startsWith("$it ") }) return true
-        if (BetaTextParsing.extractPassengerRating(raw) != null && !ADDRESS_HINT_REGEX.containsMatchIn(folded)) return true
+        if (PlatformTextParsing.extractPassengerRating(raw) != null && !ADDRESS_HINT_REGEX.containsMatchIn(folded)) return true
         val strippedMetrics = raw
             .replace(Regex("""~?\d+(?:[.,]\d+)?\s*(?:km|m|min|mins|h)\b""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""[·•\-|,:()\s]"""), "")
@@ -813,15 +813,15 @@ class InDriveExtractor : BetaCardExtractor {
  * Extrator base stateless para plataformas regionais / white-label de cartao unico
  * (Urbano Norte, Lady Driver, Machine, Fabrica 704) — mantido somente leitura e pronto para amostras reais.
  */
-class WhiteLabelRideExtractor : BetaCardExtractor {
+class WhiteLabelRideExtractor : PlatformCardExtractor {
     override val supportedFamily: LayoutFamily = LayoutFamily.WHITE_LABEL_RIDE_CARD
 
     private val delegate = InDriveExtractor()
 
     override fun extract(
-        observation: BetaScreenObservation,
-        profile: BetaPlatformProfile
-    ): BetaExtractionResult {
+        observation: PlatformScreenObservation,
+        profile: PlatformProfile
+    ): PlatformExtractionResult {
         val result = delegate.extract(observation, profile)
         return result.copy(
             offers = result.offers.take(1).map { it.copy(surface = OfferSurface.SINGLE_CARD) }

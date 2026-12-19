@@ -1,11 +1,10 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityWindowInfo
-import com.ligeirinho.filtrocorridas.BuildConfig
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -15,9 +14,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Armazenamento abstrato para BetaSettings (SharedPreferences em producao; mapa em memoria em testes JVM).
+ * Armazenamento abstrato para PlatformReaderSettings (SharedPreferences em producao; mapa em memoria em testes JVM).
  */
-interface BetaPreferencesStore {
+interface PlatformPreferencesStore {
+    fun contains(key: String): Boolean
     fun getBoolean(key: String, defaultValue: Boolean): Boolean
     fun putBoolean(key: String, value: Boolean)
     fun getStringSet(key: String): Set<String>
@@ -27,13 +27,15 @@ interface BetaPreferencesStore {
 }
 
 /** Implementacao Android usando SharedPreferences dedicado FORA de uber_area_filter_prefs. */
-class AndroidBetaPreferencesStore(context: Context) : BetaPreferencesStore {
+class AndroidPlatformPreferencesStore(context: Context) : PlatformPreferencesStore {
 
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(BetaSettings.PREFS_NAME, Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(PlatformReaderSettings.PREFS_NAME, Context.MODE_PRIVATE)
 
     // Referencia FORTE aos listeners registrados para impedir coleta pelo GC.
     private val strongListeners = CopyOnWriteArrayList<SharedPreferences.OnSharedPreferenceChangeListener>()
+
+    override fun contains(key: String): Boolean = prefs.contains(key)
 
     override fun getBoolean(key: String, defaultValue: Boolean): Boolean =
         prefs.getBoolean(key, defaultValue)
@@ -67,10 +69,13 @@ class AndroidBetaPreferencesStore(context: Context) : BetaPreferencesStore {
 }
 
 /** Implementacao pura em memoria para testes JVM sem Android Context. */
-class InMemoryBetaPreferencesStore : BetaPreferencesStore {
+class InMemoryPlatformPreferencesStore : PlatformPreferencesStore {
     private val booleans = HashMap<String, Boolean>()
     private val stringSets = HashMap<String, Set<String>>()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    @Synchronized
+    override fun contains(key: String): Boolean = key in booleans || key in stringSets
 
     @Synchronized
     override fun getBoolean(key: String, defaultValue: Boolean): Boolean = booleans[key] ?: defaultValue
@@ -103,65 +108,51 @@ class InMemoryBetaPreferencesStore : BetaPreferencesStore {
 }
 
 /**
- * Configuracoes locais da camada BETA:
- * - Armazenadas em SharedPreferences proprio ("ligeirinho_beta_local_v1"), FORA de uber_area_filter_prefs,
- *   impedindo que SyncManager suba ou restaure flags BETA na nuvem.
- * - Desligado de fabrica (masterEnabled = false, enabledPlatforms = emptySet()).
- * - Forca false quando BuildConfig.IS_PLAY == true, salvo override explicito em debug/teste.
- * - Expoe PREFS_NAME e clearAll(context) para AccountGate.deleteAccount.
- * - Mantem referencia forte ao OnSharedPreferenceChangeListener.
+ * Configuracoes locais de leitura de outras plataformas (somente observacao, zero toques):
+ * - Armazenadas em SharedPreferences proprio ("ligeirinho_multiplatform_local_v1"), FORA de uber_area_filter_prefs.
+ * - Disponivel em AMBOS os canais (sideload e Google Play) por ser estritamente somente leitura.
+ * - Ligado por padrao com todas as 7 plataformas independentes ativas para teste imediato.
+ * - Desligar uma plataforma preserva as demais 6 ativas.
  */
-class BetaSettings(
-    private val store: BetaPreferencesStore,
-    private val isPlayBuild: Boolean = BuildConfig.IS_PLAY,
-    private val isDebugBuild: Boolean = BuildConfig.DEBUG,
-    private val allowPlayOverrideInDebug: Boolean = false
+class PlatformReaderSettings(
+    private val store: PlatformPreferencesStore
 ) {
-    constructor(
-        context: Context,
-        isPlayBuild: Boolean = BuildConfig.IS_PLAY,
-        isDebugBuild: Boolean = BuildConfig.DEBUG,
-        allowPlayOverrideInDebug: Boolean = false
-    ) : this(AndroidBetaPreferencesStore(context), isPlayBuild, isDebugBuild, allowPlayOverrideInDebug)
+    constructor(context: Context) : this(AndroidPlatformPreferencesStore(context))
 
-    // Referencia forte para a inscricao ativa do observador de mudancas.
     private var activeObservationHandle: AutoCloseable? = null
 
-    val isAvailableInBuild: Boolean
-        get() = !isPlayBuild || (allowPlayOverrideInDebug && isDebugBuild)
+    val isAvailableInBuild: Boolean = true
 
-    fun isMasterEnabled(): Boolean {
-        if (!isAvailableInBuild) return false
-        return store.getBoolean(KEY_MASTER_ENABLED, false)
-    }
+    fun isMasterEnabled(): Boolean = store.getBoolean(KEY_MASTER_ENABLED, true)
 
     fun setMasterEnabled(enabled: Boolean) {
-        if (!isAvailableInBuild) {
-            store.putBoolean(KEY_MASTER_ENABLED, false)
-            return
-        }
         store.putBoolean(KEY_MASTER_ENABLED, enabled)
     }
 
-    fun getEnabledPlatforms(): Set<BetaPlatformId> {
-        if (!isAvailableInBuild || !isMasterEnabled()) return emptySet()
+    fun getEnabledPlatforms(): Set<PlatformId> {
+        if (!isMasterEnabled()) return emptySet()
+        if (!store.contains(KEY_ENABLED_PLATFORMS)) {
+            return DEFAULT_ENABLED_PLATFORMS
+        }
         return store.getStringSet(KEY_ENABLED_PLATFORMS)
-            .mapNotNull { name -> runCatching { BetaPlatformId.valueOf(name) }.getOrNull() }
+            .mapNotNull { name -> runCatching { PlatformId.valueOf(name) }.getOrNull() }
             .toSet()
     }
 
-    fun isPlatformEnabled(platformId: BetaPlatformId): Boolean =
+    fun isPlatformEnabled(platformId: PlatformId): Boolean =
         platformId in getEnabledPlatforms()
 
-    fun setPlatformEnabled(platformId: BetaPlatformId, enabled: Boolean) {
-        if (!isAvailableInBuild) return
-        val current = store.getStringSet(KEY_ENABLED_PLATFORMS).toMutableSet()
+    fun setPlatformEnabled(platformId: PlatformId, enabled: Boolean) {
+        val current = if (!store.contains(KEY_ENABLED_PLATFORMS)) {
+            DEFAULT_ENABLED_PLATFORMS.map { it.name }.toMutableSet()
+        } else {
+            store.getStringSet(KEY_ENABLED_PLATFORMS).toMutableSet()
+        }
         if (enabled) current.add(platformId.name) else current.remove(platformId.name)
         store.putStringSet(KEY_ENABLED_PLATFORMS, current)
     }
 
-    fun setEnabledPlatforms(platforms: Set<BetaPlatformId>) {
-        if (!isAvailableInBuild) return
+    fun setEnabledPlatforms(platforms: Set<PlatformId>) {
         store.putStringSet(KEY_ENABLED_PLATFORMS, platforms.map { it.name }.toSet())
     }
 
@@ -180,30 +171,42 @@ class BetaSettings(
     }
 
     companion object {
-        const val PREFS_NAME = "ligeirinho_beta_local_v1"
-        private const val KEY_MASTER_ENABLED = "beta_master_enabled"
-        private const val KEY_ENABLED_PLATFORMS = "beta_enabled_platforms"
+        const val PREFS_NAME = "ligeirinho_multiplatform_local_v1"
+        const val LEGACY_PREFS_NAME = "ligeirinho_beta_local_v1"
+        private const val KEY_MASTER_ENABLED = "multiplatform_master_enabled"
+        private const val KEY_ENABLED_PLATFORMS = "multiplatform_enabled_platforms"
+
+        val DEFAULT_ENABLED_PLATFORMS: Set<PlatformId> = setOf(
+            PlatformId.IFOOD,
+            PlatformId.INDRIVE,
+            PlatformId.KEETA,
+            PlatformId.URBANO_NORTE,
+            PlatformId.LADY_DRIVER,
+            PlatformId.MACHINE_WL,
+            PlatformId.FABRICA704_WL
+        )
 
         /** Limpeza obrigatoria para AccountGate.deleteAccount (LGPD / Google Play). */
         fun clearAll(context: Context) {
-            runCatching {
-                context.applicationContext
-                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .clear()
-                    .commit()
+            listOf(PREFS_NAME, LEGACY_PREFS_NAME).forEach { name ->
+                runCatching {
+                    context.applicationContext
+                        .getSharedPreferences(name, Context.MODE_PRIVATE)
+                        .edit()
+                        .clear()
+                        .commit()
+                }
             }
         }
     }
 }
 
 /**
- * Disjuntor de seguranca da sessao BETA:
+ * Disjuntor de seguranca da sessao de outras plataformas:
  * - Bloqueia a sessao apos 3 erros/timeouts consecutivos.
  * - Bloqueia IMEDIATAMENTE na 1a violacao de isolamento.
- * - Sem religamento automatico durante o turno.
  */
-class BetaCircuitBreaker(
+class PlatformCircuitBreaker(
     private val maxConsecutiveErrors: Int = MAX_CONSECUTIVE_ERRORS
 ) {
     @Volatile
@@ -231,7 +234,6 @@ class BetaCircuitBreaker(
         }
     }
 
-    /** Registra falha/timeout consecutivo. Retorna true se o disjuntor travou a sessao. */
     @Synchronized
     fun recordError(reason: String): Boolean {
         if (locked) return true
@@ -244,7 +246,6 @@ class BetaCircuitBreaker(
         return false
     }
 
-    /** Trava IMEDIATAMENTE na 1a violacao de isolamento. */
     @Synchronized
     fun recordIsolationViolation(reason: String): Boolean {
         isolationViolations += 1
@@ -253,7 +254,6 @@ class BetaCircuitBreaker(
         return true
     }
 
-    /** Somente para reinicio explicito de turno / testes (nunca chamado automaticamente). */
     @Synchronized
     fun resetForNewShift() {
         locked = false
@@ -266,11 +266,8 @@ class BetaCircuitBreaker(
     }
 }
 
-/**
- * Contexto imutavel fornecido pela camada de servico (Wave 3) a cada tick ocioso,
- * desacoplando beta/ de DualRideCoordinator, RideLedgerTracker, AccountGate e PowerManager.
- */
-data class BetaEligibilityContext(
+/** Contexto imutavel fornecido pelo servico a cada tick ocioso. */
+data class PlatformEligibilityContext(
     val serviceEnabled: Boolean = true,
     val licenseValid: Boolean = true,
     val screenInteractive: Boolean = true,
@@ -284,37 +281,37 @@ data class BetaEligibilityContext(
     val hasStableOverlayVisible: Boolean = false
 )
 
-data class BetaGuardDecision(
+data class PlatformGuardDecision(
     val eligible: Boolean,
     val reason: String? = null
 )
 
-object BetaSessionGuard {
+object PlatformSessionGuard {
     fun evaluate(
-        settings: BetaSettings,
-        circuitBreaker: BetaCircuitBreaker,
-        ctx: BetaEligibilityContext
-    ): BetaGuardDecision {
-        if (!settings.isAvailableInBuild) return BetaGuardDecision(false, "disabled_in_build")
-        if (!settings.isMasterEnabled()) return BetaGuardDecision(false, "master_disabled")
-        if (settings.getEnabledPlatforms().isEmpty()) return BetaGuardDecision(false, "no_enabled_platforms")
-        if (circuitBreaker.isLocked()) return BetaGuardDecision(false, "circuit_breaker_locked")
-        if (!ctx.serviceEnabled) return BetaGuardDecision(false, "service_disabled")
-        if (!ctx.licenseValid) return BetaGuardDecision(false, "license_invalid")
-        if (!ctx.screenInteractive) return BetaGuardDecision(false, "screen_off")
-        if (ctx.keyguardLocked) return BetaGuardDecision(false, "keyguard_locked")
-        if (ctx.userPaused) return BetaGuardDecision(false, "user_paused")
-        if (ctx.hasActiveOrQueuedStableRide) return BetaGuardDecision(false, "active_or_queued_stable_ride")
-        if (ctx.hasQuietUberProbeActive) return BetaGuardDecision(false, "quiet_uber_probe_active")
-        if (ctx.hasPendingStableActions) return BetaGuardDecision(false, "pending_stable_actions")
-        if (ctx.hasVisibleStableDriverWindow) return BetaGuardDecision(false, "stable_driver_visible")
-        if (ctx.isOwnSettingsOpen) return BetaGuardDecision(false, "own_settings_open")
-        if (ctx.hasStableOverlayVisible) return BetaGuardDecision(false, "stable_overlay_visible")
-        return BetaGuardDecision(true, null)
+        settings: PlatformReaderSettings,
+        circuitBreaker: PlatformCircuitBreaker,
+        ctx: PlatformEligibilityContext
+    ): PlatformGuardDecision {
+        if (!settings.isAvailableInBuild) return PlatformGuardDecision(false, "disabled_in_build")
+        if (!settings.isMasterEnabled()) return PlatformGuardDecision(false, "master_disabled")
+        if (settings.getEnabledPlatforms().isEmpty()) return PlatformGuardDecision(false, "no_enabled_platforms")
+        if (circuitBreaker.isLocked()) return PlatformGuardDecision(false, "circuit_breaker_locked")
+        if (!ctx.serviceEnabled) return PlatformGuardDecision(false, "service_disabled")
+        if (!ctx.licenseValid) return PlatformGuardDecision(false, "license_invalid")
+        if (!ctx.screenInteractive) return PlatformGuardDecision(false, "screen_off")
+        if (ctx.keyguardLocked) return PlatformGuardDecision(false, "keyguard_locked")
+        if (ctx.userPaused) return PlatformGuardDecision(false, "user_paused")
+        if (ctx.hasActiveOrQueuedStableRide) return PlatformGuardDecision(false, "active_or_queued_stable_ride")
+        if (ctx.hasQuietUberProbeActive) return PlatformGuardDecision(false, "quiet_uber_probe_active")
+        if (ctx.hasPendingStableActions) return PlatformGuardDecision(false, "pending_stable_actions")
+        if (ctx.hasVisibleStableDriverWindow) return PlatformGuardDecision(false, "stable_driver_visible")
+        if (ctx.isOwnSettingsOpen) return PlatformGuardDecision(false, "own_settings_open")
+        if (ctx.hasStableOverlayVisible) return PlatformGuardDecision(false, "stable_overlay_visible")
+        return PlatformGuardDecision(true, null)
     }
 }
 
-enum class BetaCoordinatorState {
+enum class PlatformCoordinatorState {
     DISABLED,
     IDLE,
     CAPTURING,
@@ -324,33 +321,32 @@ enum class BetaCoordinatorState {
 }
 
 /**
- * Coordenador principal do sandbox de observacao BETA (somente leitura).
+ * Coordenador principal de leitura multiplataforma (somente leitura, com card BETA).
  *
- * Garantias:
- * - Contador de geracao monotonico AtomicLong: preemptNow() incrementa sincronamente e chama overlay.dismissImmediate().
- * - Cadencia minima >= 1.800 ms (respeita o piso fisico de 1.000 ms do takeScreenshot do Android).
- * - Revalida geracao + pacote exato apos captura, apos OCR e na Main Thread antes de addView.
- * - Zero enfileiramento (no maximo 1 captura ativa), zero retry continuo, zero log de texto de tela.
- * - Expoe lastBetaScreenshotAtMs para o scanner da Moto fazer retry curto se encontrar erro 3 logo apos a BETA.
+ * - Inicializacao lazy: zero threads/ML Kit alocados ate uma janela elegivel aparecer.
+ * - Preempcao sincrona via AtomicLong quando Uber/99 assume o primeiro plano ou em pausa.
+ * - Cadencia minima >= 1.800 ms respeitando o piso fisico de 1.000 ms do Android.
+ * - Suporta SkippedSimilar (64x64 SAD) preservando o overlay atual sem repetir OCR.
  */
-class BetaObserverCoordinator(
-    val settings: BetaSettings,
-    val registry: BetaProfileRegistry = BetaProfileRegistry.default(),
-    private val extractors: Map<LayoutFamily, BetaCardExtractor> = defaultExtractors(),
-    private val frameSource: BetaFrameCaptureGateway,
-    private val overlay: BetaOverlaySink,
-    private val windowResolver: (BetaProfileRegistry, Set<BetaPlatformId>) -> WindowResolutionResult,
+class PlatformObserverCoordinator(
+    val settings: PlatformReaderSettings,
+    val registry: PlatformProfileRegistry = PlatformProfileRegistry.default(),
+    private val extractors: Map<LayoutFamily, PlatformCardExtractor> = defaultExtractors(),
+    private val frameSource: PlatformFrameCaptureGateway,
+    private val overlay: PlatformOverlaySink,
+    private val windowResolver: (PlatformProfileRegistry, Set<PlatformId>) -> WindowResolutionResult,
     private val currentExactPackageProvider: () -> String?,
-    private val telemetry: BetaTelemetrySink = BetaTelemetrySink.NOOP,
-    val circuitBreaker: BetaCircuitBreaker = BetaCircuitBreaker(),
-    private val dedup: BetaObservationDedup = BetaObservationDedup(),
+    private val goalsProvider: () -> PlatformGoalSnapshot = { PlatformGoalSnapshot() },
+    private val telemetry: PlatformTelemetrySink = PlatformTelemetrySink.NOOP,
+    val circuitBreaker: PlatformCircuitBreaker = PlatformCircuitBreaker(),
+    private val dedup: OfferObservationDedup = OfferObservationDedup(),
     private val monotonicClock: () -> Long = { SystemClock.elapsedRealtime() },
     private val minCadenceMs: Long = DEFAULT_MIN_CADENCE_MS,
     private val captureTimeoutMs: Long = DEFAULT_CAPTURE_TIMEOUT_MS
 ) {
     init {
         require(minCadenceMs >= MIN_ALLOWED_CADENCE_MS) {
-            "Cadencia BETA deve ser >= ${MIN_ALLOWED_CADENCE_MS} ms (recebido $minCadenceMs ms)"
+            "Cadencia deve ser >= ${MIN_ALLOWED_CADENCE_MS} ms (recebido $minCadenceMs ms)"
         }
         settings.observeChanges { onSettingsChanged() }
     }
@@ -366,38 +362,35 @@ class BetaObserverCoordinator(
     private var activeJob: Job? = null
 
     @Volatile
-    var state: BetaCoordinatorState = if (settings.isMasterEnabled()) {
-        BetaCoordinatorState.IDLE
+    var state: PlatformCoordinatorState = if (settings.isMasterEnabled()) {
+        PlatformCoordinatorState.IDLE
     } else {
-        BetaCoordinatorState.DISABLED
+        PlatformCoordinatorState.DISABLED
     }
         private set
 
     val currentGeneration: Long get() = generation.get()
 
-    /** Timestamp wall-clock da ultima captura BETA bem-sucedida (para retry curto da Moto no erro 3). */
-    val lastBetaScreenshotAtMs: Long get() = frameSource.lastScreenshotAtMs
+    val lastScreenshotAtMs: Long get() = frameSource.lastScreenshotAtMs
 
-    val lastBetaScreenshotErrorCode: Int get() = frameSource.lastScreenshotErrorCode
+    val lastScreenshotErrorCode: Int get() = frameSource.lastScreenshotErrorCode
 
-    /** Retangulos do overlay BETA (incluindo janela transitoria de 100 ms apos fechamento) para exclusao na Moto. */
-    fun currentBetaOverlayExclusionRects(): List<OcrRect> =
+    /** Retangulos do overlay (incluindo janela transitoria de 100 ms) para exclusao na Moto. */
+    fun currentOverlayExclusionRects(): List<OcrRect> =
         overlay.currentExclusionRects(monotonicClock())
 
-    /**
-     * Preempcao sincrona imediata (chamada quando Uber/99 aparece, usuario pausa, configuracao muda ou desliga).
-     * Incrementa a geracao atomicamente e remove o overlay imediatamente sem esperar OCR em andamento.
-     */
+    /** Preempcao sincrona imediata com incremento atomico de geracao e remocao imediata do card. */
     fun preemptNow(@Suppress("UNUSED_PARAMETER") reason: String = "preempt") {
         generation.incrementAndGet()
         activeJob?.cancel()
         activeJob = null
         overlay.dismissImmediate()
         dedup.resetAll()
+        frameSource.resetVisualState()
         state = when {
-            circuitBreaker.isLocked() -> BetaCoordinatorState.LOCKED_BY_ERROR
-            !settings.isMasterEnabled() -> BetaCoordinatorState.DISABLED
-            else -> BetaCoordinatorState.SUSPENDED
+            circuitBreaker.isLocked() -> PlatformCoordinatorState.LOCKED_BY_ERROR
+            !settings.isMasterEnabled() -> PlatformCoordinatorState.DISABLED
+            else -> PlatformCoordinatorState.SUSPENDED
         }
     }
 
@@ -407,7 +400,7 @@ class BetaObserverCoordinator(
         } else {
             preemptNow("settings_changed")
             if (!circuitBreaker.isLocked()) {
-                state = BetaCoordinatorState.IDLE
+                state = PlatformCoordinatorState.IDLE
             }
         }
     }
@@ -418,24 +411,20 @@ class BetaObserverCoordinator(
 
     fun onInterrupt() = preemptNow("service_interrupt")
 
-    /**
-     * Dispara um ciclo assincrono de observacao BETA a partir de um CoroutineScope sem bloquear o chamador.
-     * Sem fila: se ja ha ciclo em andamento ou dentro da cadencia minima, retorna false imediatamente.
-     */
     fun launchTickIfEligible(
         scope: CoroutineScope,
-        eligibility: BetaEligibilityContext
+        eligibility: PlatformEligibilityContext
     ): Boolean {
         if (shutdownFlag.get()) return false
-        val guard = BetaSessionGuard.evaluate(settings, circuitBreaker, eligibility)
+        val guard = PlatformSessionGuard.evaluate(settings, circuitBreaker, eligibility)
         if (!guard.eligible) {
-            if (state == BetaCoordinatorState.SHOWING || state == BetaCoordinatorState.CAPTURING) {
+            if (state == PlatformCoordinatorState.SHOWING || state == PlatformCoordinatorState.CAPTURING) {
                 preemptNow(guard.reason ?: "ineligible")
             } else {
                 state = when {
-                    circuitBreaker.isLocked() -> BetaCoordinatorState.LOCKED_BY_ERROR
-                    !settings.isMasterEnabled() -> BetaCoordinatorState.DISABLED
-                    else -> BetaCoordinatorState.SUSPENDED
+                    circuitBreaker.isLocked() -> PlatformCoordinatorState.LOCKED_BY_ERROR
+                    !settings.isMasterEnabled() -> PlatformCoordinatorState.DISABLED
+                    else -> PlatformCoordinatorState.SUSPENDED
                 }
             }
             return false
@@ -459,21 +448,17 @@ class BetaObserverCoordinator(
         return true
     }
 
-    /**
-     * Executa um unico ciclo observacional (chamavel diretamente em testes suspensos ou via launchTickIfEligible).
-     * Retorna true se publicou/manteve cards validos no overlay; false caso descartado/suspenso/preemptado.
-     */
-    suspend fun observeOnce(eligibility: BetaEligibilityContext): Boolean {
+    suspend fun observeOnce(eligibility: PlatformEligibilityContext): Boolean {
         if (shutdownFlag.get()) return false
-        val guard = BetaSessionGuard.evaluate(settings, circuitBreaker, eligibility)
+        val guard = PlatformSessionGuard.evaluate(settings, circuitBreaker, eligibility)
         if (!guard.eligible) {
-            if (state == BetaCoordinatorState.SHOWING || state == BetaCoordinatorState.CAPTURING) {
+            if (state == PlatformCoordinatorState.SHOWING || state == PlatformCoordinatorState.CAPTURING) {
                 preemptNow(guard.reason ?: "ineligible")
             } else {
                 state = when {
-                    circuitBreaker.isLocked() -> BetaCoordinatorState.LOCKED_BY_ERROR
-                    !settings.isMasterEnabled() -> BetaCoordinatorState.DISABLED
-                    else -> BetaCoordinatorState.SUSPENDED
+                    circuitBreaker.isLocked() -> PlatformCoordinatorState.LOCKED_BY_ERROR
+                    !settings.isMasterEnabled() -> PlatformCoordinatorState.DISABLED
+                    else -> PlatformCoordinatorState.SUSPENDED
                 }
             }
             return false
@@ -503,21 +488,22 @@ class BetaObserverCoordinator(
             }
             is WindowResolutionResult.AmbiguousOrOccluded -> {
                 overlay.dismissImmediate()
-                state = BetaCoordinatorState.SUSPENDED
+                frameSource.resetVisualState()
+                state = PlatformCoordinatorState.SUSPENDED
                 return false
             }
-            is WindowResolutionResult.NoEligibleBetaWindow -> {
+            is WindowResolutionResult.NoEligiblePlatformWindow -> {
                 overlay.dismissImmediate()
                 dedup.onWindowLost()
-                state = BetaCoordinatorState.IDLE
+                frameSource.resetVisualState()
+                state = PlatformCoordinatorState.IDLE
                 return false
             }
             is WindowResolutionResult.Matched -> resolved
         }
 
-        // Violacao de isolamento: jamais permitir perfil com allowAutoActions == true ou pacote Uber/99.
         if (matched.profile.capabilities.allowAutoActions ||
-            BetaProfileRegistry.isProtectedStableDriverPackage(matched.exactPackage)
+            PlatformProfileRegistry.isProtectedStableDriverPackage(matched.exactPackage)
         ) {
             circuitBreaker.recordIsolationViolation("forbidden_profile_or_package:${matched.exactPackage}")
             preemptNow("isolation_violation")
@@ -526,15 +512,16 @@ class BetaObserverCoordinator(
 
         val extractor = extractors[matched.profile.layoutFamily]
         if (extractor == null) {
-            state = BetaCoordinatorState.IDLE
+            state = PlatformCoordinatorState.IDLE
             return false
         }
 
         val myGen = generation.get()
         val expectedPackage = matched.exactPackage
         val expectedPlatform = matched.profile.platformId
+        val wasShowing = state == PlatformCoordinatorState.SHOWING
         lastCaptureAttemptMonotonicMs = monotonicClock()
-        state = BetaCoordinatorState.CAPTURING
+        state = PlatformCoordinatorState.CAPTURING
 
         val extraOverlays = overlay.currentExclusionRects(monotonicClock())
 
@@ -555,12 +542,11 @@ class BetaObserverCoordinator(
             throw ce
         } catch (t: Throwable) {
             val tripped = circuitBreaker.recordError("capture_exception:${t.javaClass.simpleName}")
-            telemetry.onBetaObservation(expectedPlatform, parseOk = false, incomplete = false, hadError = true, ocrMs = 0L)
+            telemetry.onPlatformObservation(expectedPlatform, parseOk = false, incomplete = false, hadError = true, ocrMs = 0L)
             if (tripped) preemptNow("circuit_breaker_tripped")
             return false
         }
 
-        // Revalidacao #1 (apos captura + OCR): geracao + pacote exato + circuito.
         if (shutdownFlag.get() || circuitBreaker.isLocked() ||
             generation.get() != myGen ||
             currentExactPackageProvider() != expectedPackage
@@ -569,26 +555,30 @@ class BetaObserverCoordinator(
         }
 
         val observation = when (outcome) {
-            is BetaCaptureOutcome.Success -> outcome.observation
-            BetaCaptureOutcome.CancelledOrStale -> return false
-            BetaCaptureOutcome.SecureWindow -> {
+            is PlatformCaptureOutcome.Success -> outcome.observation
+            PlatformCaptureOutcome.SkippedSimilar -> {
+                circuitBreaker.recordSuccess()
+                state = if (wasShowing) PlatformCoordinatorState.SHOWING else PlatformCoordinatorState.IDLE
+                return wasShowing
+            }
+            PlatformCaptureOutcome.CancelledOrStale -> return false
+            PlatformCaptureOutcome.SecureWindow -> {
                 overlay.dismissImmediate()
-                state = BetaCoordinatorState.SUSPENDED
+                state = PlatformCoordinatorState.SUSPENDED
                 return false
             }
-            BetaCaptureOutcome.RateLimited -> {
-                // Erro 3 do Android e throttle transitorio; nao trava circuito, apenas aguarda proximo ciclo.
-                state = BetaCoordinatorState.IDLE
+            PlatformCaptureOutcome.RateLimited -> {
+                state = if (wasShowing) PlatformCoordinatorState.SHOWING else PlatformCoordinatorState.IDLE
                 return false
             }
-            is BetaCaptureOutcome.Failed -> {
+            is PlatformCaptureOutcome.Failed -> {
                 val tripped = circuitBreaker.recordError(outcome.reason)
-                telemetry.onBetaObservation(expectedPlatform, parseOk = false, incomplete = false, hadError = true, ocrMs = 0L)
+                telemetry.onPlatformObservation(expectedPlatform, parseOk = false, incomplete = false, hadError = true, ocrMs = 0L)
                 if (tripped) {
                     preemptNow("circuit_breaker_tripped")
                 } else {
                     overlay.dismissImmediate()
-                    state = BetaCoordinatorState.IDLE
+                    state = PlatformCoordinatorState.IDLE
                 }
                 return false
             }
@@ -598,19 +588,17 @@ class BetaObserverCoordinator(
             extractor.extract(observation, matched.profile)
         } catch (t: Throwable) {
             val tripped = circuitBreaker.recordError("extract_exception:${t.javaClass.simpleName}")
-            telemetry.onBetaObservation(expectedPlatform, parseOk = false, incomplete = false, hadError = true, ocrMs = observation.ocrDurationMs)
+            telemetry.onPlatformObservation(expectedPlatform, parseOk = false, incomplete = false, hadError = true, ocrMs = observation.ocrDurationMs)
             if (tripped) preemptNow("circuit_breaker_tripped")
             return false
         }
 
-        // Violacao de isolamento: toda oferta emitida deve pertencer ao pacote exato esperado.
-        if (extraction.offers.any { it.exactPackage != expectedPackage || BetaProfileRegistry.isProtectedStableDriverPackage(it.exactPackage) }) {
+        if (extraction.offers.any { it.exactPackage != expectedPackage || PlatformProfileRegistry.isProtectedStableDriverPackage(it.exactPackage) }) {
             circuitBreaker.recordIsolationViolation("cross_package_offer_leak")
             preemptNow("isolation_violation")
             return false
         }
 
-        // Revalidacao #2 (apos extracao, antes de dedup/publicacao).
         if (shutdownFlag.get() || circuitBreaker.isLocked() ||
             generation.get() != myGen ||
             currentExactPackageProvider() != expectedPackage
@@ -622,7 +610,7 @@ class BetaObserverCoordinator(
         val parseOk = extraction.offers.isNotEmpty()
         val incomplete = extraction.completeness == ParseCompleteness.PARTIAL_USABLE ||
             extraction.completeness == ParseCompleteness.AMBIGUOUS
-        telemetry.onBetaObservation(
+        telemetry.onPlatformObservation(
             platformId = expectedPlatform,
             parseOk = parseOk,
             incomplete = incomplete,
@@ -632,7 +620,6 @@ class BetaObserverCoordinator(
 
         val dedupDecision = dedup.processFrame(observation, extraction)
 
-        // Revalidacao #3 (antes de despachar ao overlay + recheck na Main Thread antes de addView).
         val prePublishCheck: () -> Boolean = {
             !shutdownFlag.get() &&
                 !circuitBreaker.isLocked() &&
@@ -650,31 +637,31 @@ class BetaObserverCoordinator(
             overlay.show(
                 cards = dedupDecision.activeCards,
                 profile = matched.profile,
+                goals = goalsProvider(),
                 completeness = extraction.completeness,
                 prePublishCheck = prePublishCheck
             )
-            state = BetaCoordinatorState.SHOWING
+            state = PlatformCoordinatorState.SHOWING
             true
         } else {
             if (dedupDecision.shouldHideOverlay) {
                 overlay.dismissImmediate()
             }
             state = if (dedupDecision.suspendedByEmptyOrFailure) {
-                BetaCoordinatorState.SUSPENDED
+                PlatformCoordinatorState.SUSPENDED
             } else {
-                BetaCoordinatorState.IDLE
+                PlatformCoordinatorState.IDLE
             }
             false
         }
     }
 
-    /** Encerramento limpo para UberAccessibilityService.onDestroy() — fecha TextRecognizer e executor proprios. */
     fun shutdown() {
         if (!shutdownFlag.compareAndSet(false, true)) return
         preemptNow("shutdown")
         settings.stopObserving()
         frameSource.close()
-        state = BetaCoordinatorState.DISABLED
+        state = PlatformCoordinatorState.DISABLED
     }
 
     companion object {
@@ -682,37 +669,35 @@ class BetaObserverCoordinator(
         const val MIN_ALLOWED_CADENCE_MS = 1_800L
         const val DEFAULT_CAPTURE_TIMEOUT_MS = 3_500L
 
-        fun defaultExtractors(): Map<LayoutFamily, BetaCardExtractor> = mapOf(
+        fun defaultExtractors(): Map<LayoutFamily, PlatformCardExtractor> = mapOf(
             LayoutFamily.DELIVERY_SINGLE_CARD to DeliverySingleCardExtractor(),
             LayoutFamily.MULTI_CARD_OFFER_LIST to InDriveExtractor(),
             LayoutFamily.NEGOTIABLE_RIDE_CARD to InDriveExtractor(),
             LayoutFamily.WHITE_LABEL_RIDE_CARD to WhiteLabelRideExtractor()
         )
 
-        /**
-         * Ponto de entrada pronto para o integrador da Wave 3 instanciar em UberAccessibilityService
-         * com 100% dos recursos dedicados e inicializacao lazy (zero alocacao quando BETA desligada).
-         */
         fun createForService(
             service: AccessibilityService,
-            telemetry: BetaTelemetrySink = BetaTelemetrySink.NOOP,
-            registry: BetaProfileRegistry = BetaProfileRegistry.default()
-        ): BetaObserverCoordinator {
-            val settings = BetaSettings(service)
-            val frameSource = AndroidBetaFrameSource(service)
-            val overlay = BetaObservationOverlay(service)
-            return BetaObserverCoordinator(
+            goalsProvider: () -> PlatformGoalSnapshot = { PlatformGoalSnapshot() },
+            telemetry: PlatformTelemetrySink = PlatformTelemetrySink.NOOP,
+            registry: PlatformProfileRegistry = PlatformProfileRegistry.default()
+        ): PlatformObserverCoordinator {
+            val settings = PlatformReaderSettings(service)
+            val frameSource = AndroidPlatformFrameSource(service)
+            val overlay = PlatformOverlayCard(service)
+            return PlatformObserverCoordinator(
                 settings = settings,
                 registry = registry,
                 extractors = defaultExtractors(),
                 frameSource = frameSource,
                 overlay = overlay,
                 windowResolver = { reg, enabled ->
-                    BetaWindowResolver.resolveFromService(service, reg, enabled)
+                    PlatformWindowResolver.resolveFromService(service, reg, enabled)
                 },
                 currentExactPackageProvider = {
                     resolveTopNonOverlayExactPackage(service)
                 },
+                goalsProvider = goalsProvider,
                 telemetry = telemetry
             )
         }
@@ -726,7 +711,7 @@ class BetaObserverCoordinator(
                 val pkg = runCatching { win.root?.packageName?.toString() }.getOrNull() ?: continue
                 if (pkg == ownPkg && win.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue
                 win.getBoundsInScreen(rect)
-                if (rect.width() <= 0 || rect.height() <= BetaWindowResolver.MIN_WINDOW_HEIGHT_PX) continue
+                if (rect.width() <= 0 || rect.height() <= PlatformWindowResolver.MIN_WINDOW_HEIGHT_PX) continue
                 if (win.isInPictureInPictureMode) continue
                 if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION && rect.width() == rect.height()) continue
                 return pkg

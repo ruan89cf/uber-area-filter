@@ -1,4 +1,4 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import kotlin.math.abs
 
@@ -14,20 +14,20 @@ import kotlin.math.abs
  * - Pedidos agrupados (2 entregas / rota agrupada / dupla) preservados em orderCount sem virar parada de passageiro.
  * - ratingState sempre FieldState.NOT_APPLICABLE em entregas.
  */
-class DeliverySingleCardExtractor : BetaCardExtractor {
+class DeliverySingleCardExtractor : PlatformCardExtractor {
 
     override val supportedFamily: LayoutFamily = LayoutFamily.DELIVERY_SINGLE_CARD
 
     override fun extract(
-        observation: BetaScreenObservation,
-        profile: BetaPlatformProfile
-    ): BetaExtractionResult {
+        observation: PlatformScreenObservation,
+        profile: PlatformProfile
+    ): PlatformExtractionResult {
         val lines = observation.ocrLines
             .filter { it.text.isNotBlank() }
             .sortedWith(compareBy<OcrLine> { it.box.top }.thenBy { it.box.left })
 
         if (lines.isEmpty()) {
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.NON_OFFER,
@@ -37,7 +37,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
             )
         }
 
-        val foldedLines = lines.map { BetaTextParsing.fold(it.text) }
+        val foldedLines = lines.map { PlatformTextParsing.fold(it.text) }
         val joined = foldedLines.joinToString("\n")
 
         val hasPositiveCta = foldedLines.any { line ->
@@ -53,7 +53,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
 
         // 1. Telas negativas confirmadas (carteira, saldo, historico, ganhos, mapa ocioso, rota em andamento, cancelada).
         if (hasHardNegative) {
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.NON_OFFER,
@@ -63,7 +63,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
             )
         }
         if ((hasWalletOrHistory || hasIdleMap) && !hasPositiveCta && !hasOfferHeader) {
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.NON_OFFER,
@@ -75,11 +75,11 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
 
         // 2. Tela de carregamento sem oferta legivel.
         val hasAnyPrice = lines.any { line ->
-            val f = BetaTextParsing.fold(line.text)
-            !isBalanceOrHeaderLine(f) && BetaTextParsing.extractMoneyMatches(line.text).isNotEmpty()
+            val f = PlatformTextParsing.fold(line.text)
+            !isBalanceOrHeaderLine(f) && PlatformTextParsing.extractMoneyMatches(line.text).isNotEmpty()
         }
         if (hasLoading && !hasAnyPrice) {
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.LOADING,
@@ -94,7 +94,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
             PICKUP_MARKERS.any { it in line } || DROPOFF_MARKERS.any { it in line }
         }
         if (!hasPositiveCta && !hasOfferHeader && !hasStopAnchor) {
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = ParseCompleteness.NON_OFFER,
@@ -113,7 +113,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
             } else {
                 ParseCompleteness.NON_OFFER
             }
-            return BetaExtractionResult(
+            return PlatformExtractionResult(
                 profileId = profile.profileId,
                 platformId = profile.platformId,
                 completeness = completeness,
@@ -153,7 +153,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
             if (it.isEmpty) observation.cropBounds else it
         }
 
-        val offer = BetaCardOffer(
+        val offer = PlatformCardOffer(
             platformId = profile.platformId,
             exactPackage = observation.exactPackage,
             profileId = profile.profileId,
@@ -176,7 +176,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
             warnings = warnings
         )
 
-        return BetaExtractionResult(
+        return PlatformExtractionResult(
             profileId = profile.profileId,
             platformId = profile.platformId,
             completeness = completeness,
@@ -193,11 +193,11 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
         var addOnsIncluded: Boolean? = null
 
         for (line in lines) {
-            val folded = BetaTextParsing.fold(line.text)
+            val folded = PlatformTextParsing.fold(line.text)
             if (isBalanceOrHeaderLine(folded)) continue
-            if (BetaTextParsing.isUnitRateOnly(line.text)) continue
+            if (PlatformTextParsing.isUnitRateOnly(line.text)) continue
 
-            val matches = BetaTextParsing.extractMoneyMatches(line.text)
+            val matches = PlatformTextParsing.extractMoneyMatches(line.text)
             if (matches.isEmpty()) continue
 
             val lineSaysIncluded = INCLUDED_ADDON_MARKERS.any { it in folded }
@@ -295,9 +295,9 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
         val unlabeledMeters = mutableListOf<Int>()
 
         for (line in lines) {
-            val folded = BetaTextParsing.fold(line.text)
+            val folded = PlatformTextParsing.fold(line.text)
             if (isBalanceOrHeaderLine(folded)) continue
-            val distances = BetaTextParsing.extractDistancesMeters(line.text)
+            val distances = PlatformTextParsing.extractDistancesMeters(line.text)
             if (distances.isEmpty()) continue
 
             val isTotalLabel = TOTAL_DISTANCE_MARKERS.any { it in folded }
@@ -431,9 +431,9 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
         val unlabeledSec = mutableListOf<Int>()
 
         for (line in lines) {
-            val folded = BetaTextParsing.fold(line.text)
+            val folded = PlatformTextParsing.fold(line.text)
             if (isBalanceOrHeaderLine(folded)) continue
-            val durations = BetaTextParsing.extractDurationsSeconds(line.text)
+            val durations = PlatformTextParsing.extractDurationsSeconds(line.text)
             if (durations.isEmpty()) continue
 
             val isTotalLabel = TOTAL_DURATION_MARKERS.any { it in folded }
@@ -525,7 +525,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
                         StopPoint(
                             kind = StopKind.PICKUP,
                             label = value,
-                            address = BetaTextParsing.classifyAddress(value),
+                            address = PlatformTextParsing.classifyAddress(value),
                             orderIndex = pickupIdx++
                         )
                     )
@@ -544,7 +544,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
                         StopPoint(
                             kind = StopKind.DROPOFF,
                             label = null,
-                            address = BetaTextParsing.classifyAddress(value),
+                            address = PlatformTextParsing.classifyAddress(value),
                             orderIndex = dropoffIdx++
                         )
                     )
@@ -563,10 +563,10 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
             if (folded.startsWith("$p:") || folded.startsWith("$p -") || folded.startsWith("$p ")) {
                 val remainder = raw.substring(p.length).trimStart(':', '-', ' ', '·', '•')
                 // Evita capturar frases de metadado puro como "Entrega dupla" ou "Coleta em 5 min"
-                val remFold = BetaTextParsing.fold(remainder)
+                val remFold = PlatformTextParsing.fold(remainder)
                 if (remFold.isEmpty()) return ""
                 if (remFold in NON_ADDRESS_REMAINDERS) return null
-                if (BetaTextParsing.extractMoneyMatches(remainder).isNotEmpty()) return null
+                if (PlatformTextParsing.extractMoneyMatches(remainder).isNotEmpty()) return null
                 // Se for apenas distancia/tempo ("3,4 km"), nao e endereco.
                 if (isPureMetricText(remainder)) return null
                 return remainder
@@ -581,7 +581,7 @@ class DeliverySingleCardExtractor : BetaCardExtractor {
         val folded = foldedLines[nextIdx]
         if (raw.isEmpty()) return null
         if (OFFER_CTA_MARKERS.any { folded == it }) return null
-        if (BetaTextParsing.extractMoneyMatches(raw).isNotEmpty()) return null
+        if (PlatformTextParsing.extractMoneyMatches(raw).isNotEmpty()) return null
         if (isPureMetricText(raw)) return null
         return raw
     }

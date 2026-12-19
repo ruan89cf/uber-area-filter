@@ -1,4 +1,4 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,13 +9,13 @@ import org.junit.Test
 class InDriveMultiCardTest {
 
     private val extractor = InDriveExtractor()
-    private val inDriveProfile = BetaProfileRegistry.INDRIVE_PROFILE
+    private val inDriveProfile = PlatformProfileRegistry.INDRIVE_PROFILE
 
-    private fun obs(lines: List<OcrLine>): BetaScreenObservation = BetaScreenObservation(
+    private fun obs(lines: List<OcrLine>): PlatformScreenObservation = PlatformScreenObservation(
         sessionGen = 1L,
         frameId = 1L,
         monotonicMs = 20_000L,
-        exactPackage = BetaProfileRegistry.PKG_INDRIVE,
+        exactPackage = PlatformProfileRegistry.PKG_INDRIVE,
         windowId = 20,
         windowLayer = 5,
         rotation = 0,

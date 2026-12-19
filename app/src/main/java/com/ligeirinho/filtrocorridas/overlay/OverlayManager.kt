@@ -39,7 +39,7 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.ligeirinho.filtrocorridas.beta.OcrRect
+import com.ligeirinho.filtrocorridas.platforms.OcrRect
 import com.ligeirinho.filtrocorridas.engine.Decision
 import com.ligeirinho.filtrocorridas.storage.ConfigRepository
 import java.util.Calendar

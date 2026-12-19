@@ -1,6 +1,6 @@
 package com.ligeirinho.filtrocorridas.service
 
-import com.ligeirinho.filtrocorridas.beta.OcrRect
+import com.ligeirinho.filtrocorridas.platforms.OcrRect
 import com.ligeirinho.filtrocorridas.engine.ParsedRideOffer
 import com.ligeirinho.filtrocorridas.engine.TextNormalizer
 

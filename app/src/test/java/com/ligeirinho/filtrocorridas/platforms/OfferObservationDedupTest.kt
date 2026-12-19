@@ -1,4 +1,4 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -6,7 +6,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class BetaDedupTest {
+class OfferObservationDedupTest {
 
     private fun makeOffer(
         cents: Int = 1250,
@@ -19,10 +19,10 @@ class BetaDedupTest {
         cardIndex: Int = 0,
         cardBounds: OcrRect = OcrRect(40, 1200, 1040, 1900),
         completeness: ParseCompleteness = ParseCompleteness.COMPLETE
-    ): BetaCardOffer = BetaCardOffer(
-        platformId = BetaPlatformId.IFOOD,
-        exactPackage = BetaProfileRegistry.PKG_IFOOD_DRIVER,
-        profileId = BetaProfileRegistry.IFOOD_PROFILE.profileId,
+    ): PlatformCardOffer = PlatformCardOffer(
+        platformId = PlatformId.IFOOD,
+        exactPackage = PlatformProfileRegistry.PKG_IFOOD_DRIVER,
+        profileId = PlatformProfileRegistry.IFOOD_PROFILE.profileId,
         domain = OfferDomain.FOOD_DELIVERY,
         surface = surface,
         cardBounds = cardBounds,
@@ -47,10 +47,10 @@ class BetaDedupTest {
         tsMs: Long,
         gen: Long = 1L,
         windowId: Int = 10,
-        pkg: String = BetaProfileRegistry.PKG_IFOOD_DRIVER,
+        pkg: String = PlatformProfileRegistry.PKG_IFOOD_DRIVER,
         quality: ObservationQuality = ObservationQuality.GOOD,
         hasLines: Boolean = true
-    ): BetaScreenObservation = BetaScreenObservation(
+    ): PlatformScreenObservation = PlatformScreenObservation(
         sessionGen = gen,
         frameId = frameId,
         monotonicMs = tsMs,
@@ -67,12 +67,12 @@ class BetaDedupTest {
     )
 
     private fun makeResult(
-        offers: List<BetaCardOffer>,
+        offers: List<PlatformCardOffer>,
         completeness: ParseCompleteness = if (offers.isEmpty()) ParseCompleteness.NON_OFFER else ParseCompleteness.COMPLETE,
         negative: Boolean = false
-    ): BetaExtractionResult = BetaExtractionResult(
-        profileId = BetaProfileRegistry.IFOOD_PROFILE.profileId,
-        platformId = BetaPlatformId.IFOOD,
+    ): PlatformExtractionResult = PlatformExtractionResult(
+        profileId = PlatformProfileRegistry.IFOOD_PROFILE.profileId,
+        platformId = PlatformId.IFOOD,
         completeness = completeness,
         offers = offers,
         isConfirmedNegativeScreen = negative
@@ -80,11 +80,11 @@ class BetaDedupTest {
 
     @Test
     fun centavosPriceUpdateUpdatesSameCardInPlace() {
-        val dedup = BetaObservationDedup()
+        val dedup = OfferObservationDedup()
 
         val d1 = dedup.processFrame(makeObs(1, 1000), makeResult(listOf(makeOffer(cents = 1250))))
         assertEquals(1, d1.events.size)
-        assertEquals(BetaCardEventType.NEW_OFFER, d1.events[0].type)
+        assertEquals(OfferCardEventType.NEW_OFFER, d1.events[0].type)
         val firstId = d1.events[0].instanceId
         assertTrue(d1.shouldShowOverlay)
 
@@ -96,7 +96,7 @@ class BetaDedupTest {
         // Mudanca de >= 5 centavos (12,50 -> 12,55) -> atualiza MESMO cartao in-place!
         val d2 = dedup.processFrame(makeObs(3, 5000), makeResult(listOf(makeOffer(cents = 1255))))
         assertEquals(1, d2.events.size)
-        assertEquals(BetaCardEventType.UPDATED_PRICE, d2.events[0].type)
+        assertEquals(OfferCardEventType.UPDATED_PRICE, d2.events[0].type)
         assertEquals(firstId, d2.events[0].instanceId)
         assertEquals(2, d2.events[0].card.revision)
         assertEquals(1255, d2.activeCards[0].offer.payout.primaryCents)
@@ -104,7 +104,7 @@ class BetaDedupTest {
 
     @Test
     fun progressiveUpgradeFromMissingEtaToPresentEtaUpdatesSameCardInPlace() {
-        val dedup = BetaObservationDedup()
+        val dedup = OfferObservationDedup()
 
         val d1 = dedup.processFrame(makeObs(1, 1000), makeResult(listOf(makeOffer(durationSec = null))))
         val id = d1.events[0].instanceId
@@ -112,7 +112,7 @@ class BetaDedupTest {
 
         val d2 = dedup.processFrame(makeObs(2, 3000), makeResult(listOf(makeOffer(durationSec = 1200))))
         assertEquals(1, d2.events.size)
-        assertEquals(BetaCardEventType.UPDATED_ENRICHED, d2.events[0].type)
+        assertEquals(OfferCardEventType.UPDATED_ENRICHED, d2.events[0].type)
         assertEquals(id, d2.events[0].instanceId)
         assertEquals(2, d2.events[0].card.revision)
         assertEquals(37.5, d2.activeCards[0].offer.hourlyRateReais!!, 0.01)
@@ -120,7 +120,7 @@ class BetaDedupTest {
 
     @Test
     fun confirmedNegativeScreenAndTwoAbsentFramesResetAndReEmitIdenticalOfferAsNew() {
-        val dedup = BetaObservationDedup()
+        val dedup = OfferObservationDedup()
         val offer = makeOffer(cents = 1400, meters = 3500)
 
         // 1. Primeira aparicao
@@ -136,7 +136,7 @@ class BetaDedupTest {
         // 3. Oferta IDENTICA retorna apos desaparecimento -> emitida como NOVA oferta (novo instanceId!)
         val dReturn = dedup.processFrame(makeObs(3, 5000), makeResult(listOf(offer)))
         assertEquals(1, dReturn.events.size)
-        assertEquals(BetaCardEventType.NEW_OFFER, dReturn.events[0].type)
+        assertEquals(OfferCardEventType.NEW_OFFER, dReturn.events[0].type)
         val id2 = dReturn.events[0].instanceId
         assertNotEquals("Oferta identica apos desaparecimento deve gerar nova instancia", id1, id2)
 
@@ -151,13 +151,13 @@ class BetaDedupTest {
         // 5. Retorno apos 2 quadros ausentes -> NOVA oferta novamente!
         val dReturn2 = dedup.processFrame(makeObs(6, 11000), makeResult(listOf(offer)))
         assertEquals(1, dReturn2.events.size)
-        assertEquals(BetaCardEventType.NEW_OFFER, dReturn2.events[0].type)
+        assertEquals(OfferCardEventType.NEW_OFFER, dReturn2.events[0].type)
         assertNotEquals(id2, dReturn2.events[0].instanceId)
     }
 
     @Test
     fun windowChangeResetsImmediately() {
-        val dedup = BetaObservationDedup()
+        val dedup = OfferObservationDedup()
         val offer = makeOffer(cents = 1500)
 
         val d1 = dedup.processFrame(makeObs(1, 1000, windowId = 10), makeResult(listOf(offer)))
@@ -165,13 +165,13 @@ class BetaDedupTest {
 
         val d2 = dedup.processFrame(makeObs(2, 3000, windowId = 99), makeResult(listOf(offer)))
         assertEquals(listOf(id1), d2.clearedInstanceIds)
-        assertEquals(BetaCardEventType.NEW_OFFER, d2.events[0].type)
+        assertEquals(OfferCardEventType.NEW_OFFER, d2.events[0].type)
         assertNotEquals(id1, d2.events[0].instanceId)
     }
 
     @Test
     fun isolatedBlankOrFailedOcrFrameHidesOverlayWithoutDuplicatingOnRecovery() {
-        val dedup = BetaObservationDedup()
+        val dedup = OfferObservationDedup()
         val offer = makeOffer(cents = 1600)
 
         val d1 = dedup.processFrame(makeObs(1, 1000), makeResult(listOf(offer)))

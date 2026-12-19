@@ -19,9 +19,9 @@ import com.ligeirinho.filtrocorridas.R
 import com.ligeirinho.filtrocorridas.account.AccountGate
 import com.ligeirinho.filtrocorridas.account.PlanProducts
 import com.ligeirinho.filtrocorridas.account.SyncManager
-import com.ligeirinho.filtrocorridas.beta.BetaProfileRegistry
-import com.ligeirinho.filtrocorridas.beta.BetaSettings
-import com.ligeirinho.filtrocorridas.beta.OfferDomain
+import com.ligeirinho.filtrocorridas.platforms.OfferDomain
+import com.ligeirinho.filtrocorridas.platforms.PlatformProfileRegistry
+import com.ligeirinho.filtrocorridas.platforms.PlatformReaderSettings
 import com.ligeirinho.filtrocorridas.model.FilterConfig
 import com.ligeirinho.filtrocorridas.model.ModePreset
 import com.ligeirinho.filtrocorridas.model.VehicleProfile
@@ -727,41 +727,39 @@ private fun MainActivity.appsAndAutoParts(v: V7, cfg: FilterConfig): List<View?>
 }
 
 /**
- * Secao opt-in de Leitura BETA (Somente Observacao):
- * - Oculta e desabilitada em builds da Google Play (`!BetaSettings.isAvailableInBuild`).
- * - Desligada de fabrica; nunca aceita, recusa nem toca na tela.
+ * Secao de leitura somente observacao para outras plataformas (selo BETA no card):
+ * - Disponivel em ambas as versoes (sideload e Google Play) por nunca executar toques.
+ * - Ligada por padrao com as 7 plataformas independentes ativas para teste imediato.
  */
 private fun MainActivity.buildBetaSettingsSection(v: V7): View? {
-    val betaSettings = BetaSettings(this)
-    if (!betaSettings.isAvailableInBuild) return null
+    val readerSettings = PlatformReaderSettings(this)
+    if (!readerSettings.isAvailableInBuild) return null
 
-    val masterOn = betaSettings.isMasterEnabled()
-    val registry = BetaProfileRegistry.default()
-    val pilotProfiles = registry.pilotReadyProfiles()
-    val preparedProfiles = registry.allProfiles().filterNot { it.readyForBetaPilot }
-    val preparedNames = preparedProfiles.joinToString(", ") { it.displayName }
+    val masterOn = readerSettings.isMasterEnabled()
+    val registry = PlatformProfileRegistry.default()
+    val allProfiles = registry.allProfiles()
 
-    val betaCard = v.card()
+    val card = v.card()
     val rows = mutableListOf<View?>()
     rows += v.hbox().apply {
         setPadding(v.dp(16), v.dp(12), v.dp(16), v.dp(12))
         addView(
             v.note(
-                "Modo experimental somente leitura: mostra um card informativo separado sem nunca aceitar, recusar ou tocar na tela. Uber e 99 têm prioridade total."
+                "Mostra o card com selo BETA e suas metas em modo somente leitura, sem aceitar, recusar ou tocar na tela. Uber e 99 têm prioridade total."
             ),
             v.lp()
         )
     }
     rows += v.row(
-        "Ativar leitura BETA",
-        if (masterOn) "Ativo em segundo plano ocioso (somente leitura)." else "Desligado por padrão (zero consumo de memória ou OCR).",
+        "Leitura de outras plataformas",
+        if (masterOn) "Ativa em segundo plano ocioso (somente leitura)." else "Desligada (zero consumo de memória ou OCR).",
         v.newSwitch(masterOn) { checked ->
-            betaSettings.setMasterEnabled(checked)
+            readerSettings.setMasterEnabled(checked)
             scheduleV7Render()
         }
     )
     if (masterOn) {
-        for (profile in pilotProfiles) {
+        for (profile in allProfiles) {
             val domainTxt = when (profile.domain) {
                 OfferDomain.FOOD_DELIVERY -> "Somente leitura · entrega"
                 OfferDomain.PARCEL_DELIVERY -> "Somente leitura · pacote"
@@ -770,26 +768,15 @@ private fun MainActivity.buildBetaSettingsSection(v: V7): View? {
             rows += v.row(
                 profile.displayName,
                 domainTxt,
-                v.newSwitch(betaSettings.isPlatformEnabled(profile.platformId)) { checked ->
-                    betaSettings.setPlatformEnabled(profile.platformId, checked)
+                v.newSwitch(readerSettings.isPlatformEnabled(profile.platformId)) { checked ->
+                    readerSettings.setPlatformEnabled(profile.platformId, checked)
                     scheduleV7Render()
                 }
             )
         }
     }
-    if (preparedNames.isNotEmpty()) {
-        rows += v.vbox().apply {
-            setPadding(v.dp(16), v.dp(10), v.dp(16), v.dp(12))
-            addView(
-                v.tv(
-                    "Em preparação (somente leitura futura): $preparedNames.",
-                    12f, 400, v.cMuted, line = 1.4f
-                )
-            )
-        }
-    }
-    with(v) { betaCard.rows(*rows.toTypedArray()) }
-    return v.section("Leitura BETA (Somente Observação)", null, betaCard)
+    with(v) { card.rows(*rows.toTypedArray()) }
+    return v.section("Outras plataformas (BETA)", null, card)
 }
 
 // ------------------------------------------------ controles de rota e transito

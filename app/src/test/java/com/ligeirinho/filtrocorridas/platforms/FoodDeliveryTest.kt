@@ -1,4 +1,4 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,13 +10,13 @@ import org.junit.Test
 class FoodDeliveryTest {
 
     private val extractor = DeliverySingleCardExtractor()
-    private val ifoodProfile = BetaProfileRegistry.IFOOD_PROFILE
+    private val ifoodProfile = PlatformProfileRegistry.IFOOD_PROFILE
 
-    private fun obs(lines: List<OcrLine>): BetaScreenObservation = BetaScreenObservation(
+    private fun obs(lines: List<OcrLine>): PlatformScreenObservation = PlatformScreenObservation(
         sessionGen = 1L,
         frameId = 1L,
         monotonicMs = 10_000L,
-        exactPackage = BetaProfileRegistry.PKG_IFOOD_DRIVER,
+        exactPackage = PlatformProfileRegistry.PKG_IFOOD_DRIVER,
         windowId = 10,
         windowLayer = 5,
         rotation = 0,
@@ -66,7 +66,7 @@ class FoodDeliveryTest {
         assertEquals(1, offer.orderCount)
 
         // Resumo do overlay nao pode exibir "/h" sem duracao real
-        val summary = BetaObservationOverlay.formatCardSummary(offer)
+        val summary = PlatformOverlayCard.formatCardSummary(offer)
         assertTrue(summary.contains("R$ 12,80"))
         assertTrue(summary.contains("3,2 km"))
         assertFalse("Resumo nao deve fabricar R$/h: $summary", summary.contains("/h"))

@@ -1,4 +1,4 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
@@ -25,11 +25,12 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Instantaneo imutavel de uma janela Android, permitindo testar 100% de BetaWindowResolver na JVM.
+ * Instantaneo imutavel de uma janela Android, permitindo testar 100% de PlatformWindowResolver na JVM.
  * Preserva exactPackage com a grafia original (case-sensitive) sem lowercase().
  */
 data class WindowSnapshot(
@@ -55,7 +56,7 @@ sealed class WindowResolutionResult {
         val windowId: Int,
         val windowLayer: Int,
         val exactPackage: String,
-        val profile: BetaPlatformProfile,
+        val profile: PlatformProfile,
         val windowBounds: OcrRect,
         val screenWidth: Int,
         val screenHeight: Int,
@@ -65,19 +66,19 @@ sealed class WindowResolutionResult {
 
     data class PreemptedByStableDriver(val exactPackage: String) : WindowResolutionResult()
     data class AmbiguousOrOccluded(val reason: String) : WindowResolutionResult()
-    data class NoEligibleBetaWindow(val reason: String) : WindowResolutionResult()
+    data class NoEligiblePlatformWindow(val reason: String) : WindowResolutionResult()
 }
 
 /**
- * Resolvedor de janelas da camada BETA.
+ * Resolvedor de janelas para plataformas externas em modo somente leitura.
  *
- * - Le packageName bruto case-sensitive direto de AccessibilityWindowInfo (nunca chama resolveVisibleDriverState).
+ * - Le packageName bruto case-sensitive direto de AccessibilityWindowInfo.
  * - Usa WindowMetrics (API 30+) para dimensoes reais de tela.
- * - Rejeita limites vazios, height <= 120 px, bolhas quadradas (w == h quando type != TYPE_APPLICATION),
+ * - Rejeita limites vazios, height <= 120 px, bolhas quadradas (type != TYPE_APPLICATION),
  *   PiP, janelas ocluidas ou foco ambiguo.
- * - Intersecta windowBounds com o bitmap em AMBOS X e Y, mesmo quando a largura e 100% (FULL).
+ * - Intersecta windowBounds com o bitmap em AMBOS X e Y, mesmo quando a largura e 100% da tela.
  */
-object BetaWindowResolver {
+object PlatformWindowResolver {
 
     const val MIN_WINDOW_HEIGHT_PX = 120
     private const val OCCLUSION_AREA_RATIO_THRESHOLD = 0.25
@@ -85,11 +86,11 @@ object BetaWindowResolver {
 
     fun resolveFromService(
         service: AccessibilityService,
-        registry: BetaProfileRegistry,
-        enabledPlatforms: Set<BetaPlatformId>
+        registry: PlatformProfileRegistry,
+        enabledPlatforms: Set<PlatformId>
     ): WindowResolutionResult {
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            ?: return WindowResolutionResult.NoEligibleBetaWindow("window_manager_unavailable")
+            ?: return WindowResolutionResult.NoEligiblePlatformWindow("window_manager_unavailable")
         val metricsBounds = wm.currentWindowMetrics.bounds
         val screenW = metricsBounds.width()
         val screenH = metricsBounds.height()
@@ -128,7 +129,7 @@ object BetaWindowResolver {
     }
 
     /**
-     * Nucleo puro em Kotlin (100% testavel na JVM) para selecao deterministica de no maximo 1 janela BETA.
+     * Nucleo puro em Kotlin (100% testavel na JVM) para selecao deterministica de no maximo 1 janela externa.
      */
     fun resolveFromSnapshots(
         windows: List<WindowSnapshot>,
@@ -136,29 +137,28 @@ object BetaWindowResolver {
         screenHeight: Int,
         rotation: Int = Surface.ROTATION_0,
         ownPackageName: String,
-        registry: BetaProfileRegistry,
-        enabledPlatforms: Set<BetaPlatformId>
+        registry: PlatformProfileRegistry,
+        enabledPlatforms: Set<PlatformId>
     ): WindowResolutionResult {
         if (screenWidth <= 0 || screenHeight <= 0) {
             return WindowResolutionResult.AmbiguousOrOccluded("invalid_screen_dimensions")
         }
         if (enabledPlatforms.isEmpty()) {
-            return WindowResolutionResult.NoEligibleBetaWindow("no_enabled_platforms")
+            return WindowResolutionResult.NoEligiblePlatformWindow("no_enabled_platforms")
         }
 
         val sorted = windows.sortedByDescending { it.layer }
         val ownOverlayRects = mutableListOf<OcrRect>()
         val occludersAbove = mutableListOf<WindowSnapshot>()
 
-        // 1. Primeira passagem: coleta TODOS os nossos overlays (card BETA, pill flutuante, chip de trava)
-        //    e verifica se ha qualquer janela visivel da camada estavel (Uber/99) -> preempcao imediata!
+        // 1. Coleta nossos overlays e verifica se ha qualquer janela visivel de Uber/99 -> preempcao imediata!
         for (win in sorted) {
             val pkg = win.exactPackage
             if (pkg == ownPackageName && win.type == WindowSnapshot.TYPE_ACCESSIBILITY_OVERLAY) {
                 if (!win.bounds.isEmpty) ownOverlayRects.add(win.bounds)
                 continue
             }
-            if (pkg != null && BetaProfileRegistry.isProtectedStableDriverPackage(pkg)) {
+            if (pkg != null && PlatformProfileRegistry.isProtectedStableDriverPackage(pkg)) {
                 if (!win.bounds.isEmpty && win.bounds.height > MIN_WINDOW_HEIGHT_PX && !isSquareFloatingBubble(win)) {
                     return WindowResolutionResult.PreemptedByStableDriver(pkg)
                 }
@@ -166,10 +166,9 @@ object BetaWindowResolver {
         }
 
         val ownSettingsMinHeight = (screenHeight * OWN_SETTINGS_FULLSCREEN_RATIO).toInt()
-        val eligibleCandidates = mutableListOf<Pair<WindowSnapshot, BetaPlatformProfile>>()
+        val eligibleCandidates = mutableListOf<Pair<WindowSnapshot, PlatformProfile>>()
 
-        // 2. Segunda passagem em ordem decrescente de layer: encontra a janela BETA mais alta elegivel
-        //    e checa oclusao / foco ambiguo / tela propria de configuracoes acima.
+        // 2. Encontra a janela elegivel mais alta e checa oclusao / foco ambiguo / ajustes proprios acima.
         for (win in sorted) {
             val pkg = win.exactPackage
             if (pkg == ownPackageName && win.type == WindowSnapshot.TYPE_ACCESSIBILITY_OVERLAY) {
@@ -180,45 +179,39 @@ object BetaWindowResolver {
             if (win.isInPictureInPicture) continue
             if (isSquareFloatingBubble(win)) continue
 
-            // Nossa propria tela cheia de ajustes acima bloqueia a BETA.
             if (pkg == ownPackageName && win.type == WindowSnapshot.TYPE_APPLICATION && win.bounds.height >= ownSettingsMinHeight) {
                 return WindowResolutionResult.AmbiguousOrOccluded("own_settings_foreground")
             }
 
-            // Teclado aberto (IME) ou dialogo de sistema cobrindo a tela torna o layout incerto.
             if (win.type == WindowSnapshot.TYPE_INPUT_METHOD) {
                 occludersAbove.add(win)
                 continue
             }
 
-            // Correspondencia ESTRITAMENTE case-sensitive (exactPackage).
             val matchingProfiles = registry.findByExactPackage(pkg, onlyPilotReady = false)
                 .filter { it.platformId in enabledPlatforms }
 
             if (matchingProfiles.isNotEmpty()) {
                 if (matchingProfiles.size > 1) {
-                    return WindowResolutionResult.AmbiguousOrOccluded("multiple_beta_profiles_matched")
+                    return WindowResolutionResult.AmbiguousOrOccluded("multiple_profiles_matched")
                 }
                 val profile = matchingProfiles[0]
                 if (isOccludedByHigherWindows(win.bounds, occludersAbove)) {
                     return WindowResolutionResult.AmbiguousOrOccluded("candidate_occluded_by_higher_window")
                 }
                 eligibleCandidates.add(win to profile)
-                // Continua inspecionando apenas se houver outra janela BETA de mesmo layer em split-screen ambiguo
                 continue
             }
 
-            // Qualquer outra janela de app ou dialogo de sistema relevante acima conta como potencial oclusor.
             if (win.type == WindowSnapshot.TYPE_APPLICATION || win.type == WindowSnapshot.TYPE_SYSTEM) {
                 occludersAbove.add(win)
             }
         }
 
         if (eligibleCandidates.isEmpty()) {
-            return WindowResolutionResult.NoEligibleBetaWindow("no_matching_beta_window")
+            return WindowResolutionResult.NoEligiblePlatformWindow("no_matching_platform_window")
         }
 
-        // Se ha duas janelas BETA visiveis no mesmo layer sem foco inequivoco -> foco ambiguo.
         val chosen = if (eligibleCandidates.size == 1) {
             eligibleCandidates[0]
         } else {
@@ -231,16 +224,15 @@ object BetaWindowResolver {
                 if (focused.size == 1) {
                     focused[0]
                 } else {
-                    return WindowResolutionResult.AmbiguousOrOccluded("ambiguous_focus_between_beta_windows")
+                    return WindowResolutionResult.AmbiguousOrOccluded("ambiguous_focus_between_windows")
                 }
             }
         }
 
         val (win, profile) = chosen
         val rawPkg = win.exactPackage
-            ?: return WindowResolutionResult.NoEligibleBetaWindow("missing_package")
+            ?: return WindowResolutionResult.NoEligiblePlatformWindow("missing_package")
 
-        // Verifica se a janela tem intersecao valida com a tela real nos dois eixos (X e Y).
         val screenRect = OcrRect(0, 0, screenWidth, screenHeight)
         val clampedWindow = win.bounds.intersect(screenRect)
             ?: return WindowResolutionResult.AmbiguousOrOccluded("window_outside_screen")
@@ -263,7 +255,7 @@ object BetaWindowResolver {
 
     /**
      * Calcula o recorte da janela no espaco do bitmap intersectando em AMBOS X e Y,
-     * inclusive quando a largura da janela for 100% da tela (corrige a falha de FULL do GigU).
+     * inclusive quando a largura da janela cobre 100% da tela.
      */
     fun computeCropTransform(
         windowBounds: OcrRect,
@@ -304,7 +296,6 @@ object BetaWindowResolver {
     private fun isOccludedByHigherWindows(candidate: OcrRect, occluders: List<WindowSnapshot>): Boolean {
         for (occ in occluders) {
             val inter = candidate.intersect(occ.bounds) ?: continue
-            // Qualquer janela superior cobrindo o centro ou >= 25% da area do cartao torna a leitura insegura.
             if (occ.bounds.contains(candidate.centerX, candidate.centerY)) return true
             if (candidate.overlapRatioOverSelf(inter) >= OCCLUSION_AREA_RATIO_THRESHOLD) return true
         }
@@ -320,12 +311,13 @@ data class OverlayFilterResult(
 }
 
 /**
- * Exclusao de overlays proprios (BetaObservationOverlay, pill flutuante, chip de trava)
- * em nivel de Text.Line — NUNCA descarta TextBlock inteiro!
+ * Exclusao de overlays proprios e ruido monetario da barra de status
+ * em nivel de Text.Line — NUNCA descarta TextBlock inteiro.
  */
 object OverlayExclusion {
 
     const val DEFAULT_OUTWARD_MARGIN_PX = 2
+    const val TOP_STATUS_BAR_RATIO = 0.075
 
     fun mapScreenRectsToCropOutward(
         overlayScreenRects: List<OcrRect>,
@@ -339,8 +331,31 @@ object OverlayExclusion {
     }
 
     /**
+     * Descarta linhas monetarias ("R$", "$", "€") presas nos 7,5% superiores da janela
+     * (barra de status / notificacoes bancarias), preservando linhas nao monetarias.
+     */
+    fun filterTopStatusBarNoise(lines: List<OcrLine>, cropHeight: Int): OverlayFilterResult {
+        if (lines.isEmpty() || cropHeight <= 0) {
+            return OverlayFilterResult(keptLines = lines, droppedLines = emptyList())
+        }
+        val cutoffY = (cropHeight * TOP_STATUS_BAR_RATIO).roundToInt()
+        val kept = mutableListOf<OcrLine>()
+        val dropped = mutableListOf<OcrLine>()
+        for (line in lines) {
+            val inTopBand = !line.box.isEmpty && line.box.top <= cutoffY
+            val hasCurrency = "R$" in line.text || "$" in line.text || "€" in line.text
+            if (inTopBand && hasCurrency) {
+                dropped.add(line)
+            } else {
+                kept.add(line)
+            }
+        }
+        return OverlayFilterResult(keptLines = kept, droppedLines = dropped)
+    }
+
+    /**
      * Filtra rigorosamente no nivel de OcrLine (correspondente a ML Kit Text.Line).
-     * Linhas vizinhas no mesmo bloco visual fora da area mascarada sao preservadas intactas.
+     * Linhas vizinhas fora da area mascarada sao preservadas intactas.
      */
     fun filterLines(
         lines: List<OcrLine>,
@@ -378,18 +393,19 @@ object OverlayExclusion {
     }
 }
 
-sealed class BetaCaptureOutcome {
-    data class Success(val observation: BetaScreenObservation) : BetaCaptureOutcome()
-    data object SecureWindow : BetaCaptureOutcome()
-    data object RateLimited : BetaCaptureOutcome()
-    data class Failed(val reason: String, val errorCode: Int = 0) : BetaCaptureOutcome()
-    data object CancelledOrStale : BetaCaptureOutcome()
+sealed class PlatformCaptureOutcome {
+    data class Success(val observation: PlatformScreenObservation) : PlatformCaptureOutcome()
+    data object SkippedSimilar : PlatformCaptureOutcome()
+    data object SecureWindow : PlatformCaptureOutcome()
+    data object RateLimited : PlatformCaptureOutcome()
+    data class Failed(val reason: String, val errorCode: Int = 0) : PlatformCaptureOutcome()
+    data object CancelledOrStale : PlatformCaptureOutcome()
 }
 
 /**
- * Interface isolada de captura+OCR para a camada BETA (injetavel em testes JVM sem Android/ML Kit).
+ * Interface isolada de captura+OCR para plataformas externas (injetavel em testes JVM).
  */
-interface BetaFrameCaptureGateway {
+interface PlatformFrameCaptureGateway {
     val lastScreenshotAtMs: Long
     val lastScreenshotErrorCode: Int
 
@@ -399,23 +415,28 @@ interface BetaFrameCaptureGateway {
         extraOverlayScreenRects: List<OcrRect>,
         timeoutMs: Long,
         isStillValid: () -> Boolean
-    ): BetaCaptureOutcome
+    ): PlatformCaptureOutcome
+
+    fun resetVisualState() = Unit
 
     fun close()
 }
 
 /**
- * Fonte de quadros Android totalmente isolada para a camada BETA:
- * - Executor single-thread dedicado "BetaCaptura" (criado sob demanda, nunca compartilha "CapturaDeTela").
- * - Instancia dedicada de ML Kit TextRecognizer (nunca compartilha textRecognizer da Moto).
- * - Callback proprio de AccessibilityService.takeScreenshot (NUNCA toca em ServiceScreenCapture.kt nem muta seus campos).
- * - Recicla o Bitmap recortado SOMENTE dentro de addOnCompleteListener do ML Kit (NUNCA em finally de coroutine cancelada!).
+ * Fonte de quadros Android isolada para plataformas externas:
+ * - Executor single-thread dedicado "CapturaPlataformas" (criado sob demanda).
+ * - Instancia dedicada de ML Kit TextRecognizer (nao compartilha textRecognizer da Moto).
+ * - Comparador visual 64x64 (FrameSimilarityGate) para economizar OCR em quadros parados.
+ * - Escala adaptativa por EMA da altura mediana das linhas (~32 px alvo) + 2a passagem 0.9x no mesmo recorte.
+ * - Recicla cada Bitmap entregue ao ML Kit SOMENTE dentro de addOnCompleteListener.
  */
-class AndroidBetaFrameSource(
+class AndroidPlatformFrameSource(
     private val service: AccessibilityService,
+    private val similarityGate: FrameSimilarityGate = FrameSimilarityGate(),
+    private val scalePlanner: AdaptiveScalePlanner = AdaptiveScalePlanner(),
     private val monotonicClock: () -> Long = { SystemClock.elapsedRealtime() },
     private val wallClock: () -> Long = { System.currentTimeMillis() }
-) : BetaFrameCaptureGateway {
+) : PlatformFrameCaptureGateway {
 
     @Volatile
     override var lastScreenshotAtMs: Long = 0L
@@ -430,7 +451,7 @@ class AndroidBetaFrameSource(
 
     private val executorLazy = lazy {
         Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "BetaCaptura").apply { isDaemon = true }
+            Thread(runnable, "CapturaPlataformas").apply { isDaemon = true }
         }
     }
 
@@ -441,34 +462,38 @@ class AndroidBetaFrameSource(
     private fun executor(): ExecutorService = executorLazy.value
     private fun recognizer(): TextRecognizer = recognizerLazy.value
 
+    override fun resetVisualState() {
+        similarityGate.reset()
+    }
+
     override suspend fun captureAndRecognize(
         matchedWindow: WindowResolutionResult.Matched,
         sessionGen: Long,
         extraOverlayScreenRects: List<OcrRect>,
         timeoutMs: Long,
         isStillValid: () -> Boolean
-    ): BetaCaptureOutcome {
-        if (closed.get() || !isStillValid()) return BetaCaptureOutcome.CancelledOrStale
+    ): PlatformCaptureOutcome {
+        if (closed.get() || !isStillValid()) return PlatformCaptureOutcome.CancelledOrStale
 
         val shot = takeSoftwareScreenshot(timeoutMs)
         if (!isStillValid()) {
             if (shot is RawShotResult.Ok && !shot.bitmap.isRecycled) {
                 shot.bitmap.recycle()
             }
-            return BetaCaptureOutcome.CancelledOrStale
+            return PlatformCaptureOutcome.CancelledOrStale
         }
 
         val fullBitmap = when (shot) {
             is RawShotResult.Ok -> shot.bitmap
             is RawShotResult.Failure -> return when (shot.errorCode) {
-                ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> BetaCaptureOutcome.SecureWindow
-                ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> BetaCaptureOutcome.RateLimited
-                else -> BetaCaptureOutcome.Failed("take_screenshot_error_${shot.errorCode}", shot.errorCode)
+                ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> PlatformCaptureOutcome.SecureWindow
+                ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> PlatformCaptureOutcome.RateLimited
+                else -> PlatformCaptureOutcome.Failed("take_screenshot_error_${shot.errorCode}", shot.errorCode)
             }
-            RawShotResult.TimedOut -> return BetaCaptureOutcome.Failed("take_screenshot_timeout")
+            RawShotResult.TimedOut -> return PlatformCaptureOutcome.Failed("take_screenshot_timeout")
         }
 
-        val transform = BetaWindowResolver.computeCropTransform(
+        val transform = PlatformWindowResolver.computeCropTransform(
             windowBounds = matchedWindow.windowBounds,
             screenWidth = matchedWindow.screenWidth,
             screenHeight = matchedWindow.screenHeight,
@@ -477,7 +502,7 @@ class AndroidBetaFrameSource(
         )
         if (transform == null) {
             if (!fullBitmap.isRecycled) fullBitmap.recycle()
-            return BetaCaptureOutcome.Failed("invalid_crop_transform")
+            return PlatformCaptureOutcome.Failed("invalid_crop_transform")
         }
 
         val crop = transform.cropInBitmap
@@ -485,7 +510,7 @@ class AndroidBetaFrameSource(
             Bitmap.createBitmap(fullBitmap, crop.left, crop.top, crop.width, crop.height)
         } catch (e: Throwable) {
             if (!fullBitmap.isRecycled) fullBitmap.recycle()
-            return BetaCaptureOutcome.Failed("crop_failed_${e.javaClass.simpleName}")
+            return PlatformCaptureOutcome.Failed("crop_failed_${e.javaClass.simpleName}")
         }
         if (croppedBitmap !== fullBitmap && !fullBitmap.isRecycled) {
             fullBitmap.recycle()
@@ -493,27 +518,129 @@ class AndroidBetaFrameSource(
 
         if (!isStillValid() || closed.get()) {
             if (!croppedBitmap.isRecycled) croppedBitmap.recycle()
-            return BetaCaptureOutcome.CancelledOrStale
+            return PlatformCaptureOutcome.CancelledOrStale
         }
 
-        // A partir daqui, o ciclo de vida de croppedBitmap pertence EXCLUSIVAMENTE ao addOnCompleteListener do ML Kit.
+        // 1. Pula OCR em quadros praticamente identicos (64x64 tons de cinza) dentro do limite de refresh.
+        val nowMono = monotonicClock()
+        val lumaSignature = runCatching { AndroidBitmapPreprocessor.computeLumaSignature(croppedBitmap) }.getOrNull()
+        if (lumaSignature != null && similarityGate.shouldSkip(
+                windowId = matchedWindow.windowId,
+                exactPackage = matchedWindow.exactPackage,
+                cropWidth = crop.width,
+                cropHeight = crop.height,
+                signature = lumaSignature,
+                nowMonotonicMs = nowMono
+            )
+        ) {
+            if (!croppedBitmap.isRecycled) croppedBitmap.recycle()
+            return PlatformCaptureOutcome.SkippedSimilar
+        }
+
+        // 2. Planejamento adaptativo de escala (alvo ~32 px de altura de texto, retrato 1080 / paisagem 1920, teto 5,2 MP).
+        val plan = scalePlanner.planScale(crop.width, crop.height, matchedWindow.exactPackage)
         val ocrStartMs = monotonicClock()
-        val mlKitText = recognizeAndRecycleOnComplete(croppedBitmap, timeoutMs)
+
+        val pass1Input = runCatching {
+            if (plan.requiresResize) {
+                val scaled = AndroidBitmapPreprocessor.scaleIfNeeded(croppedBitmap, plan.targetWidth, plan.targetHeight)
+                if (scaled !== croppedBitmap) {
+                    scaled
+                } else {
+                    croppedBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: croppedBitmap
+                }
+            } else {
+                croppedBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: croppedBitmap
+            }
+        }.getOrElse {
+            if (!croppedBitmap.isRecycled) croppedBitmap.recycle()
+            return PlatformCaptureOutcome.Failed("pass1_bitmap_failed")
+        }
+        // Se plan.requiresResize criou bitmap intermediario diferente da copia, o GC cuida apenas apos liberar a copia;
+        // mas para nao manter intermediario vivo, reciclamos croppedBitmap somente se nao precisarmos da 2a passagem.
+        val pass1Text = recognizeAndRecycleOnComplete(pass1Input, timeoutMs)
+        var bestLines = if (pass1Text != null) {
+            AdaptiveScalePlanner.unscaleLines(
+                lines = OverlayExclusion.extractLinesFromMlKitText(pass1Text),
+                scale = plan.scale,
+                cropWidth = crop.width,
+                cropHeight = crop.height
+            )
+        } else {
+            emptyList()
+        }
+
+        // 3. Segunda passagem OCR (escala 0.9x relativa) no MESMO recorte quando a 1a nao achou sinal util.
+        var attemptedRetry = false
+        if (isStillValid() && !closed.get() && !AdaptiveScalePlanner.hasQuickOfferSignal(bestLines)) {
+            attemptedRetry = true
+            val retryScale = (plan.scale * AdaptiveScalePlanner.RETRY_SCALE_FACTOR)
+                .coerceIn(AdaptiveScalePlanner.MIN_SCALE, AdaptiveScalePlanner.MAX_SCALE)
+            val retryW = (crop.width * retryScale).roundToInt().coerceAtLeast(1)
+            val retryH = (crop.height * retryScale).roundToInt().coerceAtLeast(1)
+            val pass2Input = runCatching {
+                val scaled = AndroidBitmapPreprocessor.scaleIfNeeded(croppedBitmap, retryW, retryH)
+                if (scaled === croppedBitmap) {
+                    croppedBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: croppedBitmap
+                } else {
+                    scaled
+                }
+            }.getOrNull()
+            if (pass2Input != null) {
+                val pass2Text = recognizeAndRecycleOnComplete(pass2Input, timeoutMs)
+                if (pass2Text != null) {
+                    val pass2Lines = AdaptiveScalePlanner.unscaleLines(
+                        lines = OverlayExclusion.extractLinesFromMlKitText(pass2Text),
+                        scale = retryScale,
+                        cropWidth = crop.width,
+                        cropHeight = crop.height
+                    )
+                    if (AdaptiveScalePlanner.scoreLines(pass2Lines) > AdaptiveScalePlanner.scoreLines(bestLines)) {
+                        bestLines = pass2Lines
+                    }
+                }
+            }
+        }
+
+        // Recorte base nao sera mais usado apos as passagens (cada copia ja foi reciclada no addOnCompleteListener).
+        if (!croppedBitmap.isRecycled && croppedBitmap !== pass1Input) {
+            runCatching { croppedBitmap.recycle() }
+        }
+
         val ocrElapsedMs = (monotonicClock() - ocrStartMs).coerceAtLeast(0L)
-
         if (!isStillValid() || closed.get()) {
-            return BetaCaptureOutcome.CancelledOrStale
+            return PlatformCaptureOutcome.CancelledOrStale
         }
-        if (mlKitText == null) {
-            return BetaCaptureOutcome.Failed("mlkit_ocr_failed_or_timeout")
+        if (pass1Text == null && !attemptedRetry) {
+            return PlatformCaptureOutcome.Failed("mlkit_ocr_failed_or_timeout")
         }
 
-        val rawLines = OverlayExclusion.extractLinesFromMlKitText(mlKitText)
+        // Registra assinatura SOMENTE apos analise concluida (evita congelar frame com erro transitorio).
+        if (lumaSignature != null) {
+            similarityGate.recordAnalyzed(
+                windowId = matchedWindow.windowId,
+                exactPackage = matchedWindow.exactPackage,
+                cropWidth = crop.width,
+                cropHeight = crop.height,
+                signature = lumaSignature,
+                nowMonotonicMs = nowMono
+            )
+        }
+
+        // Atualiza EMA com alturas das linhas reconhecidas em coordenadas do recorte original.
+        if (bestLines.isNotEmpty()) {
+            scalePlanner.updateObservedLineHeights(
+                exactPackage = matchedWindow.exactPackage,
+                lineHeightsInCropPx = bestLines.map { it.box.height }
+            )
+        }
+
         val allOwnOverlays = matchedWindow.ownOverlayScreenRects + extraOverlayScreenRects
         val excludedInCrop = OverlayExclusion.mapScreenRectsToCropOutward(allOwnOverlays, transform)
-        val filtered = OverlayExclusion.filterLines(rawLines, excludedInCrop)
+        val noStatusBarNoise = OverlayExclusion.filterTopStatusBarNoise(bestLines, crop.height).keptLines
+        val filtered = OverlayExclusion.filterLines(noStatusBarNoise, excludedInCrop)
 
-        val observation = BetaScreenObservation(
+        val observation = PlatformScreenObservation(
             sessionGen = sessionGen,
             frameId = frameCounter.incrementAndGet(),
             monotonicMs = monotonicClock(),
@@ -530,7 +657,7 @@ class AndroidBetaFrameSource(
             quality = if (filtered.keptLines.isEmpty()) ObservationQuality.EMPTY else ObservationQuality.GOOD,
             ocrDurationMs = ocrElapsedMs
         )
-        return BetaCaptureOutcome.Success(observation)
+        return PlatformCaptureOutcome.Success(observation)
     }
 
     private sealed class RawShotResult {
@@ -586,8 +713,8 @@ class AndroidBetaFrameSource(
     }
 
     /**
-     * Executa ML Kit garantindo que croppedBitmap seja reciclado EXCLUSIVAMENTE no addOnCompleteListener
-     * (jamais no finally da coroutine sob cancelamento/timeout, evitando crash nativo).
+     * Executa ML Kit garantindo que o Bitmap seja reciclado EXCLUSIVAMENTE no addOnCompleteListener
+     * (evita crash nativo sob cancelamento ou timeout de coroutine).
      */
     private suspend fun recognizeAndRecycleOnComplete(bitmap: Bitmap, timeoutMs: Long): Text? {
         return withTimeoutOrNull(timeoutMs) {
@@ -626,6 +753,7 @@ class AndroidBetaFrameSource(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        similarityGate.reset()
         if (recognizerLazy.isInitialized()) {
             runCatching { recognizerLazy.value.close() }
         }

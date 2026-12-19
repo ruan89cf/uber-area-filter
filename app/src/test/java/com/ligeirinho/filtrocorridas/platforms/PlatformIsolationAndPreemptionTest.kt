@@ -1,4 +1,4 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -13,17 +13,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class BetaIsolationAndPreemptionTest {
+class PlatformIsolationAndPreemptionTest {
 
-    private class FakeOverlaySink : BetaOverlaySink {
+    private class FakeOverlaySink : PlatformOverlaySink {
         val publishCount = AtomicInteger(0)
         val dismissCount = AtomicInteger(0)
-        val lastPublishedCards = mutableListOf<List<TrackedBetaCard>>()
+        val lastPublishedCards = mutableListOf<List<TrackedPlatformCard>>()
         var delayBeforePreCheck: (() -> Unit)? = null
 
         override fun show(
-            cards: List<TrackedBetaCard>,
-            profile: BetaPlatformProfile,
+            cards: List<TrackedPlatformCard>,
+            profile: PlatformProfile,
+            goals: PlatformGoalSnapshot,
             completeness: ParseCompleteness,
             prePublishCheck: () -> Boolean
         ) {
@@ -52,8 +53,8 @@ class BetaIsolationAndPreemptionTest {
     private fun ifoodMatchedWindow(): WindowResolutionResult.Matched = WindowResolutionResult.Matched(
         windowId = 10,
         windowLayer = 5,
-        exactPackage = BetaProfileRegistry.PKG_IFOOD_DRIVER,
-        profile = BetaProfileRegistry.IFOOD_PROFILE,
+        exactPackage = PlatformProfileRegistry.PKG_IFOOD_DRIVER,
+        profile = PlatformProfileRegistry.IFOOD_PROFILE,
         windowBounds = OcrRect(0, 0, 1080, 2400),
         screenWidth = 1080,
         screenHeight = 2400,
@@ -64,22 +65,22 @@ class BetaIsolationAndPreemptionTest {
     @Test
     fun hundredSimulatedPreemptionCancellationsProduceZeroLatePublishes() = runBlocking {
         val clockMs = AtomicLong(10_000L)
-        val store = InMemoryBetaPreferencesStore()
-        val settings = BetaSettings(store, isPlayBuild = false, isDebugBuild = true)
+        val store = InMemoryPlatformPreferencesStore()
+        val settings = PlatformReaderSettings(store)
         settings.setMasterEnabled(true)
-        settings.setPlatformEnabled(BetaPlatformId.IFOOD, true)
+        settings.setPlatformEnabled(PlatformId.IFOOD, true)
 
         val overlay = FakeOverlaySink()
-        val currentPkg = AtomicReference<String?>(BetaProfileRegistry.PKG_IFOOD_DRIVER)
-        lateinit var coordinator: BetaObserverCoordinator
+        val currentPkg = AtomicReference<String?>(PlatformProfileRegistry.PKG_IFOOD_DRIVER)
+        lateinit var coordinator: PlatformObserverCoordinator
 
         for (i in 1..100) {
-            currentPkg.set(BetaProfileRegistry.PKG_IFOOD_DRIVER)
+            currentPkg.set(PlatformProfileRegistry.PKG_IFOOD_DRIVER)
             clockMs.addAndGet(2_500L)
             val captureStarted = CompletableDeferred<Unit>()
             val releaseOcr = CompletableDeferred<Unit>()
 
-            val gateway = object : BetaFrameCaptureGateway {
+            val gateway = object : PlatformFrameCaptureGateway {
                 override val lastScreenshotAtMs: Long = 0L
                 override val lastScreenshotErrorCode: Int = 0
                 override suspend fun captureAndRecognize(
@@ -88,12 +89,12 @@ class BetaIsolationAndPreemptionTest {
                     extraOverlayScreenRects: List<OcrRect>,
                     timeoutMs: Long,
                     isStillValid: () -> Boolean
-                ): BetaCaptureOutcome {
+                ): PlatformCaptureOutcome {
                     captureStarted.complete(Unit)
                     releaseOcr.await()
                     // Mesmo simulando OCR terminando e retornando sucesso tardio,
                     // o coordenador NUNCA pode publicar apos preemptNow!
-                    val obs = BetaScreenObservation(
+                    val obs = PlatformScreenObservation(
                         sessionGen = sessionGen,
                         frameId = i.toLong(),
                         monotonicMs = clockMs.get(),
@@ -107,13 +108,13 @@ class BetaIsolationAndPreemptionTest {
                         cropBounds = matchedWindow.windowBounds,
                         ocrLines = validIfoodLines()
                     )
-                    return BetaCaptureOutcome.Success(obs)
+                    return PlatformCaptureOutcome.Success(obs)
                 }
 
                 override fun close() = Unit
             }
 
-            coordinator = BetaObserverCoordinator(
+            coordinator = PlatformObserverCoordinator(
                 settings = settings,
                 frameSource = gateway,
                 overlay = overlay,
@@ -127,7 +128,7 @@ class BetaIsolationAndPreemptionTest {
                 overlay.delayBeforePreCheck = null
                 val genBefore = coordinator.currentGeneration
                 val job = launch(Dispatchers.Default) {
-                    coordinator.observeOnce(BetaEligibilityContext())
+                    coordinator.observeOnce(PlatformEligibilityContext())
                 }
                 captureStarted.await()
                 currentPkg.set("com.ubercab.driver")
@@ -141,7 +142,7 @@ class BetaIsolationAndPreemptionTest {
                     currentPkg.set("com.app99.driver")
                     coordinator.preemptNow("99_popup_pre_addView_$i")
                 }
-                coordinator.observeOnce(BetaEligibilityContext())
+                coordinator.observeOnce(PlatformEligibilityContext())
             }
         }
 
@@ -151,7 +152,7 @@ class BetaIsolationAndPreemptionTest {
 
     @Test
     fun circuitBreakerTripsOnThreeConsecutiveErrorsAndOnFirstIsolationViolation() = runBlocking {
-        val breaker = BetaCircuitBreaker()
+        val breaker = PlatformCircuitBreaker()
         assertFalse(breaker.isLocked())
         assertFalse(breaker.recordError("timeout_1"))
         assertFalse(breaker.recordError("timeout_2"))
@@ -169,23 +170,23 @@ class BetaIsolationAndPreemptionTest {
         assertTrue(breaker.isLocked())
 
         // Violacao de isolamento trava na 1a ocorrencia!
-        val breaker2 = BetaCircuitBreaker()
+        val breaker2 = PlatformCircuitBreaker()
         assertTrue(breaker2.recordIsolationViolation("cross_package_leak"))
         assertTrue(breaker2.isLocked())
         assertEquals(1, breaker2.getIsolationViolationCount())
 
         // Teste integrado no Coordinator com perfil violando allowAutoActions = true -> trava na 1a vez!
-        val store = InMemoryBetaPreferencesStore()
-        val settings = BetaSettings(store, isPlayBuild = false, isDebugBuild = true)
+        val store = InMemoryPlatformPreferencesStore()
+        val settings = PlatformReaderSettings(store)
         settings.setMasterEnabled(true)
-        settings.setPlatformEnabled(BetaPlatformId.IFOOD, true)
+        settings.setPlatformEnabled(PlatformId.IFOOD, true)
         val overlay = FakeOverlaySink()
-        val badProfile = BetaProfileRegistry.IFOOD_PROFILE.copy(
-            capabilities = BetaProfileRegistry.IFOOD_PROFILE.capabilities.copy(allowAutoActions = true)
+        val badProfile = PlatformProfileRegistry.IFOOD_PROFILE.copy(
+            capabilities = PlatformProfileRegistry.IFOOD_PROFILE.capabilities.copy(allowAutoActions = true)
         )
-        val coord = BetaObserverCoordinator(
+        val coord = PlatformObserverCoordinator(
             settings = settings,
-            frameSource = object : BetaFrameCaptureGateway {
+            frameSource = object : PlatformFrameCaptureGateway {
                 override val lastScreenshotAtMs: Long = 0L
                 override val lastScreenshotErrorCode: Int = 0
                 override suspend fun captureAndRecognize(
@@ -194,17 +195,17 @@ class BetaIsolationAndPreemptionTest {
                     extraOverlayScreenRects: List<OcrRect>,
                     timeoutMs: Long,
                     isStillValid: () -> Boolean
-                ): BetaCaptureOutcome = BetaCaptureOutcome.Failed("should_never_run")
+                ): PlatformCaptureOutcome = PlatformCaptureOutcome.Failed("should_never_run")
                 override fun close() = Unit
             },
             overlay = overlay,
             windowResolver = { _, _ -> ifoodMatchedWindow().copy(profile = badProfile) },
-            currentExactPackageProvider = { BetaProfileRegistry.PKG_IFOOD_DRIVER },
+            currentExactPackageProvider = { PlatformProfileRegistry.PKG_IFOOD_DRIVER },
             monotonicClock = { 5_000L }
         )
-        assertFalse(coord.observeOnce(BetaEligibilityContext()))
+        assertFalse(coord.observeOnce(PlatformEligibilityContext()))
         assertTrue(coord.circuitBreaker.isLocked())
-        assertEquals(BetaCoordinatorState.LOCKED_BY_ERROR, coord.state)
+        assertEquals(PlatformCoordinatorState.LOCKED_BY_ERROR, coord.state)
         assertEquals(0, overlay.publishCount.get())
     }
 
@@ -227,7 +228,7 @@ class BetaIsolationAndPreemptionTest {
         assertEquals(OcrRect(38, 48, 1042, 152), masks[0])
 
         // Duas linhas que estariam no mesmo TextBlock, mas apenas a 1a cruza a mascara!
-        val overlayTextLine = OcrLine("BETA · SOMENTE LEITURA", OcrRect(60, 70, 500, 110))
+        val overlayTextLine = OcrLine("Somente leitura", OcrRect(60, 70, 500, 110))
         val adjacentOfferPriceLine = OcrLine("R$ 16,90", OcrRect(60, 165, 320, 225))
         val filtered = OverlayExclusion.filterLines(
             listOf(overlayTextLine, adjacentOfferPriceLine),
@@ -244,12 +245,12 @@ class BetaIsolationAndPreemptionTest {
 
     @Test
     fun windowResolverEnforcesCaseSensitivityRejectsBubblesPipOcclusionAndCropsBothAxes() {
-        val registry = BetaProfileRegistry.default()
-        val enabled = setOf(BetaPlatformId.INDRIVE, BetaPlatformId.IFOOD)
+        val registry = PlatformProfileRegistry.default()
+        val enabled = setOf(PlatformId.INDRIVE, PlatformId.IFOOD)
         val ownPkg = "com.ligeirinho.filtrocorridas"
 
         // 1. Wrong case ("sinet.startup.indriver") rejeitado!
-        val wrongCase = BetaWindowResolver.resolveFromSnapshots(
+        val wrongCase = PlatformWindowResolver.resolveFromSnapshots(
             windows = listOf(
                 WindowSnapshot(1, WindowSnapshot.TYPE_APPLICATION, 5, "sinet.startup.indriver", OcrRect(0, 0, 1080, 2400))
             ),
@@ -259,14 +260,14 @@ class BetaIsolationAndPreemptionTest {
             registry = registry,
             enabledPlatforms = enabled
         )
-        assertTrue(wrongCase is WindowResolutionResult.NoEligibleBetaWindow)
+        assertTrue(wrongCase is WindowResolutionResult.NoEligiblePlatformWindow)
 
         // 2. Bolha quadrada (type != TYPE_APPLICATION, w == h) e janela <= 120 px e PiP rejeitadas!
-        val filteredOut = BetaWindowResolver.resolveFromSnapshots(
+        val filteredOut = PlatformWindowResolver.resolveFromSnapshots(
             windows = listOf(
-                WindowSnapshot(1, WindowSnapshot.TYPE_SYSTEM, 10, BetaProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(100, 100, 300, 300)),
-                WindowSnapshot(2, WindowSnapshot.TYPE_APPLICATION, 9, BetaProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(0, 0, 1080, 120)),
-                WindowSnapshot(3, WindowSnapshot.TYPE_APPLICATION, 8, BetaProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(600, 1600, 1050, 2200), isInPictureInPicture = true)
+                WindowSnapshot(1, WindowSnapshot.TYPE_SYSTEM, 10, PlatformProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(100, 100, 300, 300)),
+                WindowSnapshot(2, WindowSnapshot.TYPE_APPLICATION, 9, PlatformProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(0, 0, 1080, 120)),
+                WindowSnapshot(3, WindowSnapshot.TYPE_APPLICATION, 8, PlatformProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(600, 1600, 1050, 2200), isInPictureInPicture = true)
             ),
             screenWidth = 1080,
             screenHeight = 2400,
@@ -274,12 +275,12 @@ class BetaIsolationAndPreemptionTest {
             registry = registry,
             enabledPlatforms = enabled
         )
-        assertTrue(filteredOut is WindowResolutionResult.NoEligibleBetaWindow)
+        assertTrue(filteredOut is WindowResolutionResult.NoEligiblePlatformWindow)
 
         // 3. Janela da Uber visivel -> PreemptedByStableDriver imediato!
-        val uberVisible = BetaWindowResolver.resolveFromSnapshots(
+        val uberVisible = PlatformWindowResolver.resolveFromSnapshots(
             windows = listOf(
-                WindowSnapshot(1, WindowSnapshot.TYPE_APPLICATION, 5, BetaProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(0, 0, 1080, 2400)),
+                WindowSnapshot(1, WindowSnapshot.TYPE_APPLICATION, 5, PlatformProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(0, 0, 1080, 2400)),
                 WindowSnapshot(2, WindowSnapshot.TYPE_APPLICATION, 10, "com.ubercab.driver", OcrRect(0, 1200, 1080, 2300))
             ),
             screenWidth = 1080,
@@ -291,9 +292,9 @@ class BetaIsolationAndPreemptionTest {
         assertTrue(uberVisible is WindowResolutionResult.PreemptedByStableDriver)
 
         // 4. Janela ocluida por dialogo de sistema cobrindo o centro -> AmbiguousOrOccluded!
-        val occluded = BetaWindowResolver.resolveFromSnapshots(
+        val occluded = PlatformWindowResolver.resolveFromSnapshots(
             windows = listOf(
-                WindowSnapshot(1, WindowSnapshot.TYPE_APPLICATION, 5, BetaProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(0, 0, 1080, 2400)),
+                WindowSnapshot(1, WindowSnapshot.TYPE_APPLICATION, 5, PlatformProfileRegistry.PKG_IFOOD_DRIVER, OcrRect(0, 0, 1080, 2400)),
                 WindowSnapshot(2, WindowSnapshot.TYPE_SYSTEM, 20, "com.android.systemui", OcrRect(100, 800, 980, 1600))
             ),
             screenWidth = 1080,
@@ -305,7 +306,7 @@ class BetaIsolationAndPreemptionTest {
         assertTrue(occluded is WindowResolutionResult.AmbiguousOrOccluded)
 
         // 5. Intersecao em AMBOS X e Y mesmo em janela com largura FULL (split vertical / overscan)!
-        val transform = BetaWindowResolver.computeCropTransform(
+        val transform = PlatformWindowResolver.computeCropTransform(
             windowBounds = OcrRect(-20, 1200, 1100, 2460), // largura FULL passando dos limites!
             screenWidth = 1080,
             screenHeight = 2400,
@@ -316,16 +317,16 @@ class BetaIsolationAndPreemptionTest {
     }
 
     @Test
-    fun staticSourceVerificationProvesZeroForbiddenImportsInBetaPackage() {
+    fun staticSourceVerificationProvesZeroForbiddenImportsInPlatformsPackage() {
         val candidates = listOf(
-            File("src/main/java/com/ligeirinho/filtrocorridas/beta"),
-            File("app/src/main/java/com/ligeirinho/filtrocorridas/beta")
+            File("src/main/java/com/ligeirinho/filtrocorridas/platforms"),
+            File("app/src/main/java/com/ligeirinho/filtrocorridas/platforms")
         )
-        val betaDir = candidates.firstOrNull { it.exists() && it.isDirectory }
-            ?: error("Diretorio beta/ nao encontrado a partir de ${File(".").absolutePath}")
+        val pkgDir = candidates.firstOrNull { it.exists() && it.isDirectory }
+            ?: error("Diretorio platforms/ nao encontrado a partir de ${File(".").absolutePath}")
 
-        val ktFiles = betaDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
-        assertTrue("Esperado >= 6 arquivos Kotlin em beta/, encontrados ${ktFiles.size}", ktFiles.size >= 6)
+        val ktFiles = pkgDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        assertTrue("Esperado >= 9 arquivos Kotlin em platforms/, encontrados ${ktFiles.size}", ktFiles.size >= 9)
 
         val forbiddenTokens = listOf(
             "ServiceTaps",
@@ -355,7 +356,6 @@ class BetaIsolationAndPreemptionTest {
             val lines = file.readLines()
             lines.forEachIndexed { idx, line ->
                 val trimmed = line.trim()
-                // Verifica imports e codigo executavel (ignora comentarios KDoc/linha)
                 if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) return@forEachIndexed
                 for (token in forbiddenTokens) {
                     if (Regex("""\b${Regex.escape(token)}\b""").containsMatchIn(trimmed)) {
@@ -364,6 +364,18 @@ class BetaIsolationAndPreemptionTest {
                 }
             }
         }
-        assertTrue("Violacoes de isolamento em beta/:\n${violations.joinToString("\n")}", violations.isEmpty())
+        assertTrue("Violacoes de isolamento em platforms/:\n${violations.joinToString("\n")}", violations.isEmpty())
+
+        // Garante zero mencoes ao nome de concorrente (construido em runtime para nao disparar o proprio scan)
+        val bannedBrand = "gi" + "gu"
+        val appSrcRoot = listOf(File("src"), File("app/src")).first { it.exists() && it.isDirectory }
+        val brandHits = mutableListOf<String>()
+        for (file in appSrcRoot.walkTopDown().filter { it.isFile }) {
+            val content = runCatching { file.readText() }.getOrDefault("")
+            if (content.contains(bannedBrand, ignoreCase = true)) {
+                brandHits.add(file.path)
+            }
+        }
+        assertTrue("Nome de concorrente encontrado em: ${brandHits.joinToString(", ")}", brandHits.isEmpty())
     }
 }

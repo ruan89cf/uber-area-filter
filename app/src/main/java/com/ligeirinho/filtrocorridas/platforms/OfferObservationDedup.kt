@@ -1,12 +1,12 @@
-package com.ligeirinho.filtrocorridas.beta
+package com.ligeirinho.filtrocorridas.platforms
 
 import kotlin.math.abs
 
 /**
- * Chave composta de identidade de um cartao BETA ativo na tela.
+ * Chave composta de identidade de um cartao somente leitura ativo na tela.
  * Preco e ETA sao revisoes possiveis do mesmo cartao e NAO fazem parte da chave.
  */
-data class BetaCardKey(
+data class OfferCardKey(
     val sessionGen: Long,
     val windowId: Int,
     val exactPackage: String,
@@ -16,31 +16,31 @@ data class BetaCardKey(
     val cardSlotBucket: Int
 )
 
-enum class BetaCardEventType {
+enum class OfferCardEventType {
     NEW_OFFER,
     UPDATED_PRICE,
     UPDATED_ENRICHED
 }
 
-data class TrackedBetaCard(
+data class TrackedPlatformCard(
     val instanceId: Long,
-    val key: BetaCardKey,
-    val offer: BetaCardOffer,
+    val key: OfferCardKey,
+    val offer: PlatformCardOffer,
     val firstSeenMs: Long,
     val lastSeenMs: Long,
     val revision: Int
 )
 
-data class BetaCardEvent(
-    val type: BetaCardEventType,
+data class OfferCardEvent(
+    val type: OfferCardEventType,
     val instanceId: Long,
-    val card: TrackedBetaCard,
-    val previousOffer: BetaCardOffer? = null
+    val card: TrackedPlatformCard,
+    val previousOffer: PlatformCardOffer? = null
 )
 
 data class DedupFrameDecision(
-    val activeCards: List<TrackedBetaCard>,
-    val events: List<BetaCardEvent>,
+    val activeCards: List<TrackedPlatformCard>,
+    val events: List<OfferCardEvent>,
     val shouldShowOverlay: Boolean,
     val shouldHideOverlay: Boolean,
     val clearedInstanceIds: List<Long>,
@@ -48,7 +48,7 @@ data class DedupFrameDecision(
 )
 
 /**
- * Maquina de estados pura em Kotlin para deduplicacao e ciclo de vida de cartoes BETA.
+ * Maquina de estados pura em Kotlin para deduplicacao e ciclo de vida de cartoes somente leitura.
  *
  * Contratos garantidos:
  * (a) Alteracao de preco em centavos (>= 5 centavos) atualiza o mesmo cartao in-place (mesmo instanceId).
@@ -57,13 +57,13 @@ data class DedupFrameDecision(
  * (d) Oferta identica que retorna apos desaparecimento confirmado e emitida como NOVA oferta (novo instanceId).
  * (e) Falha isolada de OCR ou quadro vazio oculta o overlay sem destruir a identidade nem gerar duplicata no retorno.
  */
-class BetaObservationDedup(
+class OfferObservationDedup(
     private val priceUpdateThresholdCents: Int = DEFAULT_PRICE_UPDATE_THRESHOLD_CENTS,
     private val absentFramesToExpire: Int = DEFAULT_ABSENT_FRAMES_TO_EXPIRE,
     private val slotBucketHeightPx: Int = DEFAULT_SLOT_BUCKET_HEIGHT_PX
 ) {
     private data class ActiveEntry(
-        var tracked: TrackedBetaCard,
+        var tracked: TrackedPlatformCard,
         var consecutiveAbsentValidFrames: Int = 0
     )
 
@@ -71,9 +71,9 @@ class BetaObservationDedup(
     private var activeSessionGen: Long? = null
     private var activeWindowId: Int? = null
     private var activeExactPackage: String? = null
-    private val entries = LinkedHashMap<BetaCardKey, ActiveEntry>()
+    private val entries = LinkedHashMap<OfferCardKey, ActiveEntry>()
 
-    fun activeCardsSnapshot(): List<TrackedBetaCard> = entries.values.map { it.tracked }
+    fun activeCardsSnapshot(): List<TrackedPlatformCard> = entries.values.map { it.tracked }
 
     fun resetAll(): List<Long> {
         val cleared = entries.values.map { it.tracked.instanceId }
@@ -88,8 +88,8 @@ class BetaObservationDedup(
     }
 
     fun processFrame(
-        observation: BetaScreenObservation,
-        extraction: BetaExtractionResult
+        observation: PlatformScreenObservation,
+        extraction: PlatformExtractionResult
     ): DedupFrameDecision {
         val clearedIds = mutableListOf<Long>()
 
@@ -161,8 +161,8 @@ class BetaObservationDedup(
         }
 
         // 5. Quadro valido com >= 1 oferta.
-        val events = mutableListOf<BetaCardEvent>()
-        val matchedKeys = HashSet<BetaCardKey>()
+        val events = mutableListOf<OfferCardEvent>()
+        val matchedKeys = HashSet<OfferCardKey>()
         val nowMs = observation.monotonicMs
 
         for (offer in extraction.offers) {
@@ -170,7 +170,7 @@ class BetaObservationDedup(
             val existingPair = findMatchingEntry(computedKey, offer, matchedKeys)
 
             if (existingPair == null) {
-                val tracked = TrackedBetaCard(
+                val tracked = TrackedPlatformCard(
                     instanceId = nextInstanceId++,
                     key = computedKey,
                     offer = offer,
@@ -180,7 +180,7 @@ class BetaObservationDedup(
                 )
                 entries[computedKey] = ActiveEntry(tracked = tracked, consecutiveAbsentValidFrames = 0)
                 matchedKeys.add(computedKey)
-                events.add(BetaCardEvent(BetaCardEventType.NEW_OFFER, tracked.instanceId, tracked))
+                events.add(OfferCardEvent(OfferCardEventType.NEW_OFFER, tracked.instanceId, tracked))
             } else {
                 val (existingKey, entry) = existingPair
                 matchedKeys.add(existingKey)
@@ -198,7 +198,7 @@ class BetaObservationDedup(
                             revision = entry.tracked.revision + 1
                         )
                         entry.tracked = updated
-                        events.add(BetaCardEvent(BetaCardEventType.UPDATED_PRICE, updated.instanceId, updated, prevOffer))
+                        events.add(OfferCardEvent(OfferCardEventType.UPDATED_PRICE, updated.instanceId, updated, prevOffer))
                     }
                     enriched -> {
                         val updated = entry.tracked.copy(
@@ -207,7 +207,7 @@ class BetaObservationDedup(
                             revision = entry.tracked.revision + 1
                         )
                         entry.tracked = updated
-                        events.add(BetaCardEvent(BetaCardEventType.UPDATED_ENRICHED, updated.instanceId, updated, prevOffer))
+                        events.add(OfferCardEvent(OfferCardEventType.UPDATED_ENRICHED, updated.instanceId, updated, prevOffer))
                     }
                     else -> {
                         entry.tracked = entry.tracked.copy(lastSeenMs = nowMs)
@@ -243,7 +243,7 @@ class BetaObservationDedup(
         )
     }
 
-    private fun buildKey(observation: BetaScreenObservation, offer: BetaCardOffer): BetaCardKey {
+    private fun buildKey(observation: PlatformScreenObservation, offer: PlatformCardOffer): OfferCardKey {
         val routeAnchor = buildRouteAnchor(offer)
         val slotBucket = when {
             offer.explicitOrderId != null -> 0
@@ -254,7 +254,7 @@ class BetaObservationDedup(
                 offer.cardIndex
             }
         }
-        return BetaCardKey(
+        return OfferCardKey(
             sessionGen = observation.sessionGen,
             windowId = observation.windowId,
             exactPackage = observation.exactPackage,
@@ -265,9 +265,9 @@ class BetaObservationDedup(
         )
     }
 
-    private fun buildRouteAnchor(offer: BetaCardOffer): String {
-        val pickup = offer.pickupSummary?.let { BetaTextParsing.normalizeAnchor(it) }.orEmpty()
-        val dropoff = offer.dropoffSummary?.let { BetaTextParsing.normalizeAnchor(it) }.orEmpty()
+    private fun buildRouteAnchor(offer: PlatformCardOffer): String {
+        val pickup = offer.pickupSummary?.let { PlatformTextParsing.normalizeAnchor(it) }.orEmpty()
+        val dropoff = offer.dropoffSummary?.let { PlatformTextParsing.normalizeAnchor(it) }.orEmpty()
         if (pickup.isNotEmpty() || dropoff.isNotEmpty()) {
             return "$pickup->$dropoff|n=${offer.orderCount}"
         }
@@ -276,10 +276,10 @@ class BetaObservationDedup(
     }
 
     private fun findMatchingEntry(
-        computedKey: BetaCardKey,
-        offer: BetaCardOffer,
-        alreadyMatched: Set<BetaCardKey>
-    ): Pair<BetaCardKey, ActiveEntry>? {
+        computedKey: OfferCardKey,
+        offer: PlatformCardOffer,
+        alreadyMatched: Set<OfferCardKey>
+    ): Pair<OfferCardKey, ActiveEntry>? {
         val direct = entries[computedKey]
         if (direct != null && computedKey !in alreadyMatched) {
             return computedKey to direct
@@ -316,7 +316,7 @@ class BetaObservationDedup(
         return null
     }
 
-    private fun hasPriceUpdate(prev: BetaCardOffer, curr: BetaCardOffer): Boolean {
+    private fun hasPriceUpdate(prev: PlatformCardOffer, curr: PlatformCardOffer): Boolean {
         val p1 = prev.payout.primaryCents
         val p2 = curr.payout.primaryCents
         if (p1 == null && p2 != null) return true
@@ -327,7 +327,7 @@ class BetaObservationDedup(
         return false
     }
 
-    private fun isProgressiveUpgrade(prev: BetaCardOffer, curr: BetaCardOffer): Boolean {
+    private fun isProgressiveUpgrade(prev: PlatformCardOffer, curr: PlatformCardOffer): Boolean {
         if (prev.duration.effectiveTotalSeconds == null && curr.duration.effectiveTotalSeconds != null) return true
         if (prev.distance.effectiveTotalMeters == null && curr.distance.effectiveTotalMeters != null) return true
         if (prev.completeness == ParseCompleteness.PARTIAL_USABLE && curr.completeness == ParseCompleteness.COMPLETE) return true

@@ -1,7 +1,7 @@
 package com.ligeirinho.filtrocorridas
 
 import android.accessibilityservice.AccessibilityService
-import com.ligeirinho.filtrocorridas.beta.OcrRect
+import com.ligeirinho.filtrocorridas.platforms.OcrRect
 import com.ligeirinho.filtrocorridas.engine.ParsedRideOffer
 import com.ligeirinho.filtrocorridas.service.QuietUberProbeGuard
 import org.junit.Assert.assertEquals

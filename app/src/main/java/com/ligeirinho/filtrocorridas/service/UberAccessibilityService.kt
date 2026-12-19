@@ -82,16 +82,17 @@ import com.ligeirinho.filtrocorridas.storage.ConfigRepository
 import com.ligeirinho.filtrocorridas.ui.FavoritesActivity
 import com.ligeirinho.filtrocorridas.account.AccountGate
 import com.ligeirinho.filtrocorridas.account.UsageTelemetry
-import com.ligeirinho.filtrocorridas.beta.AndroidBetaFrameSource
-import com.ligeirinho.filtrocorridas.beta.BetaEligibilityContext
-import com.ligeirinho.filtrocorridas.beta.BetaObservationOverlay
-import com.ligeirinho.filtrocorridas.beta.BetaObserverCoordinator
-import com.ligeirinho.filtrocorridas.beta.BetaPlatformId
-import com.ligeirinho.filtrocorridas.beta.BetaProfileRegistry
-import com.ligeirinho.filtrocorridas.beta.BetaSettings
-import com.ligeirinho.filtrocorridas.beta.BetaTelemetrySink
-import com.ligeirinho.filtrocorridas.beta.BetaWindowResolver
-import com.ligeirinho.filtrocorridas.beta.WindowResolutionResult
+import com.ligeirinho.filtrocorridas.platforms.AndroidPlatformFrameSource
+import com.ligeirinho.filtrocorridas.platforms.PlatformEligibilityContext
+import com.ligeirinho.filtrocorridas.platforms.PlatformGoalSnapshot
+import com.ligeirinho.filtrocorridas.platforms.PlatformId
+import com.ligeirinho.filtrocorridas.platforms.PlatformObserverCoordinator
+import com.ligeirinho.filtrocorridas.platforms.PlatformOverlayCard
+import com.ligeirinho.filtrocorridas.platforms.PlatformProfileRegistry
+import com.ligeirinho.filtrocorridas.platforms.PlatformReaderSettings
+import com.ligeirinho.filtrocorridas.platforms.PlatformTelemetrySink
+import com.ligeirinho.filtrocorridas.platforms.PlatformWindowResolver
+import com.ligeirinho.filtrocorridas.platforms.WindowResolutionResult
 import com.ligeirinho.filtrocorridas.voice.OfflineVoiceListener
 import com.ligeirinho.filtrocorridas.voice.RouteAlertPlayer
 import com.ligeirinho.filtrocorridas.voice.VoiceCommandParser
@@ -246,9 +247,9 @@ class UberAccessibilityService : AccessibilityService() {
     private var voiceHandledFingerprint: String = ""
     private var voiceHandledAt: Long = 0L
 
-    // Sandbox BETA (somente observacao, 100% lazy e isolado da camada estavel Moto)
-    private val betaSettingsLazy = lazy { BetaSettings(this) }
-    @Volatile private var betaCoordinator: BetaObserverCoordinator? = null
+    // Leitor isolado de outras plataformas (somente observacao, 100% lazy e sem interferir em Uber/99 Moto)
+    private val betaSettingsLazy = lazy { PlatformReaderSettings(this) }
+    @Volatile private var betaCoordinator: PlatformObserverCoordinator? = null
 
     // Telemetria agregada zero-PII (O(1) local) e guarda de mustUpdate em corrida ativa
     private var lastTelemetryOnlineTickAt: Long = 0L
@@ -1034,7 +1035,7 @@ class UberAccessibilityService : AccessibilityService() {
                                 betaSettings.isMasterEnabled() &&
                                 betaSettings.getEnabledPlatforms().isNotEmpty()
                             ) {
-                                val eligibility = BetaEligibilityContext(
+                                val eligibility = PlatformEligibilityContext(
                                     serviceEnabled = config.isEnabled,
                                     licenseValid = AccountGate.isLicensed(applicationContext),
                                     screenInteractive = powerManager?.isInteractive != false,
@@ -1092,7 +1093,7 @@ class UberAccessibilityService : AccessibilityService() {
         val frameStartedAt = System.currentTimeMillis()
         val ownBannerRange = QuietUberProbeGuard.mergeExclusionVerticalRange(
             stableRange = overlayManager.visibleBannerVerticalRange(),
-            betaExclusionRects = betaCoordinator?.currentBetaOverlayExclusionRects().orEmpty()
+            betaExclusionRects = betaCoordinator?.currentOverlayExclusionRects().orEmpty()
         )
         val bitmap = captureScreenBitmapWithBetaCooldownRetry() ?: return
         val visionText: Text
@@ -4336,7 +4337,7 @@ class UberAccessibilityService : AccessibilityService() {
         lastScreenshotErrorCode = 0
         val ownBannerRange = QuietUberProbeGuard.mergeExclusionVerticalRange(
             stableRange = overlayManager.visibleBannerVerticalRange(),
-            betaExclusionRects = betaCoordinator?.currentBetaOverlayExclusionRects().orEmpty()
+            betaExclusionRects = betaCoordinator?.currentOverlayExclusionRects().orEmpty()
         )
         val bitmap = captureScreenBitmapWithBetaCooldownRetry()
         if (bitmap == null) {
@@ -5632,15 +5633,7 @@ class UberAccessibilityService : AccessibilityService() {
         ConfigRepository.appendLog("[$time] $message", applicationContext)
     }
 
-    private fun betaPlatformTelemetryKey(id: BetaPlatformId): String = when (id) {
-        BetaPlatformId.IFOOD -> "ifood_beta"
-        BetaPlatformId.INDRIVE -> "indrive_beta"
-        BetaPlatformId.KEETA -> "keeta_beta"
-        BetaPlatformId.URBANO_NORTE -> "urbano_norte_beta"
-        BetaPlatformId.LADY_DRIVER -> "lady_driver_beta"
-        BetaPlatformId.MACHINE_WL -> "machine_wl_beta"
-        BetaPlatformId.FABRICA704_WL -> "fabrica704_wl_beta"
-    }
+    private fun betaPlatformTelemetryKey(id: PlatformId): String = id.telemetryKey
 
     private fun resolveTopNonOverlayExactPackageForBeta(): String? {
         val ownPkg = packageName
@@ -5650,7 +5643,7 @@ class UberAccessibilityService : AccessibilityService() {
             val pkg = runCatching { win.root?.packageName?.toString() }.getOrNull() ?: continue
             if (pkg == ownPkg && win.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue
             win.getBoundsInScreen(rect)
-            if (rect.width() <= 0 || rect.height() <= BetaWindowResolver.MIN_WINDOW_HEIGHT_PX) continue
+            if (rect.width() <= 0 || rect.height() <= PlatformWindowResolver.MIN_WINDOW_HEIGHT_PX) continue
             if (win.isInPictureInPictureMode) continue
             if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION && rect.width() == rect.height()) continue
             return pkg
@@ -5658,11 +5651,36 @@ class UberAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun ensureBetaCoordinator(): BetaObserverCoordinator {
+    private fun buildPlatformGoalSnapshot(cfg: FilterConfig?): PlatformGoalSnapshot {
+        if (cfg == null) return PlatformGoalSnapshot()
+        return PlatformGoalSnapshot(
+            filterByMinPriceEnabled = cfg.filterByMinPriceEnabled,
+            minRidePrice = cfg.minRidePrice,
+            filterByPricePerKmEnabled = cfg.filterByPricePerKmEnabled,
+            minPricePerKm = cfg.minPricePerKm,
+            filterByHourlyRateEnabled = cfg.filterByHourlyRateEnabled,
+            minHourlyRate = cfg.minHourlyRate,
+            useNetHourlyRate = cfg.useNetHourlyRate,
+            filterByRatingEnabled = cfg.filterByRatingEnabled,
+            minRating = cfg.minRating,
+            filterByPickupDistEnabled = cfg.filterByPickupDistEnabled,
+            maxPickupDistanceKm = cfg.maxPickupDistanceKm,
+            filterByTotalDistEnabled = cfg.filterByTotalDistEnabled,
+            maxTotalDistanceKm = cfg.maxTotalDistanceKm,
+            fuelCostEnabled = cfg.fuelCostEnabled,
+            fuelPricePerUnit = cfg.fuelPricePerUnit,
+            kmPerUnit = cfg.kmPerUnit,
+            showProfitMarginPct = cfg.showProfitMarginPct,
+            darkThemeEnabled = cfg.darkThemeEnabled,
+            colorBlindMode = cfg.colorBlindMode
+        )
+    }
+
+    private fun ensureBetaCoordinator(): PlatformObserverCoordinator {
         betaCoordinator?.let { return it }
-        val telemetrySink = object : BetaTelemetrySink {
-            override fun onBetaObservation(
-                platformId: BetaPlatformId,
+        val telemetrySink = object : PlatformTelemetrySink {
+            override fun onPlatformObservation(
+                platformId: PlatformId,
                 parseOk: Boolean,
                 incomplete: Boolean,
                 hadError: Boolean,
@@ -5683,16 +5701,16 @@ class UberAccessibilityService : AccessibilityService() {
             }
         }
         val settings = betaSettingsLazy.value
-        val frameSource = AndroidBetaFrameSource(this)
-        val betaOverlay = BetaObservationOverlay(this)
-        val created = BetaObserverCoordinator(
+        val frameSource = AndroidPlatformFrameSource(this)
+        val platformOverlay = PlatformOverlayCard(this)
+        val created = PlatformObserverCoordinator(
             settings = settings,
-            registry = BetaProfileRegistry.default(),
-            extractors = BetaObserverCoordinator.defaultExtractors(),
+            registry = PlatformProfileRegistry.default(),
+            extractors = PlatformObserverCoordinator.defaultExtractors(),
             frameSource = frameSource,
-            overlay = betaOverlay,
+            overlay = platformOverlay,
             windowResolver = { reg, enabled ->
-                when (val resolved = BetaWindowResolver.resolveFromService(this, reg, enabled)) {
+                when (val resolved = PlatformWindowResolver.resolveFromService(this, reg, enabled)) {
                     is WindowResolutionResult.Matched -> {
                         val stableRects = if (::overlayManager.isInitialized) {
                             overlayManager.currentOverlayExclusionRects()
@@ -5706,6 +5724,7 @@ class UberAccessibilityService : AccessibilityService() {
                 }
             },
             currentExactPackageProvider = { resolveTopNonOverlayExactPackageForBeta() },
+            goalsProvider = { buildPlatformGoalSnapshot(runCatching { configRepository.load() }.getOrNull()) },
             telemetry = telemetrySink
         )
         betaCoordinator = created
@@ -5713,14 +5732,13 @@ class UberAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Protecao contra o cooldown fisico de 1 s do Android `takeScreenshot` quando a camada BETA acabou de
-     * capturar uma tela e a Uber/99 assumiu o primeiro plano logo em seguida. Quando BETA esta desligada
-     * (`lastBetaScreenshotAtMs == 0L`), devolve `null` imediatamente com zero atraso e zero alteracao na Moto.
+     * Protecao contra o cooldown fisico de 1 s do Android `takeScreenshot` quando a leitura de outras
+     * plataformas acabou de capturar uma tela e a Uber/99 assumiu o primeiro plano logo em seguida.
      */
     private suspend fun captureScreenBitmapWithBetaCooldownRetry(): Bitmap? {
         val first = captureScreenBitmap()
         if (first != null) return first
-        val lastBetaAt = betaCoordinator?.lastBetaScreenshotAtMs ?: 0L
+        val lastBetaAt = betaCoordinator?.lastScreenshotAtMs ?: 0L
         if (QuietUberProbeGuard.shouldRetryMotoCaptureAfterBetaCooldown(
                 nowMs = System.currentTimeMillis(),
                 lastBetaScreenshotAtMs = lastBetaAt,
