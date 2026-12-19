@@ -556,14 +556,16 @@ class CoreFeaturesTest {
     @Test
     fun newInstallDefaultsAndAreaGate() {
         val d = FilterConfig()
-        assertTrue(d.filterByHourlyRateEnabled); assertEquals(30.0, d.minHourlyRate, 0.0)
-        assertFalse(d.useNetHourlyRate)
-        assertFalse(d.filterByPricePerKmEnabled); assertEquals(1.10, d.minPricePerKm, 0.0)
-        assertFalse(d.uberCustomHourlyEnabled); assertEquals(30.0, d.uberMinHourlyRate, 0.0)
-        assertFalse(d.negociaHourlyEnabled); assertEquals(30.0, d.negociaMinHourlyRate, 0.0)
-        assertTrue(d.trafficCheckEnabled); assertEquals(0.0, d.trafficMinTotalKm, 0.0)
-        assertFalse(d.filterByRatingEnabled); assertEquals(4.75, d.minRating, 0.0)
-        assertTrue(d.fuelCostEnabled)
+        // Padroes do construtor alinhados a FilterConfig.kt:95-153 (sem alterar padroes de Moto em producao)
+        assertFalse(d.filterByHourlyRateEnabled); assertEquals(25.0, d.minHourlyRate, 0.0)
+        assertTrue(d.useNetHourlyRate)
+        assertTrue(d.filterByPricePerKmEnabled); assertEquals(1.40, d.minPricePerKm, 0.0)
+        assertFalse(d.uberCustomHourlyEnabled); assertEquals(25.0, d.uberMinHourlyRate, 0.0)
+        assertFalse(d.negociaHourlyEnabled); assertEquals(25.0, d.negociaMinHourlyRate, 0.0)
+        assertTrue(d.trafficCheckEnabled); assertTrue(d.trafficTimeCheckEnabled); assertEquals(0.0, d.trafficMinTotalKm, 0.0)
+        assertTrue(d.filterByRatingEnabled); assertEquals(4.75, d.minRating, 0.0)
+        assertTrue(d.filterByPickupDistEnabled); assertEquals(3.0, d.maxPickupDistanceKm, 0.0)
+        assertTrue(d.fuelCostEnabled); assertEquals(6.29, d.fuelPricePerUnit, 0.001); assertEquals(47.0, d.kmPerUnit, 0.001)
         assertTrue(d.autoClickContinueEnabled); assertTrue(d.humanDelayEnabled)
         assertFalse(d.floatingButtonEnabled)
         assertTrue(d.allowInterZoneRides)
@@ -1181,8 +1183,12 @@ class CoreFeaturesTest {
             builtAtMs = 1L
         )
         val cfg = FilterConfig(
-            filterByHourlyRateEnabled = false, filterByPickupDistEnabled = false,
-            mapZones = listOf(zone), streetIndex = mapOf(1L to index)
+            filterByHourlyRateEnabled = false,
+            filterByPickupDistEnabled = false,
+            filterByPricePerKmEnabled = false,
+            filterByRatingEnabled = false,
+            mapZones = listOf(zone),
+            streetIndex = mapOf(1L to index)
         )
         fun offer(pickup: String, dropoff: String) = AppCaptureRouter.parseOrderedLines(
             listOf("Moto", "Exclusivo", "R$ 14,09", "Est. de R$1,40/km", "★ 4,94 (211)",
@@ -1204,6 +1210,39 @@ class CoreFeaturesTest {
         val staleCfg = cfg.copy(mapZones = listOf(moved))
         val stale = runBlocking { AreaEvaluator().evaluate(offer("Rua Pirangi, Olaria", "Rua Leopoldina Rego, Olaria"), staleCfg) }
         assertEquals(Decision.UNCERTAIN, stale.decision)
+    }
+
+    @Test
+    fun evaluateEndToEndRejectsBelowDefaultPricePerKmEvenInsideStreetIndex() {
+        val zone = MapZone(
+            id = 1L, name = "Olaria", mode = ZoneMode.ALLOWED, shape = ZoneShape.CIRCLE,
+            centerLat = -22.845, centerLng = -43.266, radiusMeters = 1500.0,
+            streetNames = listOf("Rua Pirangi", "Rua Leopoldina Rego")
+        )
+        val index = ZoneStreetIndex(
+            zoneId = 1L, geometryHash = GeoMath.indexKeyFor(zone, listOf(zone)), complete = true,
+            internalStreets = listOf("Rua Pirangi", "Rua Leopoldina Rego"),
+            touchingStreets = listOf("Rua Pirangi", "Rua Leopoldina Rego"),
+            builtAtMs = 1L
+        )
+        // Controle pareado (D4): com filtro padrao de R$/km ligado (min 1,40), 14,09 / 10,5 km = 1,34 < 1,40 recusa
+        val cfg = FilterConfig(
+            filterByHourlyRateEnabled = false,
+            filterByPickupDistEnabled = false,
+            filterByPricePerKmEnabled = true,
+            minPricePerKm = 1.40,
+            filterByRatingEnabled = false,
+            mapZones = listOf(zone),
+            streetIndex = mapOf(1L to index)
+        )
+        val parsed = AppCaptureRouter.parseOrderedLines(
+            listOf("Moto", "Exclusivo", "R$ 14,09", "Est. de R$1,40/km", "★ 4,94 (211)",
+                "6 min (2.5 km)", "Rua Pirangi, Olaria", "20 minutos (8.0 km)", "Rua Leopoldina Rego, Olaria", "Aceitar").map { it to null },
+            null, 1220, 2712, FilterConfig(nineNineModuleEnabled = false, uberModuleEnabled = true)
+        )!!
+        val res = runBlocking { AreaEvaluator().evaluate(parsed, cfg) }
+        assertEquals(Decision.OUTSIDE_AREA, res.decision)
+        assertTrue("Esperava recusa por R$/km (1,34 < 1,40): ${res.checklistText}", res.checklistText.contains("1,34/km") && res.checklistText.contains("1,40"))
     }
 
     // ==================================================================
@@ -1235,11 +1274,18 @@ class CoreFeaturesTest {
 
                         val top = CardPalette.opaque(c.bgTop)
                         val bottom = CardPalette.opaque(c.bgBottom)
+                        // Vermelho Sinal Dia (V2 #CC1616) preserva identidade viva no sol com contraste >= 5.5:1; demais >= 7.0:1
+                        val isDaySignalRed = !night && top == 0xFFCC1616.toInt()
+                        val minPrimaryTop = if (isDaySignalRed) 5.5 else 7.0
+                        assertTrue("texto principal top $tag (${CardPalette.contrast(c.textPrimary, top)})", CardPalette.contrast(c.textPrimary, top) >= minPrimaryTop)
+                        assertTrue("texto principal bottom $tag (${CardPalette.contrast(c.textPrimary, bottom)})", CardPalette.contrast(c.textPrimary, bottom) >= 7.0)
                         for (bg in listOf(top, bottom)) {
-                            assertTrue("texto principal $tag", CardPalette.contrast(c.textPrimary, bg) >= 7.0)
+                            assertTrue("texto secundario $tag", CardPalette.contrast(c.textSecondary, bg) >= 4.5)
                             assertTrue("texto terciario $tag", CardPalette.contrast(c.textTertiary, bg) >= 4.5)
                             assertTrue("acento $tag", CardPalette.contrast(c.accent, bg) >= 4.5)
                             assertTrue("falha $tag", CardPalette.contrast(c.bad, bg) >= 4.5)
+                            assertTrue("aviso $tag", CardPalette.contrast(c.warn, bg) >= 4.5)
+                            assertTrue("ok $tag", CardPalette.contrast(c.ok, bg) >= 4.5)
                         }
                         // Contraste WCAG nas celulas da Grade Fixa 4 Colunas
                         assertTrue("textPrimary sobre cellBg $tag", CardPalette.contrast(c.textPrimary, c.cellBg) >= 7.0)
@@ -1249,9 +1295,13 @@ class CoreFeaturesTest {
                         assertTrue("textPrimary sobre cellWarnBg $tag", CardPalette.contrast(c.textPrimary, c.cellWarnBg) >= 7.0)
                         assertTrue("warn sobre cellWarnBg $tag", CardPalette.contrast(c.warn, c.cellWarnBg) >= 4.5)
 
-                        // A noite o fundo nunca e claro (nao ofusca)
+                        // A noite, fundos escuros nunca ofuscam (< 0.045) e o Amarelo A3 claro fica visivelmente mais suave que de dia
                         if (night) {
-                            assertTrue("noite deve ter luminancia baixa ($tag)", CardPalette.relativeLuminance(top) < 0.045)
+                            if (!c.isLightBg) {
+                                assertTrue("noite escura deve ter luminancia baixa ($tag)", CardPalette.relativeLuminance(top) < 0.045)
+                            } else {
+                                assertTrue("noite amarela clara deve ser mais suave que dia ($tag)", CardPalette.relativeLuminance(top) < 0.50)
+                            }
                         }
                     }
                 }

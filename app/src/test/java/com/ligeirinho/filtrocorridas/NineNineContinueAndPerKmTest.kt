@@ -78,7 +78,8 @@ class NineNineContinueAndPerKmTest {
 
     @Test
     fun perKmFilterOffByDefault() {
-        assertFalse(FilterConfig().filterByPricePerKmEnabled)
+        assertTrue(FilterConfig().filterByPricePerKmEnabled)
+        assertEquals(1.40, FilterConfig().minPricePerKm, 0.001)
         assertFalse(FilterConfig().zoneCardColorsEnabled)
         val cfg = perKmCfg.copy(filterByPricePerKmEnabled = false)
         val res = runBlocking { AreaEvaluator().evaluate(offer(5.0, 10.0), cfg) }

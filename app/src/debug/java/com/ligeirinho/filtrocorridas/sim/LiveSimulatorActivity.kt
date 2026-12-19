@@ -120,10 +120,18 @@ class LiveSimulatorActivity : AppCompatActivity() {
                 ACTION_AUDIT_ALL -> {
                     scope.launch { runAuditAll() }
                 }
+                ACTION_LAB_V2 -> {
+                    val overrideDir = intent.getStringExtra("sim_dir")?.takeIf { it.isNotBlank() }?.let(::File) ?: simDir
+                    scope.launch { runLabV2Batch(overrideDir) }
+                }
                 ACTION_FINISH -> {
-                    overlayManager.hideBanner()
-                    overlayManager.hideHeartPrompt()
-                    writeFinalSummary()
+                    if (::overlayManager.isInitialized) {
+                        overlayManager.hideBanner()
+                        overlayManager.hideHeartPrompt()
+                    }
+                    if (::ledger.isInitialized) {
+                        writeFinalSummary()
+                    }
                 }
             }
         }
@@ -167,6 +175,33 @@ class LiveSimulatorActivity : AppCompatActivity() {
         val dirExtra = intent.getStringExtra("sim_dir")
         simDir = if (!dirExtra.isNullOrBlank()) File(dirExtra) else File(getExternalFilesDir(null), "sim")
         File(simDir, "out").mkdirs()
+
+        // Modo Laboratorio v2 isolado: NAO toca uber_area_filter_prefs, NAO carrega backend/IA, NAO grava historico
+        if (intent.getBooleanExtra("lab_v2", false)) {
+            val labFilter = IntentFilter().apply {
+                addAction(ACTION_LAB_V2)
+                addAction(ACTION_FINISH)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(stepReceiver, labFilter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(stepReceiver, labFilter)
+            }
+            hudView.text = "LAB V2 ISOLADO • pronto (${LabV2Runner.ISOLATED_PREFS_NAME})"
+            File(simDir, "out/ready.json").writeText(
+                JSONObject()
+                    .put("ready", true)
+                    .put("mode", "lab_v2")
+                    .put("isolatedPrefs", LabV2Runner.ISOLATED_PREFS_NAME)
+                    .put("networkEnabled", false)
+                    .toString(2)
+            )
+            if (intent.getBooleanExtra("auto_run", false)) {
+                scope.launch { runLabV2Batch(simDir) }
+            }
+            return
+        }
 
         configRepository = ConfigRepository(applicationContext)
         overlayManager = OverlayManager(this)
@@ -221,6 +256,7 @@ class LiveSimulatorActivity : AppCompatActivity() {
         val filter = IntentFilter().apply {
             addAction(ACTION_STEP)
             addAction(ACTION_AUDIT_ALL)
+            addAction(ACTION_LAB_V2)
             addAction(ACTION_FINISH)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -248,10 +284,23 @@ class LiveSimulatorActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(stepReceiver) }
-        overlayManager.hideBanner()
-        overlayManager.hideHeartPrompt()
+        if (::overlayManager.isInitialized) {
+            overlayManager.hideBanner()
+            overlayManager.hideHeartPrompt()
+        }
         scope.cancel()
         super.onDestroy()
+    }
+
+    private suspend fun runLabV2Batch(targetDir: File) {
+        hudView.text = "LAB V2 ISOLADO • executando lote offline..."
+        val runner = LabV2Runner(applicationContext)
+        val summary = runner.runBatch(targetDir) { done, total, offers, elapsedMs ->
+            if (done % 5 == 0 || done == total) {
+                hudView.text = "LAB V2 $done/$total • ofertas=$offers • ${elapsedMs / 1000}s (isolado)"
+            }
+        }
+        hudView.text = "LAB V2 CONCLUÍDO • ${summary.total} cenas • ofertas=${summary.offers} • erros=${summary.errors}"
     }
 
     private fun hideSystemBars() {
@@ -1602,6 +1651,7 @@ class LiveSimulatorActivity : AppCompatActivity() {
         private const val TAG = "LiveSim"
         const val ACTION_STEP = "com.ligeirinho.filtrocorridas.SIM_STEP"
         const val ACTION_AUDIT_ALL = "com.ligeirinho.filtrocorridas.SIM_AUDIT_ALL"
+        const val ACTION_LAB_V2 = "com.ligeirinho.filtrocorridas.SIM_LAB_V2"
         const val ACTION_FINISH = "com.ligeirinho.filtrocorridas.SIM_FINISH"
     }
 }

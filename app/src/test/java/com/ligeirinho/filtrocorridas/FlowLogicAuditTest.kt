@@ -437,8 +437,14 @@ class FlowLogicAuditTest {
 
     @Test
     fun trafficCheckRejectedSummaryDoesNotRoundUpToMinHourly() {
-        // Log real 20/11 09:54:23: R$ 7,30 com 12,8 min reais (+2 min espera = 14,8 min -> R$ 29,59/h < R$ 30/h)
-        val cfg = baseCfg().copy(minHourlyRate = 30.0, filterByHourlyRateEnabled = true, filterByPricePerKmEnabled = true, minPricePerKm = 1.30)
+        // Log real 20/11 09:54:23: R$ 7,30 com 12,8 min reais (+2 min espera = 14,8 min -> R$ 29,59/h bruto < R$ 30/h)
+        val cfg = baseCfg().copy(
+            minHourlyRate = 30.0,
+            filterByHourlyRateEnabled = true,
+            useNetHourlyRate = false,
+            filterByPricePerKmEnabled = true,
+            minPricePerKm = 1.30
+        )
         val o = offer("Rua Pirangi, 10", "Rua Pirangi, 200", pickupKm = 0.8, price = 7.30).copy(
             dropoffDistanceKm = 4.7,
             totalDistanceKm = 5.5,
@@ -451,6 +457,29 @@ class FlowLogicAuditTest {
         val sum = v.summary()
         assertTrue("Resumo deveria mostrar centavos (< 30) em vez de arredondar para 30: $sum", sum.contains("29,59"))
         assertFalse("Nao pode mostrar R$ 30/h quando falhou no minimo 30: $sum", sum.contains("R$ 30/h"))
+    }
+
+    @Test
+    fun trafficCheckRejectedSummaryWithNetHourlyRateShowsExactNetTruncated() {
+        // Com useNetHourlyRate=true (padrao), desconta gasolina da moto (5,5 km / 47 km/L * R$ 6,29 -> R$ 26,61/h liq.)
+        val cfg = baseCfg().copy(
+            minHourlyRate = 30.0,
+            filterByHourlyRateEnabled = true,
+            useNetHourlyRate = true,
+            filterByPricePerKmEnabled = true,
+            minPricePerKm = 1.30
+        )
+        val o = offer("Rua Pirangi, 10", "Rua Pirangi, 200", pickupKm = 0.8, price = 7.30).copy(
+            dropoffDistanceKm = 4.7,
+            totalDistanceKm = 5.5,
+            pricePerKm = 1.33,
+            hourlyRate = 33.7
+        )
+        val v = TrafficCheck.judge(o, trafficMinutes = 14.8, config = cfg, pickupKm = 0.8, rideKm = 4.7)
+        assertFalse(v.passes)
+        val sum = v.summary()
+        assertTrue("Resumo liquido deveria mostrar R$ 26,61/h líq.: $sum", sum.contains("R$ 26,61/h líq."))
+        assertFalse("Nao pode arredondar para R$ 30/h: $sum", sum.contains("R$ 30/h"))
     }
 
     @Test

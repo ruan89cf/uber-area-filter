@@ -4,8 +4,8 @@ celular via cabo USB (adb pull) e executa TODAS as corridas reais ao vivo no Sim
 do Emulador Android 17 (Medium_Phone_API_37.0).
 
 Uso:
-  python tools/replay_phone_shots.py
   python tools/replay_phone_shots.py --dir <pasta_com_ride_shots_ja_puxada>
+  python tools/replay_phone_shots.py --lab-v2 --serial emulator-5554 --dir <pasta_local>
 """
 import argparse
 import json
@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 ADB = Path(os.environ["LOCALAPPDATA"]) / "Android" / "Sdk" / "platform-tools" / "adb.exe"
@@ -145,15 +146,119 @@ def ensure_emulator(avd="Medium_Phone_API_37.0"):
         time.sleep(2.0)
 
 
+def validate_lab_v2_args(serial, shots_dir):
+    """Guardas estritas do modo --lab-v2: exige emulador explicito e pasta local (nunca celular fisico)."""
+    if not serial or not str(serial).strip():
+        raise ValueError("--lab-v2 exige --serial emulator-* explicito (nunca omite serial).")
+    clean_serial = str(serial).strip()
+    if not clean_serial.startswith("emulator-"):
+        raise ValueError(
+            f"--lab-v2 recusa aparelho fisico ou serial nao-emulador: '{clean_serial}'. "
+            "Use explicitamente --serial emulator-XXXX."
+        )
+    if not shots_dir or not str(shots_dir).strip():
+        raise ValueError("--lab-v2 exige --dir <pasta_local> explicito e NUNCA faz adb pull do celular.")
+    return clean_serial, Path(shots_dir)
+
+
+def run_lab_v2(serial: str, shots_dir: Path, work_dir: Path, install_apk: bool = False, adb_fn=None):
+    """
+    Executa replay offline isolado via LabV2Runner (SIM_LAB_V2):
+    - Exige --serial emulator-* e --dir local (nunca puxa do celular).
+    - NUNCA executa install -g, appops, settings put ou rm -rf.
+    - Grava resultados em pasta remota dedicada sem mutar uber_area_filter_prefs.
+    """
+    clean_serial, src_dir = validate_lab_v2_args(serial, shots_dir)
+    if adb_fn is None:
+        adb_fn = run_adb
+
+    work_dir = Path(work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    manifest = build_manifest_from_shots(src_dir, work_dir)
+    if not manifest:
+        raise RuntimeError(f"Nenhum print encontrado em {src_dir}")
+
+    run_tag = datetime.now().strftime("%Y%m%d_%H%M%S")
+    remote_dir = f"/sdcard/Android/data/{PKG}/files/lab_v2_{run_tag}"
+
+    if install_apk:
+        # Sem -g (nunca concede permissoes implicitas)
+        adb_fn(clean_serial, "install", "-r", str(DEBUG_APK))
+
+    adb_fn(clean_serial, "shell", "mkdir", "-p", f"{remote_dir}/frames", f"{remote_dir}/out")
+    adb_fn(clean_serial, "push", str(work_dir / "manifest.json"), f"{remote_dir}/manifest.json")
+    adb_fn(clean_serial, "push", str(work_dir / "frames"), f"{remote_dir}/")
+
+    adb_fn(clean_serial, "shell", "am", "force-stop", PKG, check=False)
+    adb_fn(
+        clean_serial, "shell", "am", "start",
+        "-n", f"{PKG}/com.ligeirinho.filtrocorridas.sim.LiveSimulatorActivity",
+        "--es", "sim_dir", remote_dir,
+        "--ez", "lab_v2", "true",
+    )
+
+    def wait_remote(path: str, timeout: float = 30.0):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            r = adb_fn(clean_serial, "shell", f"[ -f '{path}' ] && cat '{path}'", check=False)
+            if r.returncode == 0 and r.stdout.strip():
+                return r.stdout
+            time.sleep(0.25)
+        return None
+
+    if not wait_remote(f"{remote_dir}/out/ready.json", timeout=25.0):
+        raise RuntimeError("LiveSimulatorActivity (Lab v2) nao ficou pronta")
+
+    adb_fn(
+        clean_serial, "shell", "am", "broadcast",
+        "-a", f"{PKG}.SIM_LAB_V2",
+        "-p", PKG,
+        "--es", "sim_dir", remote_dir,
+    )
+
+    done_raw = wait_remote(f"{remote_dir}/out/lab_v2_done.json", timeout=max(60.0, len(manifest) * 8.0))
+    if not done_raw:
+        raise RuntimeError("LabV2Runner nao concluiu dentro do timeout")
+
+    out_jsonl = work_dir / "lab_v2_results.jsonl"
+    out_done = work_dir / "lab_v2_done.json"
+    out_done.write_text(done_raw, encoding="utf-8")
+    adb_fn(clean_serial, "pull", f"{remote_dir}/out/lab_v2_results.jsonl", str(out_jsonl))
+    return json.loads(done_raw)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dir", help="Pasta local contendo ride_shots (se omitido, puxa direto do celular via USB)")
-    ap.add_argument("--zones", help="Caminho para zones.json.gz (opcional)")
+    ap.add_argument("--dir", help="Pasta local contendo ride_shots (obrigatorio em --lab-v2)")
+    ap.add_argument("--zones", help="Caminho para zones.json.gz (opcional, apenas modo legado)")
     ap.add_argument("--out", default=str(ROOT / "build" / "sim_replay"), help="Pasta de saida dos prints e relatorio")
+    ap.add_argument("--lab-v2", action="store_true", help="Modo Laboratorio v2 isolado (exige --serial emulator-* e --dir)")
+    ap.add_argument("--serial", help="Serial ADB do emulador (obrigatorio em --lab-v2, deve comecar com emulator-)")
+    ap.add_argument("--install-apk", action="store_true", help="Instala APK debug sem -g antes de rodar --lab-v2")
     args = ap.parse_args()
+
+    if args.lab_v2:
+        try:
+            summary = run_lab_v2(
+                serial=args.serial,
+                shots_dir=args.dir,
+                work_dir=Path(args.out),
+                install_apk=args.install_apk,
+            )
+        except ValueError as e:
+            print(f"[ERRO LAB-V2] {e}", file=sys.stderr)
+            sys.exit(2)
+        print(f"Lab v2 concluido (isolado): {json.dumps(summary, ensure_ascii=False)}")
+        return
 
     work_dir = Path(args.out)
     work_dir.mkdir(parents=True, exist_ok=True)
+    if not args.dir:
+        print(
+            "[AVISO DE SEGURANCA] --dir omitido no modo legado: puxando prints do celular fisico via ADB pull. "
+            "Para replay offline seguro sem tocar no celular, use --lab-v2 --serial emulator-5554 --dir <pasta>.",
+            file=sys.stderr,
+        )
     shots_dir = Path(args.dir) if args.dir else pull_from_phone(work_dir / "pulled")
     manifest = build_manifest_from_shots(shots_dir, work_dir)
     if not manifest:

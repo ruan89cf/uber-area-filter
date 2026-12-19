@@ -58,7 +58,7 @@ class DriverPresetsTest {
 
         val fluxo = moto.getValue("giro_rapido")
         assertEquals(25.0, fluxo.minHourlyRate, 0.001)
-        assertEquals(1.10, fluxo.minPricePerKm, 0.001)
+        assertEquals(1.40, fluxo.minPricePerKm, 0.001)
         assertEquals(20.0, fluxo.maxTotalDistanceKm, 0.001)
         assertEquals(5.0, fluxo.minRidePrice, 0.001)
         assertTrue(fluxo.trafficCheckEnabled)
@@ -77,7 +77,7 @@ class DriverPresetsTest {
         assertEquals(36.0, noite.uberMinHourlyRate, 0.001)
         assertEquals(38.0, noite.negociaMinHourlyRate, 0.001)
 
-        assertEquals(6.49, VehicleProfile.MOTO.defaultFuelPrice, 0.001)
+        assertEquals(6.29, VehicleProfile.MOTO.defaultFuelPrice, 0.001)
     }
 
     @Test

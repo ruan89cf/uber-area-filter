@@ -123,10 +123,16 @@ class PacoteABCFixesDec05Test {
         val vSeam = LocationRules.decide(passarelaParts, noStreet, listOf(atSeam), block, emptyList())
         assertEquals(vSeam.reason, AreaVerdictKind.INSIDE, vSeam.kind)
 
-        // 3) POI a -4 m fora da linha -> OUTSIDE (recusa automatica)
+        // 3a) POI generico (nao-barreira) a -4 m fora da linha -> OUTSIDE (recusa automatica, tolerancia zero!)
+        val genericPoiParts = AddressParser.parse("Mercado Central, Ramos")
         val out4m = GeoFix(-22.850, -43.250 + 4.0 / 102_500.0, FixPrecision.POI)
-        val vOut = LocationRules.decide(passarelaParts, noStreet, listOf(out4m), block, emptyList())
-        assertEquals(vOut.reason, AreaVerdictKind.OUTSIDE, vOut.kind)
+        val vOutGeneric = LocationRules.decide(genericPoiParts, noStreet, listOf(out4m), block, emptyList())
+        assertEquals(vOutGeneric.reason, AreaVerdictKind.OUTSIDE, vOutGeneric.kind)
+
+        // 3b) Barreira viaria (Passarela 13) a -4 m fora (<= 45 m) -> UNCERTAIN para conferencia de rota real (LocationRules:426)
+        val vOutBarrier = LocationRules.decide(passarelaParts, noStreet, listOf(out4m), block, emptyList())
+        assertEquals(vOutBarrier.reason, AreaVerdictKind.UNCERTAIN, vOutBarrier.kind)
+        assertTrue(vOutBarrier.reason, vOutBarrier.reason.contains("na divisa da via"))
 
         // 4) POI a +105 m da borda verde mas a apenas 115 m da Zona Proibida (< 125 m = 100 + 25) -> OUTSIDE (Zona Proibida)!
         val nearBlocked = GeoFix(-22.850, -43.250 - 65.0 / 102_500.0, FixPrecision.POI) // ~115 m da Proibida em -43.2495

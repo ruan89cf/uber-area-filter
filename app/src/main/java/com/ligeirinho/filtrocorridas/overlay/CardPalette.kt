@@ -19,6 +19,22 @@ import kotlin.math.roundToInt
  * De noite o fundo fica ~20% mais escuro e o texto deixa de ser branco puro (#ECE9E2), o que reduz
  * o "halo" de letras brancas sobre fundo escuro.
  */
+/**
+ * Modo de acessibilidade visual para daltonismo nos cards flutuantes.
+ * [NORMAL] preserva 100% das paletas padrao sem alteracao.
+ */
+enum class ColorBlindMode(val key: String, val label: String) {
+    NORMAL("normal", "Padrão"),
+    PROTANOPIA("protanopia", "Protanopia (vermelho)"),
+    DEUTERANOPIA("deuteranopia", "Deuteranopia (verde)"),
+    TRITANOPIA("tritanopia", "Tritanopia (azul/amarelo)");
+
+    companion object {
+        fun fromKey(raw: String?): ColorBlindMode =
+            entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) } ?: NORMAL
+    }
+}
+
 object CardPalette {
 
     /**
@@ -144,11 +160,30 @@ object CardPalette {
      * @param userArgb cor escolhida pelo motorista (null = sem escolha, usa o matiz da decisao)
      * @param night modo noturno (sistema em tema escuro ou horario noturno)
      * @param isChecking true para o card cinza neutro antes da conferencia da rota real
+     * @param colorBlindMode modo de daltonismo ([ColorBlindMode.NORMAL] mantem 100% inalterado)
      */
-    fun build(userArgb: Int?, decision: Decision, night: Boolean, isChecking: Boolean = false): Colors {
+    fun build(
+        userArgb: Int?,
+        decision: Decision,
+        night: Boolean,
+        isChecking: Boolean = false,
+        colorBlindMode: ColorBlindMode = ColorBlindMode.NORMAL
+    ): Colors {
         val checkingColor = isChecking ||
             userArgb == 0xFF64748B.toInt() ||
             userArgb == 0xFF52525B.toInt()
+        if (colorBlindMode != ColorBlindMode.NORMAL) {
+            val base = build(userArgb, decision, night, isChecking, ColorBlindMode.NORMAL)
+            return applyColorBlindMode(
+                colors = base,
+                decision = decision,
+                night = night,
+                mode = colorBlindMode,
+                isChecking = checkingColor,
+                isWorseRoute = !checkingColor && userArgb == WORSE_ROUTE_ARGB,
+                isNoTraffic = !checkingColor && userArgb == NO_TRAFFIC_RESPONSE_ARGB
+            )
+        }
         if (checkingColor) {
             return if (!night) {
                 val bgTopRgb = 0x4A4A52
@@ -379,8 +414,8 @@ object CardPalette {
                 ok = 0xFF052E16.toInt(),
                 bad = 0xFF630F0F.toInt(),
                 badText = 0xFF7F1D1D.toInt(),
-                warn = 0xFF713F12.toInt(),
-                info = 0xFF0C4A6E.toInt(),
+                warn = 0xFF4A2508.toInt(),
+                info = 0xFF083344.toInt(),
                 purple = 0xFF4C1D95.toInt(),
                 progressTrack = withAlpha(0x09090B, 0x28),
                 progressFill = lightSpec[2],
@@ -501,11 +536,11 @@ object CardPalette {
         )
     }
 
-    /** Estado 3 (V2 · Vermelho Sinal): Vermelho super vivo de recusa com alto contraste sol/noite. */
+    /** Estado 3 (V2 · Vermelho Sinal): Vermelho vivo de recusa com contraste WCAG >= 4.5:1 sol/noite. */
     private fun buildRejectionRedPalette(night: Boolean): Colors = if (!night) {
         Colors(
-            bgTop = 0xFFEF2323.toInt(),
-            bgBottom = 0xFFCC1616.toInt(),
+            bgTop = 0xFFCC1616.toInt(),
+            bgBottom = 0xFFA61010.toInt(),
             accent = 0xFFFFFFFF.toInt(),
             accentText = 0xFFFFFFFF.toInt(),
             pillBg = 0x946E0808.toInt(),
@@ -513,24 +548,24 @@ object CardPalette {
             pillText = 0xFFFFFFFF.toInt(),
             cardStroke = 0xFFFFFFFF.toInt(),
             textPrimary = 0xFFFFFFFF.toInt(),
-            textSecondary = 0xFFFEF2F2.toInt(),
-            textTertiary = 0xFFFEE2E2.toInt(),
-            ok = 0xFFBBF7D0.toInt(),
-            bad = 0xFFFEF08A.toInt(),
+            textSecondary = 0xFFFFF5F5.toInt(),
+            textTertiary = 0xFFFFEDED.toInt(),
+            ok = 0xFFDCFCE7.toInt(),
+            bad = 0xFFFEF9C3.toInt(),
             badText = 0xFFFFFFFF.toInt(),
-            warn = 0xFFFEF08A.toInt(),
-            info = 0xFFBAE6FD.toInt(),
-            purple = 0xFFDDD6FE.toInt(),
+            warn = 0xFFFEF9C3.toInt(),
+            info = 0xFFE0F2FE.toInt(),
+            purple = 0xFFF3E8FF.toInt(),
             progressTrack = 0x3DFFFFFF,
             progressFill = 0xFFFFFFFF.toInt(),
-            glyphOnAccent = 0xFFCC1616.toInt(),
+            glyphOnAccent = 0xFFA61010.toInt(),
             isLightBg = false,
-            cellBg = 0xFF9F1212.toInt(),
+            cellBg = 0xFF8A0E0E.toInt(),
             cellStroke = 0x3DFFFFFF,
-            cellBadBg = 0xFF991111.toInt(),
-            cellBadStroke = 0xFFFEF08A.toInt(),
-            cellWarnBg = defaultCellWarnBg(0xFFEF2323.toInt(), 0xFFCC1616.toInt(), false),
-            cellWarnStroke = withAlpha(0xFFFEF08A.toInt(), 0xBF),
+            cellBadBg = 0xFF850D0D.toInt(),
+            cellBadStroke = 0xFFFEF9C3.toInt(),
+            cellWarnBg = defaultCellWarnBg(0xFFCC1616.toInt(), 0xFFA61010.toInt(), false),
+            cellWarnStroke = withAlpha(0xFFFEF9C3.toInt(), 0xBF),
             divider = 0x3DFFFFFF,
             reasonBg = 0x94540606.toInt(),
             reasonStroke = 0xA6FFFFFF.toInt(),
@@ -538,14 +573,14 @@ object CardPalette {
         )
     } else {
         Colors(
-            bgTop = 0xFF991515.toInt(),
-            bgBottom = 0xFF6E0D0D.toInt(),
-            accent = 0xFFF87171.toInt(),
-            accentText = 0xFFFECACA.toInt(),
-            pillBg = 0x42F87171,
-            pillStroke = 0xFFFECACA.toInt(),
+            bgTop = 0xFF751010.toInt(),
+            bgBottom = 0xFF500909.toInt(),
+            accent = 0xFFFCA5A5.toInt(),
+            accentText = 0xFFFEE2E2.toInt(),
+            pillBg = 0x42FCA5A5,
+            pillStroke = 0xFFFEE2E2.toInt(),
             pillText = 0xFFFFFFFF.toInt(),
-            cardStroke = 0xFFF87171.toInt(),
+            cardStroke = 0xFFFCA5A5.toInt(),
             textPrimary = 0xFFFFFFFF.toInt(),
             textSecondary = 0xFFFEE2E2.toInt(),
             textTertiary = 0xFFFECACA.toInt(),
@@ -556,14 +591,14 @@ object CardPalette {
             info = 0xFF7DD3FC.toInt(),
             purple = 0xFFC4B5FD.toInt(),
             progressTrack = 0x2EFFFFFF,
-            progressFill = 0xFFF87171.toInt(),
-            glyphOnAccent = 0xFF6E0D0D.toInt(),
+            progressFill = 0xFFFCA5A5.toInt(),
+            glyphOnAccent = 0xFF500909.toInt(),
             isLightBg = false,
-            cellBg = 0xFF5A0B0B.toInt(),
+            cellBg = 0xFF4B0808.toInt(),
             cellStroke = 0x29FFFFFF,
-            cellBadBg = 0xFFB52222.toInt(),
+            cellBadBg = 0xFF821313.toInt(),
             cellBadStroke = 0xFFFEF08A.toInt(),
-            cellWarnBg = defaultCellWarnBg(0xFF991515.toInt(), 0xFF6E0D0D.toInt(), false),
+            cellWarnBg = defaultCellWarnBg(0xFF751010.toInt(), 0xFF500909.toInt(), false),
             cellWarnStroke = withAlpha(0xFFFDE047.toInt(), 0xBF),
             divider = 0x2EFFFFFF,
             reasonBg = 0x99360606.toInt(),
@@ -648,7 +683,7 @@ object CardPalette {
             textSecondary = 0xFF18181B.toInt(),
             textTertiary = 0xFF27272A.toInt(),
             ok = 0xFF065F46.toInt(),
-            bad = 0xFF991B1B.toInt(),
+            bad = 0xFF7F1D1D.toInt(),
             badText = 0xFF7F1D1D.toInt(),
             warn = 0xFF713F12.toInt(),
             info = 0xFF0C4A6E.toInt(),
@@ -660,13 +695,13 @@ object CardPalette {
             cellBg = 0xFFFEED8E.toInt(),
             cellStroke = 0x2E09090B,
             cellBadBg = 0xFFF0B432.toInt(),
-            cellBadStroke = 0xFF991B1B.toInt(),
+            cellBadStroke = 0xFF7F1D1D.toInt(),
             divider = 0x3309090B
         )
     } else {
         Colors(
-            bgTop = 0xFFCA9A04.toInt(),
-            bgBottom = 0xFFA17A03.toInt(),
+            bgTop = 0xFFD8AD12.toInt(),
+            bgBottom = 0xFFC4970C.toInt(),
             accent = 0xFF09090B.toInt(),
             accentText = 0xFF09090B.toInt(),
             pillBg = 0xFF09090B.toInt(),
@@ -674,22 +709,22 @@ object CardPalette {
             pillText = 0xFFFEF08A.toInt(),
             cardStroke = 0xFFFEF08A.toInt(),
             textPrimary = 0xFF09090B.toInt(),
-            textSecondary = 0xFF18181B.toInt(),
-            textTertiary = 0xFF27272A.toInt(),
-            ok = 0xFF052E16.toInt(),
-            bad = 0xFF7F1D1D.toInt(),
-            badText = 0xFF7F1D1D.toInt(),
-            warn = 0xFF451A03.toInt(),
-            info = 0xFF0C4A6E.toInt(),
-            purple = 0xFF4C1D95.toInt(),
+            textSecondary = 0xFF141417.toInt(),
+            textTertiary = 0xFF18181B.toInt(),
+            ok = 0xFF042411.toInt(),
+            bad = 0xFF4C0808.toInt(),
+            badText = 0xFF4C0808.toInt(),
+            warn = 0xFF351202.toInt(),
+            info = 0xFF072940.toInt(),
+            purple = 0xFF310654.toInt(),
             progressTrack = 0x3809090B,
             progressFill = 0xFF09090B.toInt(),
             glyphOnAccent = 0xFFFEF08A.toInt(),
             isLightBg = true,
-            cellBg = 0xFFC7A436.toInt(),
+            cellBg = 0xFFE2C242.toInt(),
             cellStroke = 0x3809090B,
-            cellBadBg = 0xFFB77B13.toInt(),
-            cellBadStroke = 0xFF7F1D1D.toInt(),
+            cellBadBg = 0xFFDCA72E.toInt(),
+            cellBadStroke = 0xFF4C0808.toInt(),
             divider = 0x3809090B
         )
     }
@@ -758,6 +793,443 @@ object CardPalette {
             divider = withAlpha(0xCBD5E1, 0x29)
         )
     }
+
+    /**
+     * Aplica transformacao/selecao de paleta acessivel para daltonismo com contraste WCAG >= 4.5:1 garantido.
+     * [ColorBlindMode.NORMAL] devolve [colors] intacto sem nenhuma alteracao.
+     */
+    fun applyColorBlindMode(
+        colors: Colors,
+        decision: Decision,
+        night: Boolean,
+        mode: ColorBlindMode,
+        isChecking: Boolean = false,
+        isWorseRoute: Boolean = false,
+        isNoTraffic: Boolean = false
+    ): Colors {
+        if (mode == ColorBlindMode.NORMAL) return colors
+
+        // Estados neutros (Conferindo / Sem Resposta / Trajeto Pior) preservam identidade estrutural
+        // e remapeiam os tokens semanticos ok/bad/warn/accent para eixos seguros ao daltonismo.
+        if (isChecking || isNoTraffic) {
+            val isTrit = mode == ColorBlindMode.TRITANOPIA
+            val ok = ensureContrastOnDark(
+                if (isTrit) (if (night) 0xFF5EEAD4.toInt() else 0xFF99F6E4.toInt())
+                else (if (night) 0xFF7DD3FC.toInt() else 0xFFBAE6FD.toInt()),
+                colors.bgTop, colors.bgBottom, 4.6
+            )
+            val bad = ensureContrastOnDark(
+                if (isTrit) (if (night) 0xFFFDA4AF.toInt() else 0xFFFECDD3.toInt())
+                else (if (night) 0xFFFDBA74.toInt() else 0xFFFED7AA.toInt()),
+                colors.bgTop, colors.bgBottom, 4.6
+            )
+            val warn = ensureContrastOnDark(
+                if (isTrit) (if (night) 0xFFFFE4E6.toInt() else 0xFFFFF1F2.toInt())
+                else (if (night) 0xFFFDE047.toInt() else 0xFFFEF08A.toInt()),
+                colors.bgTop, colors.bgBottom, 4.6
+            )
+            return colors.copy(
+                ok = ok,
+                bad = bad,
+                badText = blend(bad, colors.textPrimary, 0.45f),
+                warn = warn,
+                cellBadStroke = withAlpha(bad, 0xB8),
+                cellWarnStroke = withAlpha(warn, 0xB8)
+            )
+        }
+
+        if (isWorseRoute) {
+            val isTrit = mode == ColorBlindMode.TRITANOPIA
+            val acc = if (isTrit) 0xFFFDA4AF.toInt() else 0xFFFDBA74.toInt()
+            val accText = if (isTrit) 0xFFFFE4E6.toInt() else 0xFFFFEDD5.toInt()
+            val ok = if (isTrit) 0xFF5EEAD4.toInt() else 0xFF7DD3FC.toInt()
+            val bad = acc
+            val warn = if (isTrit) 0xFFFFF1F2.toInt() else 0xFFFEF08A.toInt()
+            return colors.copy(
+                accent = acc,
+                accentText = accText,
+                pillBg = withAlpha(acc, 0x38),
+                pillStroke = accText,
+                pillText = accText,
+                cardStroke = acc,
+                ok = ok,
+                bad = bad,
+                badText = accText,
+                warn = warn,
+                progressFill = acc,
+                glyphOnAccent = opaque(colors.bgBottom),
+                cellBadBg = if (isTrit) (if (night) 0xFF420D1B.toInt() else 0xFF521122.toInt()) else (if (night) 0xFF431A05.toInt() else 0xFF522007.toInt()),
+                cellBadStroke = acc,
+                divider = withAlpha(acc, 0x4D)
+            )
+        }
+
+        return when (mode) {
+            ColorBlindMode.NORMAL -> colors
+            ColorBlindMode.PROTANOPIA -> buildProtanopiaPalette(decision, night)
+            ColorBlindMode.DEUTERANOPIA -> buildDeuteranopiaPalette(decision, night)
+            ColorBlindMode.TRITANOPIA -> buildTritanopiaPalette(decision, night)
+        }
+    }
+
+    private fun buildProtanopiaPalette(decision: Decision, night: Boolean): Colors = when (decision) {
+        Decision.INSIDE_AREA -> if (!night) {
+            colorBlindDarkColors(
+                bgTop = 0xFF0B4F9C.toInt(), bgBottom = 0xFF083A75.toInt(),
+                accent = 0xFF7DD3FC.toInt(), accentText = 0xFFE0F2FE.toInt(),
+                pillBg = withAlpha(0x041E3D, 0x75),
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFE2E8F0.toInt(), textTertiary = 0xFFCBD5E1.toInt(),
+                ok = 0xFF7DD3FC.toInt(), bad = 0xFFFDBA74.toInt(), warn = 0xFFFEF08A.toInt(),
+                info = 0xFFE0F2FE.toInt(), purple = 0xFFDDD6FE.toInt(),
+                cellBg = 0xFF062D5A.toInt(), cellBadBg = 0xFF5C2204.toInt(), cellWarnBg = 0xFF4E3306.toInt()
+            )
+        } else {
+            colorBlindDarkColors(
+                bgTop = 0xFF082347.toInt(), bgBottom = 0xFF05162E.toInt(),
+                accent = 0xFF38BDF8.toInt(), accentText = 0xFFBAE6FD.toInt(),
+                pillBg = withAlpha(0x38BDF8, 0x33),
+                textPrimary = 0xFFF2EFE9.toInt(), textSecondary = 0xFFCBD5E1.toInt(), textTertiary = 0xFF94A3B8.toInt(),
+                ok = 0xFF38BDF8.toInt(), bad = 0xFFFDBA74.toInt(), warn = 0xFFFDE047.toInt(),
+                info = 0xFFBAE6FD.toInt(), purple = 0xFFC4B5FD.toInt(),
+                cellBg = 0xFF061933.toInt(), cellBadBg = 0xFF451A03.toInt(), cellWarnBg = 0xFF3D2605.toInt()
+            )
+        }
+        Decision.OUTSIDE_AREA -> if (!night) {
+            colorBlindDarkColors(
+                bgTop = 0xFFA83E00.toInt(), bgBottom = 0xFF822E00.toInt(),
+                accent = 0xFFFFFFFF.toInt(), accentText = 0xFFFFFFFF.toInt(),
+                pillBg = 0x94521C00.toInt(),
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFFFF7ED.toInt(), textTertiary = 0xFFFFEDD5.toInt(),
+                ok = 0xFFBAE6FD.toInt(), bad = 0xFFFEF9C3.toInt(), warn = 0xFFFEF9C3.toInt(),
+                info = 0xFFE0F2FE.toInt(), purple = 0xFFEDE9FE.toInt(),
+                cellBg = 0xFF6B2600.toInt(), cellBadBg = 0xFF5E2000.toInt(), cellWarnBg = 0xFF5C2C00.toInt(),
+                reasonBg = 0x94421500.toInt()
+            )
+        } else {
+            colorBlindDarkColors(
+                bgTop = 0xFF5C2204.toInt(), bgBottom = 0xFF3D1602.toInt(),
+                accent = 0xFFFDBA74.toInt(), accentText = 0xFFFFEDD5.toInt(),
+                pillBg = 0x42FDBA74,
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFFFEDD5.toInt(), textTertiary = 0xFFFED7AA.toInt(),
+                ok = 0xFF7DD3FC.toInt(), bad = 0xFFFEF08A.toInt(), warn = 0xFFFDE047.toInt(),
+                info = 0xFFBAE6FD.toInt(), purple = 0xFFDDD6FE.toInt(),
+                cellBg = 0xFF3A1502.toInt(), cellBadBg = 0xFF6E2905.toInt(), cellWarnBg = 0xFF422603.toInt(),
+                reasonBg = 0x992E1001.toInt()
+            )
+        }
+        Decision.INTER_ZONE -> if (!night) {
+            colorBlindDarkColors(
+                bgTop = 0xFF5B21B6.toInt(), bgBottom = 0xFF46188E.toInt(),
+                accent = 0xFFDDD6FE.toInt(), accentText = 0xFFEDE9FE.toInt(),
+                pillBg = withAlpha(0x2E1065, 0x75),
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFEDE9FE.toInt(), textTertiary = 0xFFDDD6FE.toInt(),
+                ok = 0xFF7DD3FC.toInt(), bad = 0xFFFDBA74.toInt(), warn = 0xFFFEF08A.toInt(),
+                info = 0xFFBAE6FD.toInt(), purple = 0xFFDDD6FE.toInt(),
+                cellBg = 0xFF381373.toInt(), cellBadBg = 0xFF5A1F0A.toInt(), cellWarnBg = 0xFF4C2D05.toInt()
+            )
+        } else {
+            colorBlindDarkColors(
+                bgTop = 0xFF241447.toInt(), bgBottom = 0xFF180D31.toInt(),
+                accent = 0xFFC4B5FD.toInt(), accentText = 0xFFEDE9FE.toInt(),
+                pillBg = withAlpha(0xC4B5FD, 0x33),
+                textPrimary = 0xFFF2EFE9.toInt(), textSecondary = 0xFFDDD6FE.toInt(), textTertiary = 0xFFC4B5FD.toInt(),
+                ok = 0xFF7DD3FC.toInt(), bad = 0xFFFDBA74.toInt(), warn = 0xFFFDE047.toInt(),
+                info = 0xFFBAE6FD.toInt(), purple = 0xFFDDD6FE.toInt(),
+                cellBg = 0xFF190E33.toInt(), cellBadBg = 0xFF471B06.toInt(), cellWarnBg = 0xFF3B2505.toInt()
+            )
+        }
+        Decision.RETURN_TO_AREA, Decision.UNCERTAIN, Decision.UNKNOWN_KEEP -> if (!night) {
+            colorBlindLightColors(
+                bgTop = 0xFFFEF08A.toInt(), bgBottom = 0xFFFDE047.toInt(),
+                pillText = 0xFFFEF08A.toInt(), cardStroke = 0xFF09090B.toInt(),
+                textSecondary = 0xFF18181B.toInt(), textTertiary = 0xFF27272A.toInt(),
+                ok = 0xFF0B4F9C.toInt(), bad = 0xFF7C2D12.toInt(), warn = 0xFF451A03.toInt(),
+                info = 0xFF0C4A6E.toInt(), purple = 0xFF4C1D95.toInt(),
+                cellBg = 0xFFFEF9C3.toInt(), cellBadBg = 0xFFFED7AA.toInt(), cellWarnBg = 0xFFFEF3C7.toInt()
+            )
+        } else {
+            colorBlindLightColors(
+                bgTop = 0xFFDEC142.toInt(), bgBottom = 0xFFCCA928.toInt(),
+                pillText = 0xFFFEF08A.toInt(), cardStroke = 0xFFFEF08A.toInt(),
+                textSecondary = 0xFF141417.toInt(), textTertiary = 0xFF18181B.toInt(),
+                ok = 0xFF062F66.toInt(), bad = 0xFF5C1B05.toInt(), warn = 0xFF351202.toInt(),
+                info = 0xFF082F49.toInt(), purple = 0xFF310654.toInt(),
+                cellBg = 0xFFE7CF6A.toInt(), cellBadBg = 0xFFE6B970.toInt(), cellWarnBg = 0xFFECD67E.toInt()
+            )
+        }
+    }
+
+    private fun buildDeuteranopiaPalette(decision: Decision, night: Boolean): Colors = when (decision) {
+        Decision.INSIDE_AREA -> if (!night) {
+            colorBlindDarkColors(
+                bgTop = 0xFF075985.toInt(), bgBottom = 0xFF0C4A6E.toInt(),
+                accent = 0xFF7DD3FC.toInt(), accentText = 0xFFE0F2FE.toInt(),
+                pillBg = withAlpha(0x052C42, 0x75),
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFE0F2FE.toInt(), textTertiary = 0xFFBAE6FD.toInt(),
+                ok = 0xFF7DD3FC.toInt(), bad = 0xFFFED7AA.toInt(), warn = 0xFFFEF08A.toInt(),
+                info = 0xFFE0F2FE.toInt(), purple = 0xFFDDD6FE.toInt(),
+                cellBg = 0xFF08334C.toInt(), cellBadBg = 0xFF5C2204.toInt(), cellWarnBg = 0xFF4A2E05.toInt()
+            )
+        } else {
+            colorBlindDarkColors(
+                bgTop = 0xFF07293D.toInt(), bgBottom = 0xFF041B29.toInt(),
+                accent = 0xFF38BDF8.toInt(), accentText = 0xFFBAE6FD.toInt(),
+                pillBg = withAlpha(0x38BDF8, 0x33),
+                textPrimary = 0xFFF2EFE9.toInt(), textSecondary = 0xFFCBD5E1.toInt(), textTertiary = 0xFF94A3B8.toInt(),
+                ok = 0xFF38BDF8.toInt(), bad = 0xFFFDBA74.toInt(), warn = 0xFFFDE047.toInt(),
+                info = 0xFFBAE6FD.toInt(), purple = 0xFFC4B5FD.toInt(),
+                cellBg = 0xFF051E2E.toInt(), cellBadBg = 0xFF471B04.toInt(), cellWarnBg = 0xFF3A2404.toInt()
+            )
+        }
+        Decision.OUTSIDE_AREA -> if (!night) {
+            colorBlindDarkColors(
+                bgTop = 0xFF9A3412.toInt(), bgBottom = 0xFF7C2D12.toInt(),
+                accent = 0xFFFFFFFF.toInt(), accentText = 0xFFFFFFFF.toInt(),
+                pillBg = 0x944D1908.toInt(),
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFFFF7ED.toInt(), textTertiary = 0xFFFFEDD5.toInt(),
+                ok = 0xFFBAE6FD.toInt(), bad = 0xFFFEF9C3.toInt(), warn = 0xFFFEF9C3.toInt(),
+                info = 0xFFE0F2FE.toInt(), purple = 0xFFEDE9FE.toInt(),
+                cellBg = 0xFF61200A.toInt(), cellBadBg = 0xFF561B08.toInt(), cellWarnBg = 0xFF542806.toInt(),
+                reasonBg = 0x943D1306.toInt()
+            )
+        } else {
+            colorBlindDarkColors(
+                bgTop = 0xFF581E0B.toInt(), bgBottom = 0xFF3B1306.toInt(),
+                accent = 0xFFFDBA74.toInt(), accentText = 0xFFFFEDD5.toInt(),
+                pillBg = 0x42FDBA74,
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFFFEDD5.toInt(), textTertiary = 0xFFFED7AA.toInt(),
+                ok = 0xFF7DD3FC.toInt(), bad = 0xFFFEF08A.toInt(), warn = 0xFFFDE047.toInt(),
+                info = 0xFFBAE6FD.toInt(), purple = 0xFFDDD6FE.toInt(),
+                cellBg = 0xFF381205.toInt(), cellBadBg = 0xFF6B250E.toInt(), cellWarnBg = 0xFF422405.toInt(),
+                reasonBg = 0x992B0D04.toInt()
+            )
+        }
+        Decision.INTER_ZONE -> if (!night) {
+            colorBlindDarkColors(
+                bgTop = 0xFF4338CA.toInt(), bgBottom = 0xFF312E81.toInt(),
+                accent = 0xFFC7D2FE.toInt(), accentText = 0xFFE0E7FF.toInt(),
+                pillBg = withAlpha(0x1E1B4B, 0x75),
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFE0E7FF.toInt(), textTertiary = 0xFFC7D2FE.toInt(),
+                ok = 0xFF7DD3FC.toInt(), bad = 0xFFFDBA74.toInt(), warn = 0xFFFEF08A.toInt(),
+                info = 0xFFBAE6FD.toInt(), purple = 0xFFDDD6FE.toInt(),
+                cellBg = 0xFF262163.toInt(), cellBadBg = 0xFF572009.toInt(), cellWarnBg = 0xFF472A06.toInt()
+            )
+        } else {
+            colorBlindDarkColors(
+                bgTop = 0xFF1E1B4B.toInt(), bgBottom = 0xFF141236.toInt(),
+                accent = 0xFFA5B4FC.toInt(), accentText = 0xFFE0E7FF.toInt(),
+                pillBg = withAlpha(0xA5B4FC, 0x33),
+                textPrimary = 0xFFF2EFE9.toInt(), textSecondary = 0xFFC7D2FE.toInt(), textTertiary = 0xFFA5B4FC.toInt(),
+                ok = 0xFF7DD3FC.toInt(), bad = 0xFFFDBA74.toInt(), warn = 0xFFFDE047.toInt(),
+                info = 0xFFBAE6FD.toInt(), purple = 0xFFDDD6FE.toInt(),
+                cellBg = 0xFF16143B.toInt(), cellBadBg = 0xFF451905.toInt(), cellWarnBg = 0xFF392305.toInt()
+            )
+        }
+        Decision.RETURN_TO_AREA, Decision.UNCERTAIN, Decision.UNKNOWN_KEEP -> if (!night) {
+            colorBlindLightColors(
+                bgTop = 0xFFFDE68A.toInt(), bgBottom = 0xFFFCD34D.toInt(),
+                pillText = 0xFFFDE68A.toInt(), cardStroke = 0xFF09090B.toInt(),
+                textSecondary = 0xFF18181B.toInt(), textTertiary = 0xFF27272A.toInt(),
+                ok = 0xFF075985.toInt(), bad = 0xFF7C2D12.toInt(), warn = 0xFF451A03.toInt(),
+                info = 0xFF0C4A6E.toInt(), purple = 0xFF3730A3.toInt(),
+                cellBg = 0xFFFEF3C7.toInt(), cellBadBg = 0xFFFED7AA.toInt(), cellWarnBg = 0xFFFEF9C3.toInt()
+            )
+        } else {
+            colorBlindLightColors(
+                bgTop = 0xFFDFBD48.toInt(), bgBottom = 0xFFCCA52B.toInt(),
+                pillText = 0xFFFDE68A.toInt(), cardStroke = 0xFFFDE68A.toInt(),
+                textSecondary = 0xFF141417.toInt(), textTertiary = 0xFF18181B.toInt(),
+                ok = 0xFF063854.toInt(), bad = 0xFF5C1B05.toInt(), warn = 0xFF351202.toInt(),
+                info = 0xFF082F49.toInt(), purple = 0xFF261E6E.toInt(),
+                cellBg = 0xFFE8CC6D.toInt(), cellBadBg = 0xFFE6B672.toInt(), cellWarnBg = 0xFFEED582.toInt()
+            )
+        }
+    }
+
+    private fun buildTritanopiaPalette(decision: Decision, night: Boolean): Colors = when (decision) {
+        Decision.INSIDE_AREA -> if (!night) {
+            colorBlindDarkColors(
+                bgTop = 0xFF065F5B.toInt(), bgBottom = 0xFF044744.toInt(),
+                accent = 0xFF5EEAD4.toInt(), accentText = 0xFFCCFBF1.toInt(),
+                pillBg = withAlpha(0x022C2A, 0x75),
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFCCFBF1.toInt(), textTertiary = 0xFF99F6E4.toInt(),
+                ok = 0xFF99F6E4.toInt(), bad = 0xFFFECDD3.toInt(), warn = 0xFFFFE4E6.toInt(),
+                info = 0xFFCCFBF1.toInt(), purple = 0xFFE2E8F0.toInt(),
+                cellBg = 0xFF043A37.toInt(), cellBadBg = 0xFF5E0D1D.toInt(), cellWarnBg = 0xFF4A262B.toInt()
+            )
+        } else {
+            colorBlindDarkColors(
+                bgTop = 0xFF062B2B.toInt(), bgBottom = 0xFF041D1D.toInt(),
+                accent = 0xFF2DD4BF.toInt(), accentText = 0xFF99F6E4.toInt(),
+                pillBg = withAlpha(0x2DD4BF, 0x33),
+                textPrimary = 0xFFF2EFE9.toInt(), textSecondary = 0xFFCCFBF1.toInt(), textTertiary = 0xFF99F6E4.toInt(),
+                ok = 0xFF5EEAD4.toInt(), bad = 0xFFFDA4AF.toInt(), warn = 0xFFFECDD3.toInt(),
+                info = 0xFF99F6E4.toInt(), purple = 0xFFCBD5E1.toInt(),
+                cellBg = 0xFF052020.toInt(), cellBadBg = 0xFF4A0A17.toInt(), cellWarnBg = 0xFF3B1D22.toInt()
+            )
+        }
+        Decision.OUTSIDE_AREA -> if (!night) {
+            colorBlindDarkColors(
+                bgTop = 0xFFB81434.toInt(), bgBottom = 0xFF910D27.toInt(),
+                accent = 0xFFFFFFFF.toInt(), accentText = 0xFFFFFFFF.toInt(),
+                pillBg = 0x945C0819.toInt(),
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFFFF1F2.toInt(), textTertiary = 0xFFFFE4E6.toInt(),
+                ok = 0xFF99F6E4.toInt(), bad = 0xFFFFF1F2.toInt(), warn = 0xFFFFE4E6.toInt(),
+                info = 0xFFCCFBF1.toInt(), purple = 0xFFF1F5F9.toInt(),
+                cellBg = 0xFF750A1F.toInt(), cellBadBg = 0xFF6B091C.toInt(), cellWarnBg = 0xFF5E1723.toInt(),
+                reasonBg = 0x944A0613.toInt()
+            )
+        } else {
+            colorBlindDarkColors(
+                bgTop = 0xFF630A1C.toInt(), bgBottom = 0xFF420612.toInt(),
+                accent = 0xFFFDA4AF.toInt(), accentText = 0xFFFFE4E6.toInt(),
+                pillBg = 0x42FDA4AF,
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFFFE4E6.toInt(), textTertiary = 0xFFFECDD3.toInt(),
+                ok = 0xFF5EEAD4.toInt(), bad = 0xFFFFF1F2.toInt(), warn = 0xFFFFE4E6.toInt(),
+                info = 0xFF99F6E4.toInt(), purple = 0xFFE2E8F0.toInt(),
+                cellBg = 0xFF3D0611.toInt(), cellBadBg = 0xFF730C21.toInt(), cellWarnBg = 0xFF4A131C.toInt(),
+                reasonBg = 0x9930040D.toInt()
+            )
+        }
+        Decision.INTER_ZONE -> if (!night) {
+            colorBlindDarkColors(
+                bgTop = 0xFF334155.toInt(), bgBottom = 0xFF1E293B.toInt(),
+                accent = 0xFFE2E8F0.toInt(), accentText = 0xFFF8FAFC.toInt(),
+                pillBg = withAlpha(0x0F172A, 0x75),
+                textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xFFE2E8F0.toInt(), textTertiary = 0xFFCBD5E1.toInt(),
+                ok = 0xFF5EEAD4.toInt(), bad = 0xFFFDA4AF.toInt(), warn = 0xFFFFE4E6.toInt(),
+                info = 0xFF99F6E4.toInt(), purple = 0xFFE2E8F0.toInt(),
+                cellBg = 0xFF1E293B.toInt(), cellBadBg = 0xFF541222.toInt(), cellWarnBg = 0xFF3E262E.toInt()
+            )
+        } else {
+            colorBlindDarkColors(
+                bgTop = 0xFF18202C.toInt(), bgBottom = 0xFF0F151E.toInt(),
+                accent = 0xFFCBD5E1.toInt(), accentText = 0xFFF1F5F9.toInt(),
+                pillBg = withAlpha(0xCBD5E1, 0x33),
+                textPrimary = 0xFFF2EFE9.toInt(), textSecondary = 0xFFCBD5E1.toInt(), textTertiary = 0xFF94A3B8.toInt(),
+                ok = 0xFF5EEAD4.toInt(), bad = 0xFFFDA4AF.toInt(), warn = 0xFFFECDD3.toInt(),
+                info = 0xFF99F6E4.toInt(), purple = 0xFFCBD5E1.toInt(),
+                cellBg = 0xFF111722.toInt(), cellBadBg = 0xFF450E1C.toInt(), cellWarnBg = 0xFF331E26.toInt()
+            )
+        }
+        Decision.RETURN_TO_AREA, Decision.UNCERTAIN, Decision.UNKNOWN_KEEP -> if (!night) {
+            colorBlindLightColors(
+                bgTop = 0xFFFFE4E6.toInt(), bgBottom = 0xFFFECDD3.toInt(),
+                pillText = 0xFFFFE4E6.toInt(), cardStroke = 0xFF09090B.toInt(),
+                textSecondary = 0xFF18181B.toInt(), textTertiary = 0xFF27272A.toInt(),
+                ok = 0xFF044E4A.toInt(), bad = 0xFF881337.toInt(), warn = 0xFF334155.toInt(),
+                info = 0xFF0F4C5C.toInt(), purple = 0xFF334155.toInt(),
+                cellBg = 0xFFFFF1F2.toInt(), cellBadBg = 0xFFFBCFE8.toInt(), cellWarnBg = 0xFFF8FAFC.toInt()
+            )
+        } else {
+            colorBlindLightColors(
+                bgTop = 0xFFE8B4BC.toInt(), bgBottom = 0xFFDA9CA7.toInt(),
+                pillText = 0xFFFFE4E6.toInt(), cardStroke = 0xFFFFE4E6.toInt(),
+                textSecondary = 0xFF141417.toInt(), textTertiary = 0xFF18181B.toInt(),
+                ok = 0xFF033835.toInt(), bad = 0xFF6B0B27.toInt(), warn = 0xFF1E293B.toInt(),
+                info = 0xFF073642.toInt(), purple = 0xFF1E293B.toInt(),
+                cellBg = 0xFFF0C5CC.toInt(), cellBadBg = 0xFFE8AEBC.toInt(), cellWarnBg = 0xFFF2CFD5.toInt()
+            )
+        }
+    }
+
+    private fun colorBlindDarkColors(
+        bgTop: Int,
+        bgBottom: Int,
+        accent: Int,
+        accentText: Int,
+        pillBg: Int,
+        textPrimary: Int,
+        textSecondary: Int,
+        textTertiary: Int,
+        ok: Int,
+        bad: Int,
+        warn: Int,
+        info: Int,
+        purple: Int,
+        cellBg: Int,
+        cellBadBg: Int,
+        cellWarnBg: Int,
+        reasonBg: Int = cellBg
+    ): Colors = Colors(
+        bgTop = opaque(bgTop),
+        bgBottom = opaque(bgBottom),
+        accent = opaque(accent),
+        accentText = opaque(accentText),
+        pillBg = pillBg,
+        pillStroke = opaque(accentText),
+        pillText = 0xFFFFFFFF.toInt(),
+        cardStroke = opaque(accent),
+        textPrimary = opaque(textPrimary),
+        textSecondary = opaque(textSecondary),
+        textTertiary = opaque(textTertiary),
+        ok = opaque(ok),
+        bad = opaque(bad),
+        badText = 0xFFFFFFFF.toInt(),
+        warn = opaque(warn),
+        info = opaque(info),
+        purple = opaque(purple),
+        progressTrack = withAlpha(textPrimary, 0x26),
+        progressFill = opaque(accent),
+        glyphOnAccent = opaque(bgBottom),
+        isLightBg = false,
+        cellBg = opaque(cellBg),
+        cellStroke = withAlpha(textPrimary, 0x28),
+        cellBadBg = opaque(cellBadBg),
+        cellBadStroke = opaque(bad),
+        cellWarnBg = opaque(cellWarnBg),
+        cellWarnStroke = withAlpha(warn, 0xBF),
+        divider = withAlpha(textPrimary, 0x33),
+        reasonBg = reasonBg,
+        reasonStroke = withAlpha(accentText, 0xA6),
+        reasonText = 0xFFFFFFFF.toInt()
+    )
+
+    private fun colorBlindLightColors(
+        bgTop: Int,
+        bgBottom: Int,
+        pillText: Int,
+        cardStroke: Int,
+        textSecondary: Int,
+        textTertiary: Int,
+        ok: Int,
+        bad: Int,
+        warn: Int,
+        info: Int,
+        purple: Int,
+        cellBg: Int,
+        cellBadBg: Int,
+        cellWarnBg: Int
+    ): Colors = Colors(
+        bgTop = opaque(bgTop),
+        bgBottom = opaque(bgBottom),
+        accent = 0xFF09090B.toInt(),
+        accentText = 0xFF09090B.toInt(),
+        pillBg = 0xFF09090B.toInt(),
+        pillStroke = 0xFF09090B.toInt(),
+        pillText = opaque(pillText),
+        cardStroke = opaque(cardStroke),
+        textPrimary = 0xFF09090B.toInt(),
+        textSecondary = opaque(textSecondary),
+        textTertiary = opaque(textTertiary),
+        ok = opaque(ok),
+        bad = opaque(bad),
+        badText = opaque(bad),
+        warn = opaque(warn),
+        info = opaque(info),
+        purple = opaque(purple),
+        progressTrack = 0x3309090B,
+        progressFill = 0xFF09090B.toInt(),
+        glyphOnAccent = opaque(pillText),
+        isLightBg = true,
+        cellBg = opaque(cellBg),
+        cellStroke = 0x3309090B,
+        cellBadBg = opaque(cellBadBg),
+        cellBadStroke = opaque(bad),
+        cellWarnBg = opaque(cellWarnBg),
+        cellWarnStroke = opaque(warn),
+        divider = 0x3309090B
+    )
 
     /** Cor de amostra para os botoes de cor do painel (mostra o fundo REAL que o card tera de dia). */
     fun swatch(userArgb: Int?, decision: Decision): Pair<Int, Int> {

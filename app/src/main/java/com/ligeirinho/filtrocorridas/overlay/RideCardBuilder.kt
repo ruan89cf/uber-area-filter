@@ -178,6 +178,90 @@ object RideCardBuilder {
     }
 
     /**
+     * Margem liquida percentual da corrida: `round((netProfit / ridePrice) * 100)`.
+     * Retorna `null` quando preco ou lucro sao ausentes, nao-finitos ou `ridePrice <= 0`.
+     */
+    fun profitMarginPct(ridePrice: Double?, netProfit: Double?): Int? {
+        if (ridePrice == null || netProfit == null) return null
+        if (!ridePrice.isFinite() || !netProfit.isFinite() || ridePrice <= 0.0) return null
+        return ((netProfit / ridePrice) * 100.0).roundToInt()
+    }
+
+    /**
+     * Formata o texto de lucro do card com margem percentual inline opcional (`"Lucro R$ 14,20 (68%)"`).
+     * Mantem exatamente 0 views extras e +0 dp de altura, coberto pela exclusao de overlay `"lucro r$"`.
+     * Quando [showProfitMarginPct] e `false` (padrao), preserva 100% do texto original.
+     */
+    fun formatProfitText(
+        fuelEstimate: FuelCalculator.FuelEstimate?,
+        ridePrice: Double?,
+        showProfitMarginPct: Boolean = false
+    ): String? = formatProfitText(
+        baseProfitText = fuelEstimate?.profitText,
+        ridePrice = ridePrice,
+        netProfit = fuelEstimate?.netProfit,
+        showProfitMarginPct = showProfitMarginPct
+    )
+
+    fun formatProfitText(
+        baseProfitText: String?,
+        ridePrice: Double?,
+        netProfit: Double?,
+        showProfitMarginPct: Boolean = false
+    ): String? {
+        val base = baseProfitText?.takeIf { it.isNotBlank() } ?: return null
+        if (!showProfitMarginPct) return base
+        if (base.trimEnd().endsWith("%)")) return base
+        val pct = profitMarginPct(ridePrice, netProfit) ?: return base
+        return "$base ($pct%)"
+    }
+
+    /**
+     * Aplica a margem percentual inline no [RideCardModel.profitText] sem alterar layout nem altura.
+     */
+    fun withProfitMargin(
+        model: RideCardModel,
+        ridePrice: Double?,
+        netProfit: Double?,
+        showProfitMarginPct: Boolean = false
+    ): RideCardModel {
+        if (!showProfitMarginPct) return model
+        val updated = formatProfitText(model.profitText, ridePrice, netProfit, showProfitMarginPct = true)
+        return if (updated == model.profitText) model else model.copy(profitText = updated)
+    }
+
+    /**
+     * Ponto de entrada completo para montar [RideCardModel] deterministico a partir da avaliacao,
+     * suportando [showProfitMarginPct] (padrao `false`, 100% retrocompativel).
+     */
+    fun buildCardModel(
+        offer: ParsedRideOffer,
+        config: FilterConfig,
+        eval: EvaluationResult,
+        title: String,
+        statusLabel: String = "",
+        extraAlerts: List<AlertSlot> = emptyList(),
+        showProfitMarginPct: Boolean = false
+    ): RideCardModel {
+        val structured = fromEvaluation(offer, config, eval, extraAlerts)
+        val fuelEstimate = FuelCalculator.estimate(offer, config)
+        val profitText = formatProfitText(fuelEstimate, offer.ridePrice, showProfitMarginPct)
+        return RideCardModel(
+            decision = eval.decision,
+            appSource = offer.appSource,
+            title = title,
+            statusLabel = statusLabel,
+            priceText = structured.priceText,
+            hourlyText = structured.hourlyText,
+            fuelText = fuelEstimate?.costText,
+            profitText = profitText,
+            profitPositive = (fuelEstimate?.netProfit ?: 0.0) >= 0.0,
+            checklist = eval.checklistText.ifBlank { eval.reason },
+            structured = structured
+        )
+    }
+
+    /**
      * Monta o [StructuredRideData] deterministico a partir da oferta lida, configuracao e veredito do avaliador.
      * Se [eval.breakdown] for null (ex.: previews ou resultados sinteticos), sintetiza o breakdown a partir de [offer]+[config].
      */
