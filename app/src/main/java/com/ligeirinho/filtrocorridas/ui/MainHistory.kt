@@ -54,6 +54,7 @@ internal fun MainActivity.updateRideShotsStatsUi() {
 
 internal fun MainActivity.renderRideHistory(items: List<RideHistoryItem>) {
     updateRideShotsStatsUi()
+    scheduleV7Render()
     val filterRow = binding.historyFilterRow
     filterRow.removeAllViews()
     val interMed = UiPolish.Fonts.number(this)
@@ -482,6 +483,7 @@ internal fun MainActivity.saveHistoryItemAsFavorite(item: RideHistoryItem) {
             this@saveHistoryItemAsFavorite.getString(R.string.painel_salvo_nos_passageiros_fixos, item.timeFormatted),
             Toast.LENGTH_SHORT
         ).show()
+        maybePromptNotificationsForFavorite()
     }
 }
 
@@ -490,11 +492,23 @@ internal suspend fun MainActivity.geocodeQuick(query: String): Pair<Double, Doub
     try {
         val geocoder = Geocoder(this@geocodeQuick, PT_BR)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            suspendCancellableCoroutine<Pair<Double, Double>?> { cont ->
-                geocoder.getFromLocationName(query, 1) { list ->
-                    val first: Address? = list.firstOrNull()
-                    if (cont.isActive) {
-                        cont.resume(first?.let { it.latitude to it.longitude })
+            kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                suspendCancellableCoroutine<Pair<Double, Double>?> { cont ->
+                    try {
+                        geocoder.getFromLocationName(query, 1, object : Geocoder.GeocodeListener {
+                            override fun onGeocode(list: MutableList<Address>) {
+                                val first: Address? = list.firstOrNull()
+                                if (cont.isActive) {
+                                    cont.resume(first?.let { it.latitude to it.longitude })
+                                }
+                            }
+
+                            override fun onError(errorMessage: String?) {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        })
+                    } catch (_: Exception) {
+                        if (cont.isActive) cont.resume(null)
                     }
                 }
             }

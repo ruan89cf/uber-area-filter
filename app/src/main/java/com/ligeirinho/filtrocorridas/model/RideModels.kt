@@ -37,8 +37,16 @@ data class ZoneStreetIndex(
     val complete: Boolean,
     val internalStreets: List<String>,
     val touchingStreets: List<String>,
-    val builtAtMs: Long
-)
+    val builtAtMs: Long,
+    /** Vias largas (motorway/trunk dos tiles) que encostam na zona: nunca internas; nº exige porta exata do IBGE ou GPS. */
+    val wideStreets: List<String> = emptyList(),
+    /** Versao do formato do indice (v2 inclui wideStreets; indices v1 continuam funcionando ate atualizar). */
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION
+) {
+    companion object {
+        const val CURRENT_SCHEMA_VERSION = 2
+    }
+}
 
 data class RideHistoryItem(
     val id: Long,

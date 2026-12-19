@@ -239,9 +239,14 @@ test("versoes: obrigatoria trava, opcional so avisa", async () => {
   assert.equal(versionGate(23, {}, versions).hasUpdate, false);
 });
 
-test("painel entra com e-mail e senha so para administradores", async () => {
+test("painel entra com e-mail e senha so para administradores verificados", async () => {
   process.env.ADMIN_EMAILS = "dono@x.com";
-  await call("/v1/auth/register", { email: "dono@x.com", password: "senha-do-dono", ...profile, deviceId: "cel-DONO" });
+  const reg = await call("/v1/auth/register", { email: "dono@x.com", password: "senha-do-dono", ...profile, deviceId: "cel-DONO" });
+  assert.equal(reg.body.needVerify, true); // ADMIN_EMAILS exige verificacao mesmo com verificacao geral desligada
+  const unverified = await call("/admin/api/login", { email: "dono@x.com", password: "senha-do-dono" });
+  assert.equal(unverified.status, 401);
+  const ver = await call("/v1/auth/verify", { email: "dono@x.com", code: reg.body.testCode, deviceId: "cel-DONO" });
+  assert.equal(ver.status, 200);
   const bad = await call("/admin/api/login", { email: "dono@x.com", password: "errada" });
   assert.equal(bad.status, 401);
   const ok = await call("/admin/api/login", { email: "dono@x.com", password: "senha-do-dono" });
@@ -280,7 +285,8 @@ test("painel: data exata, aviso, comando, encerrar sessao e apagar conta", async
   assert.equal((await call("/v1/license", { session: u.body.session })).body.code, "SESSION_INVALID");
   await call("/admin/api/user", { sub, deleteAccount: true }, true);
   const back = await login("q@x.com", "cel-Q-novo");
-  assert.equal(back.body.trialGranted, false);   // apagou e voltou: sem novo teste
+  assert.equal(back.status, 403);   // apagada pelo admin: bloqueada tambem via Google
+  assert.equal(back.body.code, "ACCOUNT_BLOCKED");
   const audit = await call("/admin/api/audit", {}, true);
   assert.ok(audit.body.events.some((e) => e.what === "user"));
 });
@@ -298,8 +304,16 @@ test("manutencao trava todos menos o dono; painel pelo app so para o dono", asyn
   assert.ok(d.body.license);
   assert.equal(d.body.account.isAdmin, true);
   await call("/admin/api/settings", { maintenance: { on: false } }, true);
+  // Fail-closed: sem ADMIN_DEVICES configurado, /v1/admin/session e recusado (403)
+  delete process.env.ADMIN_DEVICES;
+  assert.equal((await call("/v1/admin/session", { session: owner.body.session })).status, 403);
+  // Com ADMIN_DEVICES contendo o aparelho do dono, libera sessao admin de 2h
+  process.env.ADMIN_DEVICES = "cel-DONO";
   const adm = await call("/v1/admin/session", { session: owner.body.session });
   assert.equal(adm.status, 200);
+  const admPayload = verifyToken(adm.body.session, pubPem, "adm");
+  assert.ok(admPayload);
+  assert.ok(admPayload.exp - admPayload.iat === 2 * 3600_000, "sessao admin deve ter TTL de 2h");
   const r = await handler({ rawPath: "/admin/api/overview", requestContext: { http: { method: "POST" } }, body: "{}", headers: { "x-admin-session": adm.body.session } });
   assert.equal(r.statusCode, 200);
   assert.ok(JSON.parse(r.body).stats.signups);
@@ -709,10 +723,10 @@ test("geocode mode=poi usa /v2/search-text, normaliza BRT e retorna title", asyn
     assert.equal(r.body.results[0].title, "Estação Penha Sul");
     assert.equal(r.body.results[0].type, "PointOfInterest");
 
-    // Confirma limites diferenciados Essencial (10/5) vs Profissional (30/25) e precos padrao (14.90 / 29.90)
+    // Confirma limites diferenciados Essencial (10/40) vs Profissional (30/60) e precos padrao (14.90 / 29.90)
     const { planLimits, pricing } = await import("./index.mjs");
-    assert.deepEqual(planLimits({}, "plano_essencial"), { tier: "essential", geocodeDailyLimit: 10, trafficDailyLimit: 5 });
-    assert.deepEqual(planLimits({}, "plano_pro"), { tier: "pro", geocodeDailyLimit: 30, trafficDailyLimit: 25 });
+    assert.deepEqual(planLimits({}, "plano_essencial"), { tier: "essential", geocodeDailyLimit: 10, trafficDailyLimit: 40, aiParseDailyLimit: 60 });
+    assert.deepEqual(planLimits({}, "plano_pro"), { tier: "pro", geocodeDailyLimit: 30, trafficDailyLimit: 60, aiParseDailyLimit: 150 });
     const pr = pricing({});
     assert.equal(pr.essentialMonthly, 14.9);
     assert.equal(pr.proMonthly, 29.9);
@@ -835,26 +849,39 @@ test("Mercado Pago (APK sideload): PIX, Checkout Pro, polling + webhook idempote
     assert.equal(otherProj.status, 200);
     assert.equal(otherProj.body.status, "ignored");
 
-    // 6) Estorno revoga os dias daquele pedido (127 - 30 = 97) e HMAC invalido e barrado quando secret configurado
+    // 6) Estorno revoga os dias daquele pedido (127 - 30 = 97), HMAC invalido e ts expirado sao barrados
     process.env.MERCADOPAGO_WEBHOOK_SECRET = "segredo-mp-teste";
+    const freshTs = String(Math.floor(Date.now() / 1000));
     const badSig = await handler({
       rawPath: "/v1/billing/mp/webhook",
       queryStringParameters: { "data.id": "900111", type: "payment" },
       requestContext: { http: { method: "POST" } },
       body: JSON.stringify({ type: "payment", data: { id: "900111" } }),
-      headers: { "x-signature": "ts=1700000000,v1=deadbeef", "x-request-id": "req-1" }
+      headers: { "x-signature": `ts=${freshTs},v1=deadbeef`, "x-request-id": "req-1" }
     });
     assert.equal(badSig.statusCode, 403);
 
+    // Replay com timestamp antigo e recusado mesmo com HMAC valido
+    const oldManifest = "id:900111;request-id:req-1;ts:1700000000;";
+    const oldSig = crypto.createHmac("sha256", "segredo-mp-teste").update(oldManifest).digest("hex");
+    const replay = await handler({
+      rawPath: "/v1/billing/mp/webhook",
+      queryStringParameters: { "data.id": "900111" },
+      requestContext: { http: { method: "POST" } },
+      body: JSON.stringify({ type: "payment", data: { id: "900111" } }),
+      headers: { "x-signature": `ts=1700000000,v1=${oldSig}`, "x-request-id": "req-1" }
+    });
+    assert.equal(replay.statusCode, 403);
+
     mockPaymentById["900111"].status = "refunded";
-    const manifest = "id:900111;request-id:req-1;ts:1700000000;";
+    const manifest = `id:900111;request-id:req-1;ts:${freshTs};`;
     const sig = crypto.createHmac("sha256", "segredo-mp-teste").update(manifest).digest("hex");
     const goodRefund = await handler({
       rawPath: "/v1/billing/mp/webhook",
       queryStringParameters: { "data.id": "900111" },
       requestContext: { http: { method: "POST" } },
       body: JSON.stringify({ type: "payment", data: { id: "900111" } }),
-      headers: { "x-signature": `ts=1700000000,v1=${sig}`, "x-request-id": "req-1" }
+      headers: { "x-signature": `ts=${freshTs},v1=${sig}`, "x-request-id": "req-1" }
     });
     assert.equal(goodRefund.statusCode, 200);
     const afterRefund = await call("/v1/license", { session: u.body.session });
@@ -868,5 +895,1629 @@ test("Mercado Pago (APK sideload): PIX, Checkout Pro, polling + webhook idempote
     delete process.env.MERCADOPAGO_ACCESS_TOKEN;
     delete process.env.MERCADOPAGO_WEBHOOK_SECRET;
     globalThis.fetch = origFetch;
+  }
+});
+
+test("seguranca producao: S3 Content-Length assinado, limite de cupom, paginacao admin e fail-closed MP na Lambda", async () => {
+  // 1) S3 presigned PUT assina content-length quando size informado
+  process.env.FILES_BUCKET = "balde-prod";
+  process.env.AWS_ACCESS_KEY_ID = "AKID";
+  process.env.AWS_SECRET_ACCESS_KEY = "segredo";
+  try {
+    const u = await login("sync-len@x.com", "cel-SYNC1");
+    const up = await call("/v1/sync/upload", { session: u.body.session, kind: "zones", name: "zonas", size: 1234 });
+    assert.equal(up.status, 200);
+    assert.equal(up.body.signedContentLength, true);
+    assert.match(up.body.url, /X-Amz-SignedHeaders=content-length%3Bhost/);
+    const badSize = await call("/v1/sync/upload", { session: u.body.session, kind: "zones", name: "zonas", size: -5 });
+    assert.equal(badSize.status, 400);
+
+    // 2) Rate limit em /v1/coupon/redeem (apos 10 tentativas invalidas retorna 429)
+    for (let i = 0; i < 10; i++) {
+      const r = await call("/v1/coupon/redeem", { session: u.body.session, code: "NAOEXISTE" + i });
+      assert.equal(r.status, 404);
+    }
+    const throttled = await call("/v1/coupon/redeem", { session: u.body.session, code: "NAOEXISTE99" });
+    assert.equal(throttled.status, 429);
+
+    // 3) Webhook MP faz fail-closed (503) em ambiente Lambda sem segredo configurado
+    process.env.AWS_LAMBDA_FUNCTION_NAME = "ligeirinho-prod";
+    delete process.env.MERCADOPAGO_WEBHOOK_SECRET;
+    const closed = await call("/v1/billing/mp/webhook", { type: "payment", data: { id: "123" } });
+    assert.equal(closed.status, 503);
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+
+    // 4) Paginacao em /admin/api/users
+    const paged = await call("/admin/api/users", { page: 1, pageSize: 10 }, true);
+    assert.equal(paged.status, 200);
+    assert.ok(paged.body.total >= 1);
+    assert.ok(paged.body.users.length <= 10);
+  } finally {
+    delete process.env.FILES_BUCKET;
+    delete process.env.AWS_ACCESS_KEY_ID;
+    delete process.env.AWS_SECRET_ACCESS_KEY;
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+  }
+});
+
+test("portal web (/conta, /entrar, /admin): HTML novo, login sem derrubar celular, admin handoff, MP Pix/Checkout, cotas, perfil e exclusao LGPD", async () => {
+  const webCall = async (path, body, webSession = "", method = "POST") => {
+    const [rawPath, qs] = path.split("?");
+    const r = await handler({
+      rawPath,
+      queryStringParameters: qs ? Object.fromEntries(new URLSearchParams(qs)) : undefined,
+      requestContext: { http: { method } },
+      body: body ? JSON.stringify(body) : undefined,
+      headers: webSession ? { "x-web-session": webSession } : {}
+    });
+    return { status: r.statusCode, headers: r.headers, body: r.headers["Content-Type"].includes("json") ? JSON.parse(r.body) : r.body };
+  };
+
+  // 1) Rotas HTML + CSP atualizado + /web/api/config
+  const [root, conta, entrar, admHtml, cfg] = await Promise.all([
+    webCall("/", null, "", "GET"),
+    webCall("/conta", null, "", "GET"),
+    webCall("/entrar", null, "", "GET"),
+    webCall("/admin", null, "", "GET"),
+    webCall("/web/api/config", null, "", "GET")
+  ]);
+  assert.equal(root.status, 200);
+  assert.match(root.body, /7 dias grátis/i);
+  assert.match(root.body, /Ligeirinho/);
+  assert.match(root.headers["Content-Security-Policy"], /fonts\.googleapis\.com/);
+  assert.equal(conta.status, 200);
+  assert.match(conta.body, /Minha Conta — Ligeirinho/);
+  assert.equal(entrar.status, 200);
+  assert.equal(admHtml.status, 200);
+  assert.match(admHtml.body, /Painel Admin — Ligeirinho/);
+  assert.equal(cfg.status, 200);
+  assert.equal(cfg.body.ok, true);
+  assert.ok(cfg.body.pricing.trialDays >= 1);
+
+  // 2) Cadastro na web NAO consome trial nem altera activeDevice; verificacao e login funcionam mesmo com APK_CERT_SHA256 ligado
+  const savedCert = process.env.APK_CERT_SHA256;
+  const savedAdminEmails = process.env.ADMIN_EMAILS;
+  process.env.APK_CERT_SHA256 = "cc".repeat(32);
+  process.env.ADMIN_EMAILS = "webadmin@x.com";
+  try {
+    const regUser = await webCall("/web/api/register", {
+      firstName: "Lucas", lastName: "Web", email: "webuser@x.com", password: "senha-web-123"
+    });
+    assert.equal(regUser.status, 200);
+    assert.equal(regUser.body.needVerify, false);
+    assert.equal(regUser.body.trialUsed, false);
+    assert.equal(regUser.body.account.isAdmin, false);
+    assert.equal(regUser.body.adminSession, undefined);
+    assert.ok(verifyToken(regUser.body.session, pubPem, "web"));
+
+    // Agora o celular faz login com essa conta: DEVE ganhar o teste de 7 dias porque a web nao gastou trialUsed!
+    const mobileLogin = await call("/v1/auth/login", {
+      email: "webuser@x.com", password: "senha-web-123", deviceId: "cel-WEB1", cert: "cc".repeat(32)
+    });
+    assert.equal(mobileLogin.status, 200);
+    assert.equal(mobileLogin.body.trialGranted, true);
+
+    // Usuario comum faz login na web com APK_CERT_SHA256 ativo -> NAO exige cert e NAO derruba cel-WEB1!
+    const webLogin = await webCall("/web/api/login", { email: "webuser@x.com", password: "senha-web-123" });
+    assert.equal(webLogin.status, 200);
+    assert.equal(webLogin.body.device.linked, true);
+    assert.equal(webLogin.body.device.idTail, "l-WEB1");
+    assert.ok(webLogin.body.quotas.trafficLimit >= 5);
+
+    const mobileStillOk = await call("/v1/license", { session: mobileLogin.body.session, deviceId: "cel-WEB1", cert: "cc".repeat(32) });
+    assert.equal(mobileStillOk.status, 200);
+
+    // Usuario comum NAO consegue sessao admin
+    const forbiddenAdm = await webCall("/web/api/admin-session", {}, webLogin.body.session);
+    assert.equal(forbiddenAdm.status, 403);
+
+    // 3) Admin cadastrado pela web exige verificacao (ADMIN_EMAILS); webSession NAO faz auto-elevacao para adminSession!
+    const regAdm = await webCall("/web/api/register", {
+      firstName: "Chefe", lastName: "Admin", email: "webadmin@x.com", password: "senha-admin-123"
+    });
+    assert.equal(regAdm.status, 200);
+    assert.equal(regAdm.body.needVerify, true);
+    assert.match(regAdm.body.testCode, /^\d{6}$/);
+
+    const verAdm = await webCall("/web/api/verify", { email: "webadmin@x.com", code: regAdm.body.testCode });
+    assert.equal(verAdm.status, 200);
+    assert.equal(verAdm.body.account.isAdmin, true);
+    assert.equal(verAdm.body.adminSession, undefined);
+
+    // /web/api/admin-session e /web/api/me tambem NAO emitem adminSession
+    const noAutoElev = await webCall("/web/api/admin-session", {}, verAdm.body.session);
+    assert.equal(noAutoElev.status, 403);
+    const admMe = await webCall("/web/api/me", {}, verAdm.body.session);
+    assert.equal(admMe.body.adminSession, undefined);
+
+    // Login admin deve ocorrer diretamente em /admin/api/login (TTL 2h)
+    const admDirect = await call("/admin/api/login", { email: "webadmin@x.com", password: "senha-admin-123" });
+    assert.equal(admDirect.status, 200);
+    const admTok = verifyToken(admDirect.body.session, pubPem, "adm");
+    assert.ok(admTok);
+    assert.equal(admTok.exp - admTok.iat, 2 * 3600_000);
+
+    const ovViaWebAdm = await handler({
+      rawPath: "/admin/api/overview",
+      requestContext: { http: { method: "POST" } },
+      body: "{}",
+      headers: { "x-admin-session": admDirect.body.session }
+    });
+    assert.equal(ovViaWebAdm.statusCode, 200);
+
+    // 4) Perfil, troca de senha (invalida sessao antiga), cupom, Mercado Pago web e retorno ?from=web
+    const prof = await webCall("/web/api/profile", {
+      firstName: "Lucas", lastName: "Atualizado", birthDate: "1995-05-10", gender: "masculino"
+    }, webLogin.body.session);
+    assert.equal(prof.status, 200);
+    assert.equal(prof.body.account.lastName, "Atualizado");
+
+    const badPw = await webCall("/web/api/password", {
+      currentPassword: "errada", newPassword: "nova-senha-web-456"
+    }, webLogin.body.session);
+    assert.equal(badPw.status, 401);
+
+    const chPw = await webCall("/web/api/password", {
+      currentPassword: "senha-web-123", newPassword: "nova-senha-web-456"
+    }, webLogin.body.session);
+    assert.equal(chPw.status, 200);
+    assert.ok(chPw.body.session);
+
+    const oldSess = await webCall("/web/api/me", {}, webLogin.body.session);
+    assert.equal(oldSess.status, 401);
+
+    const newMe = await webCall("/web/api/me", {}, chPw.body.session);
+    assert.equal(newMe.status, 200);
+
+    // Esqueci a senha / reset na web
+    const forgot = await webCall("/web/api/forgot", { email: "webuser@x.com" });
+    assert.equal(forgot.status, 200);
+    assert.match(forgot.body.testCode, /^\d{6}$/);
+    const reset = await webCall("/web/api/reset", {
+      email: "webuser@x.com", code: forgot.body.testCode, password: "senha-reset-789"
+    });
+    assert.equal(reset.status, 200);
+    const webSess = reset.body.session;
+
+    // Cupom na web
+    await call("/admin/api/coupon", { code: "WEB15", type: "days", days: 15, maxUses: 5 }, true);
+    const coup = await webCall("/web/api/coupon", { code: "WEB15" }, webSess);
+    assert.equal(coup.status, 200);
+    assert.equal(coup.body.redeemed, true);
+    assert.equal(coup.body.status, "active");
+
+    // Mercado Pago pela web (Pix + Checkout Pro com from=web)
+    process.env.MERCADOPAGO_ACCESS_TOKEN = "APP_USR-web-test";
+    const origFetch = globalThis.fetch;
+    let mpCaptured = [];
+    globalThis.fetch = async (url, opts = {}) => {
+      const sUrl = String(url);
+      const b = opts.body ? JSON.parse(opts.body) : null;
+      mpCaptured.push({ url: sUrl, body: b });
+      if (sUrl.endsWith("/checkout/preferences")) {
+        return new Response(JSON.stringify({ id: "pref-web-1", init_point: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-web-1" }), { status: 201 });
+      }
+      if (sUrl.endsWith("/v1/payments")) {
+        return new Response(JSON.stringify({
+          id: 555666, status: "pending",
+          point_of_interaction: { transaction_data: { qr_code: "000201WEBPIX", qr_code_base64: "AQID", ticket_url: "https://mp/ticket" } }
+        }), { status: 201 });
+      }
+      if (sUrl.endsWith("/v1/payments/555666")) {
+        return new Response(JSON.stringify({
+          id: 555666, status: "approved", currency_id: "BRL", transaction_amount: 29.9, live_mode: true,
+          external_reference: mpCaptured[0].body.external_reference
+        }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    };
+    try {
+      const wPix = await webCall("/web/api/mp/create", { productId: "plano_pro", method: "pix" }, webSess);
+      assert.equal(wPix.status, 200);
+      assert.equal(wPix.body.pixCopiaECola, "000201WEBPIX");
+
+      const wSt = await webCall("/web/api/mp/status", { orderId: wPix.body.orderId }, webSess);
+      assert.equal(wSt.status, 200);
+      assert.equal(wSt.body.orderStatus, "APPROVED");
+      assert.equal(wSt.body.plan, "plano_pro");
+      assert.equal(wSt.body.quotas.tier, "pro");
+
+      const wCp = await webCall("/web/api/mp/create", { productId: "plano_mensal", method: "checkout" }, webSess);
+      assert.equal(wCp.status, 200);
+      const prefCall = mpCaptured.find((c) => c.url.endsWith("/checkout/preferences"));
+      assert.match(prefCall.body.back_urls.success, /from=web/);
+
+      const retWeb = await webCall("/pagamento/retorno?status=approved&from=web", null, "", "GET");
+      assert.equal(retWeb.status, 200);
+      assert.match(retWeb.body, /Voltar para Minha Conta/);
+      assert.match(retWeb.body, /href="\/conta"/);
+    } finally {
+      delete process.env.MERCADOPAGO_ACCESS_TOKEN;
+      globalThis.fetch = origFetch;
+    }
+
+    // Desvincular aparelho pela web
+    const unl = await webCall("/web/api/device/unlink", {}, webSess);
+    assert.equal(unl.status, 200);
+    assert.equal(unl.body.device.linked, false);
+
+    // Autoexclusao LGPD pela web exige EXCLUIR + senha correta
+    const delFail = await webCall("/web/api/account/delete", { confirm: "nao", password: "senha-reset-789" }, webSess);
+    assert.equal(delFail.status, 400);
+    const delBadPw = await webCall("/web/api/account/delete", { confirm: "EXCLUIR", password: "errada" }, webSess);
+    assert.equal(delBadPw.status, 401);
+    const delOk = await webCall("/web/api/account/delete", { confirm: "EXCLUIR", password: "senha-reset-789" }, webSess);
+    assert.equal(delOk.status, 200);
+    assert.equal(delOk.body.deleted, true);
+    const afterDel = await webCall("/web/api/me", {}, webSess);
+    assert.equal(afterDel.status, 401);
+  } finally {
+    if (savedCert === undefined) delete process.env.APK_CERT_SHA256;
+    else process.env.APK_CERT_SHA256 = savedCert;
+    if (savedAdminEmails === undefined) delete process.env.ADMIN_EMAILS;
+    else process.env.ADMIN_EMAILS = savedAdminEmails;
+  }
+});
+
+test("SEO, sitemap, manifest, og-image, ETag 304, Brotli/Gzip e sprite de icones SVG", async () => {
+  const zlib = await import("node:zlib");
+  const savedPublicUrl = process.env.PUBLIC_BASE_URL;
+  process.env.PUBLIC_BASE_URL = "https://ligeirinho.app.br";
+  try {
+    // 1) sitemap.xml e robots.txt usam PUBLIC_BASE_URL
+    const [sm, rb, mf, og] = await Promise.all([
+      handler({ rawPath: "/sitemap.xml", requestContext: { http: { method: "GET" } }, headers: {} }),
+      handler({ rawPath: "/robots.txt", requestContext: { http: { method: "GET" } }, headers: {} }),
+      handler({ rawPath: "/manifest.webmanifest", requestContext: { http: { method: "GET" } }, headers: {} }),
+      handler({ rawPath: "/og-image.svg", requestContext: { http: { method: "GET" } }, headers: {} })
+    ]);
+    assert.equal(sm.statusCode, 200);
+    assert.match(sm.headers["Content-Type"], /application\/xml/);
+    assert.match(sm.body, /<loc>https:\/\/ligeirinho\.app\.br\/<\/loc>/);
+    assert.match(sm.body, /<loc>https:\/\/ligeirinho\.app\.br\/privacidade<\/loc>/);
+
+    assert.equal(rb.statusCode, 200);
+    assert.match(rb.body, /Sitemap:\s*https:\/\/ligeirinho\.app\.br\/sitemap\.xml/);
+    assert.match(rb.body, /Disallow:\s*\/conta/);
+
+    assert.equal(mf.statusCode, 200);
+    const mfJson = JSON.parse(mf.body);
+    assert.equal(mfJson.short_name, "Ligeirinho");
+
+    assert.equal(og.statusCode, 200);
+    assert.match(og.headers["Content-Type"], /image\/svg\+xml/);
+    assert.match(og.body, /width="1200"\s+height="630"/);
+
+    // 2) Landing page: canonical, JSON-LD, sprite SVG, preload fonts sem CSS bloqueante, Cache-Control public e ETag 304
+    const home = await handler({ rawPath: "/", requestContext: { http: { method: "GET" } }, headers: {} });
+    assert.equal(home.statusCode, 200);
+    assert.match(home.headers["Cache-Control"], /^public,/);
+    assert.ok(home.headers.ETag);
+    assert.match(home.body, /<link rel="canonical" href="https:\/\/ligeirinho\.app\.br\/">/);
+    assert.match(home.body, /"@type":\s*"MobileApplication"/);
+    assert.match(home.body, /"@type":\s*"FAQPage"/);
+    assert.match(home.body, /<symbol id="i-/);
+    assert.match(home.body, /<link rel="preload" as="style" id="lgFonts"/);
+    assert.doesNotMatch(home.body, /<link[^>]+rel="stylesheet"[^>]+fonts\.googleapis\.com/);
+
+    const home304 = await handler({
+      rawPath: "/",
+      requestContext: { http: { method: "GET" } },
+      headers: { "if-none-match": home.headers.ETag }
+    });
+    assert.equal(home304.statusCode, 304);
+    assert.equal(home304.body, "");
+
+    // 3) Compressao Brotli & Gzip via Accept-Encoding
+    const brHome = await handler({
+      rawPath: "/",
+      requestContext: { http: { method: "GET" } },
+      headers: { "accept-encoding": "gzip, deflate, br" }
+    });
+    assert.equal(brHome.statusCode, 200);
+    assert.equal(brHome.isBase64Encoded, true);
+    assert.equal(brHome.headers["Content-Encoding"], "br");
+    const brRaw = zlib.brotliDecompressSync(Buffer.from(brHome.body, "base64")).toString("utf8");
+    assert.equal(brRaw, home.body);
+
+    const gzHome = await handler({
+      rawPath: "/",
+      requestContext: { http: { method: "GET" } },
+      headers: { "accept-encoding": "gzip" }
+    });
+    assert.equal(gzHome.statusCode, 200);
+    assert.equal(gzHome.isBase64Encoded, true);
+    assert.equal(gzHome.headers["Content-Encoding"], "gzip");
+    assert.equal(zlib.gunzipSync(Buffer.from(gzHome.body, "base64")).toString("utf8"), home.body);
+
+    // 4) Portal e Admin seguem noindex + no-store
+    const [conta, adm] = await Promise.all([
+      handler({ rawPath: "/conta", requestContext: { http: { method: "GET" } }, headers: {} }),
+      handler({ rawPath: "/admin", requestContext: { http: { method: "GET" } }, headers: {} })
+    ]);
+    assert.equal(conta.headers["Cache-Control"], "no-store");
+    assert.match(conta.body, /<meta name="robots" content="noindex,nofollow">/);
+    assert.match(conta.body, /<symbol id="i-/);
+    assert.equal(adm.headers["Cache-Control"], "no-store");
+    assert.match(adm.body, /<meta name="robots" content="noindex,nofollow">/);
+    assert.match(adm.body, /<symbol id="i-/);
+  } finally {
+    if (savedPublicUrl === undefined) delete process.env.PUBLIC_BASE_URL;
+    else process.env.PUBLIC_BASE_URL = savedPublicUrl;
+  }
+});
+
+test("OSM POI resolve estacao BRT com apelido entre parenteses sem gastar cota AWS", async () => {
+  const { lookupOsmPoi } = await import("./pois_osm.mjs");
+  const cacique = lookupOsmPoi(
+    "Estação de BRT Ibiapina Olaria (Cacique de Ramos), Rua Doutor Alfredo Barcelos, Olaria, RJ",
+    [-22.845, -43.27]
+  );
+  assert.equal(cacique.strong, true);
+  assert.equal(cacique.hits[0].title, "Olaria (Cacique de Ramos)");
+  assert.ok(Math.abs(cacique.hits[0].lat - (-22.84858)) < 0.001);
+
+  // Casos ambiguos / sem multi-token de estacao continuam sem travar strong=true
+  const passarela = lookupOsmPoi("Passarela 9, Bonsucesso, RJ", [-22.845, -43.27]);
+  assert.equal(passarela.strong, false);
+  assert.equal(passarela.hits.length, 1);
+  assert.equal(passarela.hits[0].title, "Passarela 9");
+  const penha1 = lookupOsmPoi("Estação de BRT Penha 1, Avenida Brás de Pina, Penha, RJ", [-22.845, -43.27]);
+  assert.equal(penha1.strong, true);
+  assert.equal(penha1.hits[0].title, "Penha 1");
+  const tremPenha = lookupOsmPoi("Estação de Trem Penha, Rua Jose Mauricio, Penha, RJ", [-22.845, -43.27]);
+  assert.equal(tremPenha.hits[0].title, "Penha");
+  const ibiapina = lookupOsmPoi("BRT Ibiapina, Rua Ibiapina, Olaria, RJ", [-22.845, -43.27]);
+  assert.equal(ibiapina.strong, false);
+  // Erro de 1 letra de OCR em estacao ("Pernha" -> "Penha") e zero a esquerda ("Passarela 3" -> "Passarela 03")
+  const pernha1 = lookupOsmPoi("Estação de BRT Pernha 1, Avenida Brás de Pina, Penha, RJ", [-22.845, -43.27]);
+  assert.equal(pernha1.strong, true);
+  assert.equal(pernha1.hits[0].title, "Penha 1");
+  const pass3 = lookupOsmPoi("Passarela 3, Rio de Janeiro, RJ", [-22.885, -43.226]);
+  assert.ok(pass3.hits.length >= 1 && /Passarela 0?3/i.test(pass3.hits[0].title));
+});
+
+test("Voice model (/v1/voice-model): liberado no teste gratis e Profissional, bloqueado no Essencial e vencido", async () => {
+  process.env.FILES_BUCKET = "balde-voz";
+  process.env.AWS_ACCESS_KEY_ID = "AKID";
+  process.env.AWS_SECRET_ACCESS_KEY = "seg";
+  try {
+    const { isProPlan, planLimits } = await import("./index.mjs");
+    assert.equal(isProPlan("plano_pro"), true);
+    assert.equal(isProPlan("plano_mensal"), false);
+    assert.equal(planLimits({}, "teste").tier, "essential"); // Trial mantem cotas enxutas na AWS
+
+    // 1) Conta nova em teste gratis (7 dias) -> voz liberada
+    const uTrial = await login("voztrial@x.com", "cel-VOZ1");
+    assert.equal(uTrial.body.status, "trial");
+    const rTrial = await call("/v1/voice-model", { session: uTrial.body.session });
+    assert.equal(rTrial.status, 200);
+    assert.equal(rTrial.body.ok, true);
+    assert.ok(String(rTrial.body.url || "").includes("vosk-model-small-pt-0.3.zip"));
+
+    // 2) Plano ativo nao-Pro (ex.: cortesia / Essencial) -> bloqueado (PRO_ONLY)
+    const uEss = await login("vozess@x.com", "cel-VOZ2");
+    const subEss = (await call("/admin/api/overview", {}, true)).body.users.find((x) => x.email === "vozess@x.com").sub;
+    await call("/admin/api/user", { sub: subEss, addDays: 30 }, true);
+    const rEss = await call("/v1/voice-model", { session: uEss.body.session });
+    assert.equal(rEss.status, 403);
+    assert.equal(rEss.body.code, "PRO_ONLY");
+
+    // 3) Plano Profissional / Vitalicio -> liberado
+    const uPro = await login("vozpro@x.com", "cel-VOZ3");
+    const subPro = (await call("/admin/api/overview", {}, true)).body.users.find((x) => x.email === "vozpro@x.com").sub;
+    await call("/admin/api/user", { sub: subPro, lifetime: true }, true);
+    const rPro = await call("/v1/voice-model", { session: uPro.body.session });
+    assert.equal(rPro.status, 200);
+    assert.equal(rPro.body.ok, true);
+
+    // 4) Conta vencida -> bloqueado (PRO_ONLY)
+    const uExp = await login("vozexp@x.com", "cel-VOZ4");
+    const subExp = (await call("/admin/api/overview", {}, true)).body.users.find((x) => x.email === "vozexp@x.com").sub;
+    await call("/admin/api/user", { sub: subExp, endPlan: true }, true);
+    const rExp = await call("/v1/voice-model", { session: uExp.body.session });
+    assert.equal(rExp.status, 403);
+    assert.equal(rExp.body.code, "PRO_ONLY");
+  } finally {
+    delete process.env.FILES_BUCKET;
+    delete process.env.AWS_ACCESS_KEY_ID;
+    delete process.env.AWS_SECRET_ACCESS_KEY;
+  }
+});
+
+test("agendador aquecer: pre-carrega caches locais rapido e ignora chamadas da internet", async () => {
+  const res = await handler({ tarefa: "aquecer" });
+  assert.equal(res.ok, true);
+  assert.equal(res.tarefa, "aquecer");
+  assert.equal(typeof res.ts, "number");
+
+  // Pedido da internet (com requestContext) nunca cai no atalho de aquecimento
+  const webRes = await handler({
+    requestContext: { http: { method: "GET" } },
+    rawPath: "/aquecer",
+    tarefa: "aquecer"
+  });
+  assert.equal(webRes.statusCode, 404);
+});
+
+test("ai_parse: preserva bairro oficial antes de -Rio de Janeiro e numero 78 (corrida 11:00 Romero Zander)", async () => {
+  const { validateAiOffer } = await import("./ai_parse.mjs");
+  const lines = [
+    "3 min (675 m)",
+    "Rua Cardoso de Morais, 61, Bonsucesso",
+    "5 min (1,9 km)",
+    "Pizzaria Kanoa, Rua Romero Zander, rua",
+    "bairro Barreto 78 Bonsucesso-Rio de Janeir..."
+  ];
+  // Mesmo se a IA devolver o bairro errado ("Barreto") e apagar o numero 78, o validador corrige para 78 + Bonsucesso
+  const out = validateAiOffer({
+    pickup: { poi: "", street: "Rua Cardoso de Morais", number: "61", bairro: "Bonsucesso", city: "" },
+    dropoff: { poi: "Pizzaria Kanoa", street: "Rua Romero Zander", number: "", bairro: "Barreto", city: "Rio de Janeiro" }
+  }, lines);
+  assert.equal(out.dropoff.street, "Rua Romero Zander");
+  assert.equal(out.dropoff.number, "78");
+  assert.equal(out.dropoff.bairro, "Bonsucesso");
+  assert.equal(out.dropoff.assembled, "Pizzaria Kanoa, Rua Romero Zander, 78, Bonsucesso, Rio de Janeiro");
+
+  // Nao confunde numero de complemento ("Loja 201") com numero de porta ("145")
+  const lojaLines = [
+    "Ultra Academia Bonsucesso, Rua Cardoso de Morais, 145 - Loja 201 - Bonsucesso-Rio de Janeiro"
+  ];
+  const outLoja = validateAiOffer({
+    pickup: { poi: "Ultra Academia Bonsucesso", street: "Rua Cardoso de Morais", number: "145", bairro: "Bonsucesso", city: "Rio de Janeiro" },
+    dropoff: { poi: "", street: "", number: "", bairro: "", city: "" }
+  }, lojaLines);
+  assert.equal(outLoja.pickup.number, "145");
+  assert.equal(outLoja.pickup.bairro, "Bonsucesso");
+});
+
+// ============================================================================
+// PHASE 0 + PHASE 1 TESTS (Hardening, Unified Referrals, Coupons, Community)
+// ============================================================================
+
+function makeFakeGoogleSaB64() {
+  const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const sa = {
+    client_email: "play-bot@ligeirinho-test.iam.gserviceaccount.com",
+    private_key: privateKey.export({ type: "pkcs8", format: "pem" })
+  };
+  return Buffer.from(JSON.stringify(sa)).toString("base64");
+}
+
+test("Phase 0: applyCoupon preserva plano pago, applyPurchase preserva referralBonusMs, /privacidade sem /conta e rate limit x-admin-token", async () => {
+  const { applyCoupon, applyPurchase, canonicalEmail, isDisposableEmail } = await import("./index.mjs");
+  const { store } = await import("./store.mjs");
+  const now = Date.now();
+
+  // 1) applyCoupon nunca sobrescreve plano pago ativo com "cupom" (e faz upgrade para plano_pro se coupon.plan === "plano_pro")
+  const proUser = { sub: "u-pro1", plan: "plano_pro", paidUntil: now + 10 * 86400_000 };
+  const afterDays = applyCoupon(proUser, { type: "days", days: 7 }, now);
+  assert.equal(afterDays.plan, "plano_pro");
+  assert.equal(Math.round((afterDays.paidUntil - now) / 86400_000), 17);
+
+  const essUser = { sub: "u-ess1", plan: "plano_mensal", paidUntil: now + 10 * 86400_000 };
+  assert.equal(applyCoupon(essUser, { type: "days", days: 5 }, now).plan, "plano_mensal");
+  assert.equal(applyCoupon(essUser, { type: "days", days: 5, plan: "plano_pro" }, now).plan, "plano_pro");
+
+  // 2) applyPurchase preserva referralBonusMs + trialBonusMs em renovacoes
+  const withBonus = {
+    sub: "u-bonus1",
+    trialEndsAt: now + 3 * 86400_000,
+    referralBonusMs: 15 * 86400_000
+  };
+  const bought = applyPurchase(withBonus, now + 30 * 86400_000, "plano_pro", now);
+  assert.equal(Math.round((bought.paidUntil - now) / 86400_000), 48); // 30 + 3 trial + 15 referral
+  const renewed = applyPurchase(bought, now + 60 * 86400_000, "plano_pro", now + 30 * 86400_000);
+  assert.equal(Math.round((renewed.paidUntil - now) / 86400_000), 78); // 60 + 3 + 15
+
+  // 3) /privacidade NAO tem link para /conta (mesmo sem SUPPORT_EMAIL), mantem /excluir-conta e /
+  const savedMail = process.env.SUPPORT_EMAIL;
+  delete process.env.SUPPORT_EMAIL;
+  const privNoMail = await call("/privacidade", null, false, "GET");
+  assert.equal(privNoMail.status, 200);
+  assert.doesNotMatch(privNoMail.body, /href="\/conta"/i);
+  assert.match(privNoMail.body, /href="\/excluir-conta"/);
+  assert.match(privNoMail.body, /href="\/"/);
+  process.env.SUPPORT_EMAIL = "suporte@ligeirinho.app.br";
+  const privMail = await call("/privacidade", null, false, "GET");
+  assert.doesNotMatch(privMail.body, /href="\/conta"/i);
+  assert.match(privMail.body, /mailto:suporte@ligeirinho\.app\.br/);
+  if (savedMail === undefined) delete process.env.SUPPORT_EMAIL;
+  else process.env.SUPPORT_EMAIL = savedMail;
+
+  // 4) canonicalEmail e bloqueio de dominios descartaveis
+  assert.equal(canonicalEmail("J.o.a.o+teste@GoogleMail.com"), "joao@gmail.com");
+  assert.equal(canonicalEmail("Maria.Silva+abc@outlook.com"), "maria.silva@outlook.com");
+  assert.equal(isDisposableEmail("bot@mailinator.com"), true);
+  assert.equal(isDisposableEmail("bot@sub.yopmail.com"), true);
+  assert.equal(isDisposableEmail("motorista@gmail.com"), false);
+
+  const dispReg = await call("/v1/auth/register", {
+    email: "fake@mailinator.com", password: "senha-forte-1", ...profile, deviceId: "cel-DISP1"
+  });
+  assert.equal(dispReg.status, 400);
+  assert.equal(dispReg.body.code, "DISPOSABLE_EMAIL");
+
+  // Gmail dot/plus alias nao cria conta duplicada
+  const g1 = await call("/v1/auth/register", {
+    email: "carlos.motorista@gmail.com", password: "senha-forte-1", ...profile, deviceId: "cel-GM1"
+  });
+  assert.equal(g1.status, 200);
+  const g2 = await call("/v1/auth/register", {
+    email: "carlosmotorista+bonus@gmail.com", password: "senha-forte-2", ...profile, deviceId: "cel-GM2"
+  });
+  assert.equal(g2.status, 409);
+  assert.equal(g2.body.code, "EMAIL_EXISTS");
+
+  // 5) IP rate-limiting em x-admin-token
+  for (let i = 0; i < 10; i++) {
+    const r = await handler({
+      rawPath: "/admin/api/overview",
+      requestContext: { http: { method: "POST", sourceIp: "203.0.113.77" } },
+      body: "{}",
+      headers: { "x-admin-token": "errado-token-qualquer-" + i }
+    });
+    assert.equal(r.statusCode, 401);
+  }
+  const lockedAdmin = await handler({
+    rawPath: "/admin/api/overview",
+    requestContext: { http: { method: "POST", sourceIp: "203.0.113.77" } },
+    body: "{}",
+    headers: { "x-admin-token": process.env.ADMIN_TOKEN }
+  });
+  assert.equal(lockedAdmin.statusCode, 429);
+
+  // 6) Log financeiro permanente (AUDIT_FIN#<YYYY-MM>) gravado SEM campo ttl
+  await store.logFinancialAudit("test_event", { amountCents: 897 }, now);
+  const month = new Date(now).toISOString().slice(0, 7);
+  const b = await store._backend();
+  const finItems = await b.query(`AUDIT_FIN#${month}`, 20);
+  assert.ok(finItems.length >= 1);
+  assert.equal(finItems[0].ttl, undefined, "AUDIT_FIN nunca pode ter ttl");
+});
+
+test("Phase 0: deleteAccount preserva referredBy, firstPaidAt, referralCode e trialExtUsed; DEVICE#|USER# registrado", async () => {
+  const { store } = await import("./store.mjs");
+  const inviter = await login("inv-pres@x.com", "cel-INV-P");
+  const invMe = await call("/v1/referral/me", { session: inviter.body.session });
+  assert.equal(invMe.status, 200);
+  const invCode = invMe.body.code;
+  assert.match(invCode, /^[A-Z0-9]{6,8}$/);
+
+  const friend = await call("/v1/auth/register", {
+    email: "friend-pres@x.com", password: "senha-forte-1", ...profile,
+    deviceId: "cel-FR-P", refCode: invCode, refSource: "manual"
+  });
+  assert.equal(friend.status, 200);
+  assert.equal(friend.body.trialDays, 10); // 7 + 3 dias bonus!
+
+  const friendMe = await call("/v1/referral/me", { session: friend.body.session });
+  const friendOwnCode = friendMe.body.code;
+  const friendSub = (await call("/admin/api/overview", {}, true)).body.users.find((u) => u.email === "friend-pres@x.com").sub;
+
+  // Verifica indice DEVICE#<did>|USER#<sub> gravado no login Android
+  const usersOnDev = await store.getUsersForDevice("cel-FR-P");
+  assert.ok(usersOnDev.includes(friendSub));
+
+  // Marca firstPaidAt e trialExtUsed para testar preservacao na exclusao/recriacao
+  const rawFriend = await store.getUser(friendSub);
+  await store.putUser({ ...rawFriend, firstPaidAt: Date.now() - 5000, trialExtUsed: true });
+
+  // Autoexclusao + recadastro
+  const del = await call("/v1/account/delete", { session: friend.body.session, deviceId: "cel-FR-P" });
+  assert.equal(del.status, 200);
+  const revived = await call("/v1/auth/register", {
+    email: "friend-pres@x.com", password: "nova-senha-2", ...profile,
+    deviceId: "cel-FR-P2", refCode: "OUTRO99"
+  });
+  assert.equal(revived.status, 200);
+  assert.equal(revived.body.trialGranted, false);
+
+  const after = await store.getUser(friendSub);
+  assert.equal(after.referredByCode, invCode, "referredByCode deve sobreviver a autoexclusao");
+  assert.ok(after.referredBy, "referredBy deve sobreviver");
+  assert.ok(after.firstPaidAt > 0, "firstPaidAt deve sobreviver (impede burlar firstPurchaseOnly)");
+  assert.equal(after.referralCode, friendOwnCode, "referralCode proprio deve sobreviver");
+  assert.equal(after.trialExtUsed, true, "trialExtUsed deve sobreviver");
+});
+
+test("Phase 0 + 1 Play Billing: testPurchase rejeitado em prod, fallback obfuscatedExternalAccountId na RTDN, free trial nao comissiona, revogacao apos cupom e defer", async () => {
+  const { store } = await import("./store.mjs");
+  const { dailyJob } = await import("./index.mjs");
+  const origFetch = globalThis.fetch;
+  const savedSa = process.env.GOOGLE_SA_JSON_B64;
+  const savedPkg = process.env.PLAY_PACKAGE_NAME;
+  const savedLambda = process.env.AWS_LAMBDA_FUNCTION_NAME;
+  const savedAllowTest = process.env.ALLOW_TEST_PURCHASE;
+  const savedRtdnSecret = process.env.RTDN_SECRET;
+
+  process.env.GOOGLE_SA_JSON_B64 = makeFakeGoogleSaB64();
+  process.env.PLAY_PACKAGE_NAME = "com.ligeirinho.filtrocorridas";
+  process.env.RTDN_SECRET = "rtdn-sec-test";
+
+  const mockSubs = {};
+  const deferCalls = [];
+
+  globalThis.fetch = async (url, opts = {}) => {
+    const sUrl = String(url);
+    if (sUrl === "https://oauth2.googleapis.com/token") {
+      return new Response(JSON.stringify({ access_token: "ya29.fake-access-token" }), { status: 200 });
+    }
+    const deferMatch = sUrl.match(/\/purchases\/subscriptionsv2\/tokens\/([^/:]+):defer$/);
+    if (deferMatch && opts.method === "POST") {
+      const tok = decodeURIComponent(deferMatch[1]);
+      const reqBody = JSON.parse(opts.body);
+      deferCalls.push({ token: tok, body: reqBody });
+      const curExp = Date.parse(mockSubs[tok]?.lineItems?.[0]?.expiryTime || "") || Date.now() + 30 * 86400_000;
+      const secs = parseInt(String(reqBody.deferralContext?.deferDuration || "0"), 10) || 0;
+      const nextExp = new Date(curExp + secs * 1000).toISOString();
+      return new Response(JSON.stringify({ itemExpiryTimeDetails: [{ expiryTime: nextExp }] }), { status: 200 });
+    }
+    const getMatch = sUrl.match(/\/purchases\/subscriptionsv2\/tokens\/([^/:]+)$/);
+    if (getMatch) {
+      const tok = decodeURIComponent(getMatch[1]);
+      const data = mockSubs[tok];
+      if (!data) return new Response("{}", { status: 404 });
+      return new Response(JSON.stringify(data), { status: 200, headers: { ETag: data.etag || "etag-v1" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  try {
+    const aff = await login("play-aff@x.com", "cel-PAFF1");
+    const affSub = (await call("/admin/api/overview", {}, true)).body.users.find((u) => u.email === "play-aff@x.com").sub;
+    const affCode = (await call("/v1/referral/me", { session: aff.body.session })).body.code;
+
+    // 1) testPurchase rejeitado em producao (AWS_LAMBDA_FUNCTION_NAME ligado)
+    const buyer1 = await call("/v1/auth/register", {
+      email: "play-b1@x.com", password: "senha-forte-1", ...profile,
+      deviceId: "cel-PB1", dist: "play", refCode: affCode
+    });
+    const buyer1Sub = (await call("/admin/api/overview", {}, true)).body.users.find((u) => u.email === "play-b1@x.com").sub;
+    const exp30 = new Date(Date.now() + 30 * 86400_000).toISOString();
+    mockSubs["tok-test-purchase"] = {
+      subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+      testPurchase: {},
+      latestOrderId: "GPA.TEST-001",
+      lineItems: [{ productId: "plano_pro", expiryTime: exp30, autoRenewingPlan: {} }]
+    };
+    process.env.AWS_LAMBDA_FUNCTION_NAME = "ligeirinho-prod";
+    const rejTest = await call("/v1/billing/verify", { session: buyer1.body.session, purchaseToken: "tok-test-purchase" });
+    assert.equal(rejTest.status, 402);
+    assert.equal(rejTest.body.code, "TEST_PURCHASE_REJECTED");
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+
+    // 2) Play free trial (paymentState=2 / offerId com trial) NAO gera comissao de indicacao
+    mockSubs["tok-free-trial"] = {
+      subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+      paymentState: 2,
+      latestOrderId: "GPA.TRIAL-001",
+      externalAccountIdentifiers: { obfuscatedExternalAccountId: buyer1Sub },
+      lineItems: [{ productId: "plano_pro", expiryTime: exp30, offerDetails: { offerId: "free-trial-7d" } }]
+    };
+    const trialVerify = await call("/v1/billing/verify", { session: buyer1.body.session, purchaseToken: "tok-free-trial" });
+    assert.equal(trialVerify.status, 200);
+    assert.equal((await store.getWallet(affSub)).pendingCents, 0, "Play free trial nunca deve gerar comissao");
+
+    // 3) RTDN sem owner previo cai no fallback obfuscatedExternalAccountId, extrai latestOrderId/offerId e credita 30% (897c)
+    const buyer2 = await call("/v1/auth/register", {
+      email: "play-b2@x.com", password: "senha-forte-1", ...profile,
+      deviceId: "cel-PB2", dist: "play", refCode: affCode
+    });
+    const buyer2Sub = (await call("/admin/api/overview", {}, true)).body.users.find((u) => u.email === "play-b2@x.com").sub;
+    mockSubs["tok-rtdn-real"] = {
+      etag: "etag-play-123",
+      subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+      latestOrderId: "GPA.REAL-200",
+      externalAccountIdentifiers: { obfuscatedExternalAccountId: buyer2Sub },
+      lineItems: [{
+        productId: "plano_pro",
+        expiryTime: exp30,
+        offerDetails: { offerId: "launch-base" },
+        autoRenewingPlan: { recurringPrice: { currencyCode: "BRL", units: "29", nanos: 900000000 } }
+      }]
+    };
+    const rtdnActive = await handler({
+      rawPath: "/v1/billing/rtdn",
+      requestContext: { http: { method: "POST" } },
+      headers: { "x-rtdn-secret": "rtdn-sec-test" },
+      body: JSON.stringify({
+        message: { data: Buffer.from(JSON.stringify({ subscriptionNotification: { notificationType: 4, purchaseToken: "tok-rtdn-real" } })).toString("base64") }
+      })
+    });
+    assert.equal(rtdnActive.statusCode, 200);
+    assert.equal(JSON.parse(rtdnActive.body).state, "SUBSCRIPTION_STATE_ACTIVE");
+    assert.equal(await store.getPurchaseOwner("tok-rtdn-real"), buyer2Sub);
+    const b2User = await store.getUser(buyer2Sub);
+    assert.equal(b2User.lastPlayOrderId, "GPA.REAL-200");
+    assert.equal(b2User.lastPlayOfferId, "launch-base");
+    assert.equal((await store.getWallet(affSub)).pendingCents, 897); // 30% de R$ 29,90
+
+    // 4) Buyer2 resgata cupom de dias -> plano continua "plano_pro" E revogacao RTDN AINDA revoga acesso!
+    await call("/admin/api/coupon", { code: "BONUS5", type: "days", days: 5 }, true);
+    const red = await call("/v1/coupon/redeem", { session: buyer2.body.session, code: "BONUS5" });
+    assert.equal(red.status, 200);
+    assert.equal(red.body.plan, "plano_pro", "Cupom nao pode rebaixar plano_pro para cupom");
+
+    // Matura a comissao (15 dias depois) -> saldo vira available (897c)
+    const job15 = await dailyJob(Date.now() + 16 * 86400_000);
+    assert.ok(job15.comissoesLiberadas >= 1);
+    assert.equal((await store.getWallet(affSub)).availableCents, 897);
+    assert.equal((await store.getWallet(affSub)).pendingCents, 0);
+
+    // 5) Afiliado com assinatura ativa na Play troca saldo por +15 dias Pro -> chama subscriptionsv2.defer com etag!
+    mockSubs["tok-aff-sub"] = {
+      etag: "etag-aff-999",
+      subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+      latestOrderId: "GPA.AFF-001",
+      lineItems: [{ productId: "plano_pro", expiryTime: exp30, autoRenewingPlan: {} }]
+    };
+    await call("/v1/billing/verify", { session: aff.body.session, purchaseToken: "tok-aff-sub" });
+    const claimDays = await call("/v1/referral/claim-days", { session: aff.body.session, optionId: "pro_15" });
+    assert.equal(claimDays.status, 200);
+    assert.equal(claimDays.body.deferredViaPlay, true);
+    assert.equal(deferCalls.length, 1);
+    assert.equal(deferCalls[0].body.deferralContext.etag, "etag-aff-999");
+    assert.equal(deferCalls[0].body.deferralContext.deferDuration, String(15 * 86400) + "s");
+    assert.equal(claimDays.body.wallet.availableCents, 0);
+    assert.equal(claimDays.body.wallet.daysClaimed, 15);
+    assert.ok(claimDays.body.license, "claim-days deve retornar licenca atualizada");
+
+    // 6) Revogacao tardia (SUBSCRIPTION_STATE_REVOKED) apos maturacao: revoga acesso do comprador (mesmo tendo cupom!) E trava carteira do afiliado (saldo negativo)!
+    mockSubs["tok-rtdn-real"].subscriptionState = "SUBSCRIPTION_STATE_REVOKED";
+    const rtdnRev = await handler({
+      rawPath: "/v1/billing/rtdn",
+      requestContext: { http: { method: "POST" } },
+      headers: { "x-rtdn-secret": "rtdn-sec-test" },
+      body: JSON.stringify({
+        message: { data: Buffer.from(JSON.stringify({ subscriptionNotification: { notificationType: 12, purchaseToken: "tok-rtdn-real" } })).toString("base64") }
+      })
+    });
+    assert.equal(rtdnRev.statusCode, 200);
+    const b2AfterRev = await call("/v1/license", { session: buyer2.body.session });
+    assert.equal(b2AfterRev.body.status, "expired", "Revogacao Play deve encerrar acesso mesmo apos cupom de dias");
+    const affWalletAfterClawback = await store.getWallet(affSub);
+    assert.equal(affWalletAfterClawback.availableCents, -897);
+    assert.equal(affWalletAfterClawback.locked, true);
+    const blockedClaim = await call("/v1/referral/claim-days", { session: aff.body.session, optionId: "pro_7" });
+    assert.equal(blockedClaim.status, 403);
+    assert.equal(blockedClaim.body.code, "WALLET_LOCKED");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (savedSa === undefined) delete process.env.GOOGLE_SA_JSON_B64; else process.env.GOOGLE_SA_JSON_B64 = savedSa;
+    if (savedPkg === undefined) delete process.env.PLAY_PACKAGE_NAME; else process.env.PLAY_PACKAGE_NAME = savedPkg;
+    if (savedLambda === undefined) delete process.env.AWS_LAMBDA_FUNCTION_NAME; else process.env.AWS_LAMBDA_FUNCTION_NAME = savedLambda;
+    if (savedAllowTest === undefined) delete process.env.ALLOW_TEST_PURCHASE; else process.env.ALLOW_TEST_PURCHASE = savedAllowTest;
+    if (savedRtdnSecret === undefined) delete process.env.RTDN_SECRET; else process.env.RTDN_SECRET = savedRtdnSecret;
+  }
+});
+
+test("Phase 1 Indicacao completa: anti-autoindicacao, claim-code, MP Pix 15d vs Card 30d, plano_diario excluido, in_mediation clawback, Pix payout + Admin antifraude", async () => {
+  const { store } = await import("./store.mjs");
+  const { dailyJob } = await import("./index.mjs");
+  const origFetch = globalThis.fetch;
+  process.env.MERCADOPAGO_ACCESS_TOKEN = "APP_USR-ref-test";
+  await call("/admin/api/settings", { trialDays: 7, priceDaily: 2.0, priceMonthly: 14.9, priceProMonthly: 29.9, priceQuarterlyMonthly: 24.9 }, true);
+
+  let paySeq = 700000;
+  const mockPayById = {};
+  globalThis.fetch = async (url, opts = {}) => {
+    const sUrl = String(url);
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    if (sUrl.endsWith("/v1/payments") && opts.method === "POST") {
+      const id = ++paySeq;
+      mockPayById[String(id)] = {
+        id, status: "pending", currency_id: "BRL", transaction_amount: body.transaction_amount,
+        live_mode: true, payment_method_id: "pix", external_reference: body.external_reference
+      };
+      return new Response(JSON.stringify({
+        id, status: "pending",
+        point_of_interaction: { transaction_data: { qr_code: "000201PIX" + id, qr_code_base64: "AQID", ticket_url: "https://mp/t" } }
+      }), { status: 201 });
+    }
+    if (sUrl.endsWith("/checkout/preferences") && opts.method === "POST") {
+      return new Response(JSON.stringify({ id: "pref-" + (++paySeq), init_point: "https://mp/checkout" }), { status: 201 });
+    }
+    if (/\/v1\/payments\/\d+$/.test(sUrl)) {
+      const id = sUrl.split("/").pop();
+      return mockPayById[id]
+        ? new Response(JSON.stringify(mockPayById[id]), { status: 200 })
+        : new Response("{}", { status: 404 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  const webCall = async (path, body, webSession = "", method = "POST") => {
+    const r = await handler({
+      rawPath: path,
+      requestContext: { http: { method } },
+      body: body ? JSON.stringify(body) : undefined,
+      headers: webSession ? { "x-web-session": webSession } : {}
+    });
+    return { status: r.statusCode, body: JSON.parse(r.body) };
+  };
+
+  try {
+    // Indicador cria conta e pega seu codigo
+    const aff = await call("/v1/auth/register", {
+      email: "aff-main@x.com", password: "senha-forte-1", ...profile, firstName: "Ruan", deviceId: "cel-AFF-M"
+    });
+    const affMe = await call("/v1/referral/me", { session: aff.body.session });
+    assert.equal(affMe.status, 200);
+    assert.equal(affMe.body.commissionPct, 30);
+    assert.equal(affMe.body.friendBonusDays, 3);
+    assert.equal(affMe.body.minPayoutCents, 2500);
+    assert.equal(affMe.body.holdDaysPlayPix, 15);
+    assert.equal(affMe.body.holdDaysCard, 30);
+    assert.equal(affMe.body.daysOptions.length, 3);
+    const code = affMe.body.code;
+    assert.match(affMe.body.playShareUrl, new RegExp(code));
+    const affSub = (await call("/admin/api/overview", {}, true)).body.users.find((u) => u.email === "aff-main@x.com").sub;
+
+    // Anti-autoindicacao 1: proprio codigo
+    const selfClaim = await call("/v1/referral/claim-code", { session: aff.body.session, refCode: code });
+    assert.equal(selfClaim.status, 400);
+    assert.equal(selfClaim.body.code, "SELF_REFERRAL");
+
+    // Anti-autoindicacao 2: mesma maquina/aparelho (cel-AFF-M)
+    const samePhone = await call("/v1/auth/register", {
+      email: "clone-phone@x.com", password: "senha-forte-1", ...profile, deviceId: "cel-AFF-M"
+    });
+    const samePhoneClaim = await call("/v1/referral/claim-code", { session: samePhone.body.session, refCode: code });
+    assert.equal(samePhoneClaim.status, 400);
+    assert.equal(samePhoneClaim.body.code, "SELF_REFERRAL");
+
+    // Indicado A (cadastro sem codigo -> claim-code dentro de 72h ganha +3 dias -> vira 10d!)
+    const buyerA = await call("/v1/auth/register", {
+      email: "buyerA@x.com", password: "senha-forte-1", ...profile, firstName: "Pedro", deviceId: "cel-BA"
+    });
+    assert.equal(buyerA.body.trialDays, 7);
+    const claimA = await call("/v1/referral/claim-code", { session: buyerA.body.session, refCode: code });
+    assert.equal(claimA.status, 200);
+    assert.equal(claimA.body.bonusDaysGranted, 3);
+    assert.equal(Math.round((claimA.body.until - Date.now()) / 86400_000), 10);
+
+    // Zero recompensa no cadastro/clique!
+    assert.equal((await store.getWallet(affSub)).pendingCents, 0);
+    assert.equal((await store.getWallet(affSub)).availableCents, 0);
+
+    // plano_diario SEMPRE excluido de comissao!
+    const diarioOrder = await call("/v1/billing/mp/create", { session: buyerA.body.session, productId: "plano_diario", method: "pix" });
+    const diarioPid = Object.keys(mockPayById).find((k) => mockPayById[k].external_reference === diarioOrder.body.orderId);
+    mockPayById[diarioPid].status = "approved";
+    await call("/v1/billing/mp/webhook", { type: "payment", data: { id: diarioPid } });
+    assert.equal((await store.getWallet(affSub)).pendingCents, 0, "plano_diario nunca pode gerar comissao");
+
+    // 1a assinatura paga (plano_trimestral R$74,70 via Pix -> 30% = 2241c, hold 15d)
+    const trimOrder = await call("/v1/billing/mp/create", { session: buyerA.body.session, productId: "plano_trimestral", method: "pix" });
+    const trimPid = Object.keys(mockPayById).find((k) => mockPayById[k].external_reference === trimOrder.body.orderId);
+    mockPayById[trimPid].status = "approved";
+    await call("/v1/billing/mp/webhook", { type: "payment", data: { id: trimPid } });
+    // Reenvio do webhook NAO duplica comissao
+    await call("/v1/billing/mp/webhook", { type: "payment", data: { id: trimPid } });
+    assert.equal((await store.getWallet(affSub)).pendingCents, 2241);
+
+    // 2a compra do mesmo comprador NAO gera segunda comissao (REF_BUYER# trava)
+    const secondOrder = await call("/v1/billing/mp/create", { session: buyerA.body.session, productId: "plano_pro", method: "pix" });
+    const secondPid = Object.keys(mockPayById).find((k) => mockPayById[k].external_reference === secondOrder.body.orderId);
+    mockPayById[secondPid].status = "approved";
+    await call("/v1/billing/mp/webhook", { type: "payment", data: { id: secondPid } });
+    assert.equal((await store.getWallet(affSub)).pendingCents, 2241);
+
+    // Indicado B (web-only sem login no app -> gera alerta ZERO_LOGIN_BUYER no Admin; paga Pro no CARTAO -> hold 30d!)
+    const buyerBWeb = await webCall("/web/api/register", {
+      firstName: "Lucas", lastName: "Card", email: "buyerB@x.com", password: "senha-forte-1", refCode: code, refSource: "web_url"
+    });
+    assert.equal(buyerBWeb.status, 200);
+    const cardOrder = await webCall("/web/api/mp/create", { productId: "plano_pro", method: "checkout" }, buyerBWeb.body.session);
+    const cardPid = String(++paySeq);
+    mockPayById[cardPid] = {
+      id: Number(cardPid), status: "approved", currency_id: "BRL", transaction_amount: 29.9,
+      live_mode: true, payment_method_id: "visa", payment_type_id: "credit_card", external_reference: cardOrder.body.orderId
+    };
+    await call("/v1/billing/mp/webhook", { type: "payment", data: { id: cardPid } });
+    assert.equal((await store.getWallet(affSub)).pendingCents, 2241 + 897);
+
+    // Indicado C paga Pro via Pix e entra em in_mediation -> revoga plano E cancela comissao pendente!
+    const buyerC = await call("/v1/auth/register", {
+      email: "buyerC@x.com", password: "senha-forte-1", ...profile, deviceId: "cel-BC", refCode: code
+    });
+    const cOrder = await call("/v1/billing/mp/create", { session: buyerC.body.session, productId: "plano_pro", method: "pix" });
+    const cPid = Object.keys(mockPayById).find((k) => mockPayById[k].external_reference === cOrder.body.orderId);
+    mockPayById[cPid].status = "approved";
+    await call("/v1/billing/mp/webhook", { type: "payment", data: { id: cPid } });
+    assert.equal((await store.getWallet(affSub)).pendingCents, 2241 + 897 + 897);
+    // BuyerC resgata cupom de dias e depois abre in_mediation no MP -> deve revogar plano E clawback!
+    await call("/admin/api/coupon", { code: "MED3", type: "days", days: 3 }, true);
+    await call("/v1/coupon/redeem", { session: buyerC.body.session, code: "MED3" });
+    mockPayById[cPid].status = "in_mediation";
+    await call("/v1/billing/mp/webhook", { type: "payment", data: { id: cPid } });
+    assert.equal((await store.getWallet(affSub)).pendingCents, 2241 + 897, "in_mediation deve cancelar comissao pendente");
+
+    // 16 dias depois: Pix (2241c) matura; Cartao (897c, hold 30d) AINDA fica em pending!
+    await dailyJob(Date.now() + 16 * 86400_000);
+    let w = await store.getWallet(affSub);
+    assert.equal(w.availableCents, 2241);
+    assert.equal(w.pendingCents, 897);
+
+    // 31 dias depois: Cartao (897c) matura! Total disponivel = 3138c (R$ 31,38)
+    await dailyJob(Date.now() + 31 * 86400_000);
+    w = await store.getWallet(affSub);
+    assert.equal(w.availableCents, 3138);
+    assert.equal(w.pendingCents, 0);
+
+    // Verifica que saldo NUNCA esta gravado em USER#<sub>|PROFILE
+    const rawAffUser = await store.getUser(affSub);
+    assert.equal(rawAffUser.availableCents, undefined);
+    assert.equal(rawAffUser.wallet, undefined);
+
+    // Play flavor bloqueado de pedir saque Pix (403 PLAY_NO_PIX)!
+    const playNoPix = await call("/v1/referral/payout", {
+      session: aff.body.session, dist: "play", amountCents: 2500,
+      pixType: "cpf", pixKey: "12345678901", holderName: "Ruan Motorista", cpf: "12345678901"
+    });
+    assert.equal(playNoPix.status, 403);
+    assert.equal(playNoPix.body.code, "PLAY_NO_PIX");
+
+    // Sideload: abaixo do minimo (< 2500) e CPF invalido sao recusados
+    const lowPayout = await call("/v1/referral/payout", {
+      session: aff.body.session, dist: "sideload", amountCents: 1500,
+      pixType: "cpf", pixKey: "12345678901", holderName: "Ruan Motorista", cpf: "12345678901"
+    });
+    assert.equal(lowPayout.status, 400);
+    const badCpf = await call("/v1/referral/payout", {
+      session: aff.body.session, dist: "sideload", amountCents: 2500,
+      pixType: "cpf", pixKey: "12345678901", holderName: "Ruan Motorista", cpf: "00000000000"
+    });
+    assert.equal(badCpf.status, 400);
+
+    // Saque valido + idempotencyKey + bloqueio de 2o saque aberto (openPayoutId)
+    const pay1 = await call("/v1/referral/payout", {
+      session: aff.body.session, dist: "sideload", amountCents: 2500,
+      pixType: "cpf", pixKey: "12345678901", holderName: "Ruan Motorista", cpf: "12345678901", idempotencyKey: "idem-001"
+    });
+    assert.equal(pay1.status, 200);
+    assert.equal(pay1.body.wallet.availableCents, 638);
+    assert.equal(pay1.body.wallet.openPayoutId, pay1.body.payout.id);
+
+    // Mesmo idempotencyKey retorna o mesmo saque sem debitar de novo
+    const pay1Dup = await call("/v1/referral/payout", {
+      session: aff.body.session, dist: "sideload", amountCents: 2500,
+      pixType: "cpf", pixKey: "12345678901", holderName: "Ruan Motorista", cpf: "12345678901", idempotencyKey: "idem-001"
+    });
+    assert.equal(pay1Dup.status, 200);
+    assert.equal(pay1Dup.body.idempotent, true);
+    assert.equal(pay1Dup.body.payout.id, pay1.body.payout.id);
+
+    // Novo saque com chave diferente enquanto existe openPayoutId -> 409 OPEN_PAYOUT_EXISTS
+    const pay2 = await call("/v1/referral/payout", {
+      session: aff.body.session, dist: "sideload", amountCents: 2500,
+      pixType: "cpf", pixKey: "12345678901", holderName: "Ruan Motorista", cpf: "12345678901", idempotencyKey: "idem-002"
+    });
+    assert.equal(pay2.status, 409);
+    assert.equal(pay2.body.code, "OPEN_PAYOUT_EXISTS");
+
+    // Admin GET /admin/api/referrals mostra saque pendente com flag ZERO_LOGIN_BUYER e topReferrers
+    const admRefs = await call("/admin/api/referrals", null, true, "GET");
+    assert.equal(admRefs.status, 200);
+    assert.ok(admRefs.body.summary.pendingPayoutsCount >= 1);
+    const pRow = admRefs.body.pendingPayouts.find((p) => p.id === pay1.body.payout.id);
+    assert.ok(pRow);
+    assert.equal(pRow.buyerZeroLoginCount, 1);
+    assert.ok(pRow.flags.some((f) => f.code === "ZERO_LOGIN_BUYER"));
+
+    // Admin rejeita saque -> devolve 2500c e limpa openPayoutId; segunda resolucao falha com 409
+    const rej = await call("/admin/api/payout", { payoutId: pay1.body.payout.id, action: "rejected", note: "Chave divergente" }, true);
+    assert.equal(rej.status, 200);
+    assert.equal(rej.body.payout.status, "rejected");
+    assert.equal(rej.body.wallet.availableCents, 3138);
+    assert.equal(rej.body.wallet.openPayoutId, null);
+    const doubleResolve = await call("/admin/api/payout", { payoutId: pay1.body.payout.id, action: "paid" }, true);
+    assert.equal(doubleResolve.status, 409);
+
+    // Afiliado pede novo saque pelo portal web (GET /web/api/referral/me + POST /web/api/referral/payout) e Admin aprova (paid)
+    const affWebLogin = await webCall("/web/api/login", { email: "aff-main@x.com", password: "senha-forte-1" });
+    const webRefMe = await webCall("/web/api/referral/me", null, affWebLogin.body.session, "GET");
+    assert.equal(webRefMe.status, 200);
+    assert.equal(webRefMe.body.code, code);
+    assert.equal(webRefMe.body.wallet.availableCents, 3138);
+
+    const webPay = await webCall("/web/api/referral/payout", {
+      amountCents: 2600, pixType: "email", pixKey: "ruan@pix.com", holderName: "Ruan Motorista", cpf: "12345678901"
+    }, affWebLogin.body.session);
+    assert.equal(webPay.status, 200);
+    const paid = await call("/admin/api/payout", { payoutId: webPay.body.payout.id, action: "paid", receiptRef: "E2E123456" }, true);
+    assert.equal(paid.status, 200);
+    assert.equal(paid.body.payout.status, "paid");
+    assert.equal(paid.body.wallet.paidCents, 2600);
+    assert.equal(paid.body.wallet.availableCents, 538);
+
+    // Troca o restante (447c) por +7 dias Profissional no fallback (sem Play token) -> estende paidUntil + referralBonusMs
+    const claimFallback = await call("/v1/referral/claim-days", { session: aff.body.session, optionId: "pro_7" });
+    assert.equal(claimFallback.status, 200);
+    assert.equal(claimFallback.body.deferredViaPlay, false);
+    assert.equal(claimFallback.body.plan, "plano_pro");
+    assert.equal(claimFallback.body.wallet.availableCents, 538 - 447);
+    assert.equal((await store.getUser(affSub)).referralBonusMs, 7 * 86400_000);
+  } finally {
+    delete process.env.MERCADOPAGO_ACCESS_TOKEN;
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("Phase 1 Cupons Admin (trial_ext, discount_pct, preview, reserva 30min, stacking 35%, rate-limit total) e Comunidade", async () => {
+  const { store } = await import("./store.mjs");
+  const { computeCommissionCents } = await import("./index.mjs");
+  const origFetch = globalThis.fetch;
+  process.env.MERCADOPAGO_ACCESS_TOKEN = "APP_USR-coup-test";
+  await call("/admin/api/settings", { trialDays: 7, priceDaily: 2.0, priceMonthly: 14.9, priceProMonthly: 29.9, priceQuarterlyMonthly: 24.9 }, true);
+
+  let paySeq = 800000;
+  const mockPayById = {};
+  globalThis.fetch = async (url, opts = {}) => {
+    const sUrl = String(url);
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    if (sUrl.endsWith("/v1/payments") && opts.method === "POST") {
+      const id = ++paySeq;
+      mockPayById[String(id)] = {
+        id, status: "pending", currency_id: "BRL", transaction_amount: body.transaction_amount,
+        live_mode: true, payment_method_id: "pix", external_reference: body.external_reference
+      };
+      return new Response(JSON.stringify({
+        id, status: "pending",
+        point_of_interaction: { transaction_data: { qr_code: "000201C" + id, qr_code_base64: "AQID", ticket_url: "https://mp/c" } }
+      }), { status: 201 });
+    }
+    if (/\/v1\/payments\/\d+$/.test(sUrl)) {
+      const id = sUrl.split("/").pop();
+      return mockPayById[id]
+        ? new Response(JSON.stringify(mockPayById[id]), { status: 200 })
+        : new Response("{}", { status: 404 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  try {
+    // 1) Criar cupons via /admin/api/coupons (trial_ext + discount_pct)
+    const cTrial = await call("/admin/api/coupons", {
+      code: "YT14DIAS", type: "trial_ext", days: 7, maxUses: 100, note: "Campanha YouTube"
+    }, true);
+    assert.equal(cTrial.status, 200);
+    assert.equal(cTrial.body.coupon.type, "trial_ext");
+    assert.equal(cTrial.body.coupon.firstPurchaseOnly, true);
+
+    const cDisc20 = await call("/admin/api/coupons", {
+      code: "OFF20", type: "discount_pct", discountPct: 20, maxUses: 1,
+      allowReferralStack: true, // > 15% DEVE forcar allowReferralStack = false!
+      allowedPlans: ["plano_pro", "plano_diario"] // plano_diario DEVE ser removido!
+    }, true);
+    assert.equal(cDisc20.status, 200);
+    assert.equal(cDisc20.body.coupon.allowReferralStack, false);
+    assert.deepEqual(cDisc20.body.coupon.allowedPlans, ["plano_pro"]);
+
+    const cDisc15 = await call("/admin/api/coupons", {
+      code: "STACK15", type: "discount_pct", discountPct: 15, maxUses: 10,
+      allowReferralStack: true, allowedPlans: ["plano_pro", "plano_mensal"]
+    }, true);
+    assert.equal(cDisc15.status, 200);
+    assert.equal(cDisc15.body.coupon.allowReferralStack, true);
+
+    // 2) trial_ext estende trial (7 -> 14d), bloqueia 2a conta no MESMO aparelho (sub + deviceId), e acumula com indicacao!
+    const yt = await login("yt-creator@x.com", "cel-YT0");
+    const ytSub = (await call("/admin/api/overview", {}, true)).body.users.find((u) => u.email === "yt-creator@x.com").sub;
+    const ytCode = (await call("/v1/referral/me", { session: yt.body.session })).body.code;
+
+    const u1 = await call("/v1/auth/register", {
+      email: "u-trialext1@x.com", password: "senha-forte-1", ...profile, deviceId: "cel-TE1", refCode: ytCode
+    });
+    assert.equal(u1.body.trialDays, 10); // 7 + 3 ref
+    const rTe1 = await call("/v1/coupon/redeem", { session: u1.body.session, code: "YT14DIAS" });
+    assert.equal(rTe1.status, 200);
+    assert.equal(rTe1.body.status, "trial");
+    assert.equal(Math.round((rTe1.body.until - Date.now()) / 86400_000), 17); // 10 + 7
+
+    // 2a conta no MESMO celular nao consegue usar YT14DIAS (device lock)
+    const u1SameDev = await call("/v1/auth/register", {
+      email: "u-trialext2@x.com", password: "senha-forte-1", ...profile, deviceId: "cel-TE1"
+    });
+    const rTeSameDev = await call("/v1/coupon/redeem", { session: u1SameDev.body.session, code: "YT14DIAS" });
+    assert.equal(rTeSameDev.status, 409);
+    assert.equal(rTeSameDev.body.code, "COUPON_ALREADY");
+
+    // 3) Preview & reserva 30min (COUPON_RES#) + plano_diario bloqueado
+    const u2 = await call("/v1/auth/register", {
+      email: "u-disc1@x.com", password: "senha-forte-1", ...profile, deviceId: "cel-DC1", refCode: ytCode
+    });
+    const u3 = await call("/v1/auth/register", {
+      email: "u-disc2@x.com", password: "senha-forte-1", ...profile, deviceId: "cel-DC2", refCode: ytCode
+    });
+
+    const prevDiario = await call("/v1/billing/mp/preview", { session: u2.body.session, planId: "plano_diario", couponCode: "OFF20" });
+    assert.equal(prevDiario.status, 400);
+    assert.equal(prevDiario.body.code, "COUPON_PLAN_NOT_ALLOWED");
+
+    const prev20 = await call("/v1/billing/mp/preview", { session: u2.body.session, planId: "plano_pro", couponCode: "OFF20" });
+    assert.equal(prev20.status, 200);
+    assert.equal(prev20.body.discountPct, 20);
+    assert.equal(prev20.body.originalAmount, 29.9);
+    assert.equal(prev20.body.discountAmount, 5.98);
+    assert.equal(prev20.body.finalAmount, 23.92);
+    assert.equal(prev20.body.allowReferralStack, false);
+
+    // u2 gera Pix com OFF20 (maxUses=1) -> cria reserva de 30min; u3 fica temporariamente bloqueado (410)
+    const ord20 = await call("/v1/billing/mp/create", { session: u2.body.session, productId: "plano_pro", method: "pix", couponCode: "OFF20" });
+    assert.equal(ord20.status, 200);
+    assert.equal(ord20.body.amount, 23.92);
+    assert.equal(ord20.body.originalAmount, 29.9);
+    assert.equal(ord20.body.discountAmount, 5.98);
+    const u3BlockedByRes = await call("/v1/billing/mp/preview", { session: u3.body.session, planId: "plano_pro", couponCode: "OFF20" });
+    assert.equal(u3BlockedByRes.status, 410);
+
+    // Simula expiracao da reserva de 30min (QR nao pago nao esgota maxUses!) -> u3 agora consegue usar OFF20!
+    const b = await store._backend();
+    const resKey = `ORDER#${ord20.body.orderId}`;
+    const resItem = await b.get("COUPON_RES#OFF20", resKey);
+    await b.put("COUPON_RES#OFF20", resKey, { ...resItem, expiresAt: Date.now() - 1000 });
+    const u3AfterExp = await call("/v1/billing/mp/create", { session: u3.body.session, productId: "plano_pro", method: "pix", couponCode: "OFF20" });
+    assert.equal(u3AfterExp.status, 200);
+    assert.equal(u3AfterExp.body.amount, 23.92);
+
+    // u3 paga OFF20 (allowReferralStack=false) -> cupom consolidado permanentemente, 0 comissao para yt!
+    const pid3 = Object.keys(mockPayById).find((k) => mockPayById[k].external_reference === u3AfterExp.body.orderId);
+    mockPayById[pid3].status = "approved";
+    await call("/v1/billing/mp/webhook", { type: "payment", data: { id: pid3 } });
+    assert.equal((await store.getCoupon("OFF20")).uses, 1);
+    assert.equal((await store.getWallet(ytSub)).pendingCents, 0, "OFF20 com allowReferralStack=false nao deve creditar comissao");
+
+    // 4) STACK15 (15% OFF com allowReferralStack=true) -> envelope 35% (15% OFF + 20% = 598c no Pro)!
+    const u4 = await call("/v1/auth/register", {
+      email: "u-stack15@x.com", password: "senha-forte-1", ...profile, deviceId: "cel-ST15", refCode: ytCode
+    });
+    const ord15 = await call("/v1/billing/mp/create", { session: u4.body.session, productId: "plano_pro", method: "pix", couponCode: "STACK15" });
+    assert.equal(ord15.status, 200);
+    assert.equal(ord15.body.amount, 25.41); // 2990 - Math.round(2990*0.15=449) = 2541
+    const pid4 = Object.keys(mockPayById).find((k) => mockPayById[k].external_reference === ord15.body.orderId);
+    mockPayById[pid4].status = "approved";
+    await call("/v1/billing/mp/webhook", { type: "payment", data: { id: pid4 } });
+    // Envelope 35%: Math.floor(2990 * 0.35) - 449 = 1046 - 449 = 597c!
+    assert.equal((await store.getWallet(ytSub)).pendingCents, 597);
+    // Invariante duro: comissao sempre <= 40% da receita liquida apos taxa do gateway
+    assert.ok(computeCommissionCents({ originalCents: 2990, netPaidCents: 2990, gatewayFeeRate: 0.50 }) <= Math.floor(2990 * 0.50 * 0.40));
+
+    // 5) Rate limit em /v1/coupon/redeem conta TODAS as falhas (EXPIRED, ALREADY, USED_UP, 404)
+    await call("/admin/api/coupons", { code: "EXPIRADO1", type: "days", days: 5, expiresAt: "2020-01-01" }, true);
+    const uRl = await login("coupon-rl-all@x.com", "cel-CRL");
+    for (let i = 0; i < 10; i++) {
+      const r = await call("/v1/coupon/redeem", { session: uRl.body.session, code: "EXPIRADO1" });
+      assert.equal(r.status, 410);
+      assert.equal(r.body.code, "COUPON_EXPIRED");
+    }
+    const rLocked = await call("/v1/coupon/redeem", { session: uRl.body.session, code: "EXPIRADO1" });
+    assert.equal(rLocked.status, 429);
+
+    // 6) Comunidade (/admin/api/community + GET /v1/community)
+    const badUrl = await call("/admin/api/community", { whatsappUrl: "javascript:alert(1)" }, true);
+    assert.equal(badUrl.status, 400);
+    const savedComm = await call("/admin/api/community", {
+      whatsappUrl: "https://chat.whatsapp.com/ligeirinho",
+      whatsappMembers: "240 motoristas",
+      telegramUrl: "https://t.me/ligeirinho_oficial",
+      supportUrl: "https://wa.me/5521999999999",
+      addNotice: { title: "Bem-vindos!", body: "Novo programa Indique e Ganhe no ar.", pinned: false }
+    }, true);
+    assert.equal(savedComm.status, 200);
+    const n1Id = savedComm.body.notices[0].id;
+    const addPinned = await call("/admin/api/community", {
+      addNotice: { title: "Aviso fixado", body: "Atualize para a versao 3.50.", pinned: true }
+    }, true);
+    assert.equal(addPinned.status, 200);
+    const pubComm = await call("/v1/community", null, false, "GET");
+    assert.equal(pubComm.status, 200);
+    assert.equal(pubComm.body.whatsappUrl, "https://chat.whatsapp.com/ligeirinho");
+    assert.equal(pubComm.body.whatsappMembers, "240 motoristas");
+    assert.equal(pubComm.body.notices.length, 2);
+    assert.equal(pubComm.body.notices[0].pinned, true);
+    assert.ok(pubComm.body.notices[0].createdAt > 0);
+    const delComm = await call("/admin/api/community", { deleteNoticeId: n1Id }, true);
+    assert.equal(delComm.body.notices.length, 1);
+    const admGetComm = await call("/admin/api/community", null, true, "GET");
+    assert.equal(admGetComm.status, 200);
+    assert.equal(admGetComm.body.notices.length, 1);
+  } finally {
+    delete process.env.MERCADOPAGO_ACCESS_TOKEN;
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("FCM Push Notifications: register, segments, mock FCM + UNREGISTERED cleanup, Mural, RS256 JWT, 503 sem segredo e logout", async () => {
+  const { createHandler, resetFcmCacheForTest } = await import("./index.mjs");
+  const { SECRET_PARAMS } = await import("./secrets.mjs");
+  const { store } = await import("./store.mjs");
+
+  assert.equal(SECRET_PARAMS.FCM_SA_JSON_B64, "fcm_sa_json_b64");
+
+  const callWith = async (h, path, body, admin = false, method = "POST") => {
+    const [rawPath, qs] = path.split("?");
+    const r = await h({
+      rawPath,
+      queryStringParameters: qs ? Object.fromEntries(new URLSearchParams(qs)) : undefined,
+      requestContext: { http: { method } },
+      body: body !== undefined && body !== null ? JSON.stringify(body) : undefined,
+      headers: admin ? { "x-admin-token": process.env.ADMIN_TOKEN } : {}
+    });
+    return { status: r.statusCode, body: r.headers["Content-Type"].includes("json") ? JSON.parse(r.body) : r.body };
+  };
+
+  // Garante ambiente limpo de segredo FCM
+  const savedFcmSa = process.env.FCM_SA_JSON_B64;
+  delete process.env.FCM_SA_JSON_B64;
+  resetFcmCacheForTest();
+
+  try {
+    // 1) Admin endpoints exigem autenticacao
+    assert.equal((await call("/admin/api/push/history", null, false, "GET")).status, 401);
+    assert.equal((await call("/admin/api/push/send", { title: "Oi", body: "Msg" }, false, "POST")).status, 401);
+
+    // 2) Criar 4 usuarios em segmentos distintos: trial (play), active essencial (sideload), pro (play), expired (sideload)
+    const uTrial = await login("push-trial@x.com", "cel-PT1", 72);
+    const uEss = await login("push-ess@x.com", "cel-PE1", 72);
+    const uPro = await login("push-pro@x.com", "cel-PP1", 72);
+    const uExp = await login("push-exp@x.com", "cel-PX1", 72);
+
+    const ov = await call("/admin/api/overview", {}, true);
+    const subOf = (em) => ov.body.users.find((u) => u.email === em).sub;
+
+    // Essencial ativo (plano_mensal)
+    const essUser = await store.getUser(subOf("push-ess@x.com"));
+    await store.putUser({ ...essUser, paidUntil: Date.now() + 30 * 86400_000, plan: "plano_mensal" });
+
+    // Profissional ativo (plano_pro)
+    const proUser = await store.getUser(subOf("push-pro@x.com"));
+    await store.putUser({ ...proUser, paidUntil: Date.now() + 30 * 86400_000, plan: "plano_pro" });
+
+    // Expirado
+    await call("/admin/api/user", { sub: subOf("push-exp@x.com"), endPlan: true }, true);
+
+    // 3) POST /v1/push/register — validacoes + registro
+    assert.equal((await call("/v1/push/register", { session: "invalida", fcmToken: "t".repeat(40) })).status, 401);
+    assert.equal((await call("/v1/push/register", { session: uTrial.body.session, fcmToken: "curto" })).status, 400);
+    assert.equal((await call("/v1/push/register", { session: uTrial.body.session, fcmToken: "token com espaco invalido 12345" })).status, 400);
+
+    const tokTrial = "fcm_token_trial_play_" + "a".repeat(30);
+    const tokEss = "fcm_token_ess_sideload_" + "b".repeat(30);
+    const tokPro = "fcm_token_pro_play_" + "c".repeat(30);
+    const tokExp = "fcm_token_exp_sideload_" + "d".repeat(30);
+
+    assert.equal((await call("/v1/push/register", { session: uTrial.body.session, fcmToken: tokTrial, dist: "play", appVersion: 72 })).status, 200);
+    assert.equal((await call("/v1/push/register", { session: uEss.body.session, fcmToken: tokEss, dist: "sideload", appVersion: 72 })).status, 200);
+    assert.equal((await call("/v1/push/register", { session: uPro.body.session, fcmToken: tokPro, dist: "play", appVersion: 72 })).status, 200);
+    assert.equal((await call("/v1/push/register", { session: uExp.body.session, fcmToken: tokExp, dist: "sideload", appVersion: 72 })).status, 200);
+
+    // Re-registrar mesmo (sub, did) atualiza sem duplicar
+    assert.equal((await call("/v1/push/register", { session: uTrial.body.session, fcmToken: tokTrial, dist: "play", appVersion: 72 })).status, 200);
+    assert.equal((await store.listPushTokens()).length, 4);
+
+    // 4) GET /admin/api/push/history sem FCM_SA_JSON_B64 -> configured: false + KPIs exatos
+    const histBefore = await call("/admin/api/push/history", null, true, "GET");
+    assert.equal(histBefore.status, 200);
+    assert.equal(histBefore.body.configured, false);
+    assert.deepEqual(histBefore.body.stats, {
+      total: 4, play: 2, sideload: 2, trial: 1, active: 2, pro: 1, expired: 1
+    });
+
+    // 5) POST /admin/api/push/send sem segredo -> 503 FCM_NOT_CONFIGURED (e NAO posta no Mural!)
+    const commBefore503 = (await call("/v1/community", null, false, "GET")).body.notices.length;
+    const notCfg = await call("/admin/api/push/send", {
+      title: "Aviso sem segredo", body: "Teste 503", target: "all", action: "open_app", alsoPostToMural: true
+    }, true);
+    assert.equal(notCfg.status, 503);
+    assert.equal(notCfg.body.code, "FCM_NOT_CONFIGURED");
+    assert.match(notCfg.body.message, /\/ligeirinho\/fcm_sa_json_b64/);
+    assert.equal((await call("/v1/community", null, false, "GET")).body.notices.length, commBefore503);
+
+    // Validacao de campos
+    assert.equal((await call("/admin/api/push/send", { title: "", body: "ok" }, true)).status, 400);
+    assert.equal((await call("/admin/api/push/send", { title: "a".repeat(81), body: "ok" }, true)).status, 400);
+    assert.equal((await call("/admin/api/push/send", { title: "ok", body: "b".repeat(301) }, true)).status, 400);
+    assert.equal((await call("/admin/api/push/send", { title: "ok", body: "ok", target: "user", targetEmail: "invalido" }, true)).status, 400);
+
+    // 6) Filtragem por todos os segmentos + seguranca Play Store (strip /conta, mercadopago, pix)
+    const sentBatches = [];
+    const mockHandler = createHandler({
+      fcmSend: async (payload, tokenObj) => {
+        sentBatches.push({ payload, tokenObj });
+        return { ok: true };
+      }
+    });
+
+    const expectTargets = async (target, expectedTokens, extra = {}) => {
+      sentBatches.length = 0;
+      const r = await callWith(mockHandler, "/admin/api/push/send", {
+        title: `Seg ${target}`, body: `Msg ${target}`, target, action: "plans", ...extra
+      }, true);
+      assert.equal(r.status, 200, `segmento ${target} falhou: ${JSON.stringify(r.body)}`);
+      assert.equal(r.body.matched, expectedTokens.length);
+      assert.equal(r.body.sent, expectedTokens.length);
+      assert.equal(r.body.failed, 0);
+      assert.equal(r.body.cleaned, 0);
+      const got = sentBatches.map((x) => x.payload.message.token).sort();
+      assert.deepEqual(got, [...expectedTokens].sort(), `tokens divergentes no segmento ${target}`);
+    };
+
+    await expectTargets("all", [tokTrial, tokEss, tokPro, tokExp], { url: "https://ligeirinho.app/conta" });
+    // Confirma Play Store safety: tokens dist="play" tiveram url /conta removida; sideload manteve!
+    for (const item of sentBatches) {
+      if (item.tokenObj.dist === "play") {
+        assert.equal(item.payload.message.data.url, "", "Play Store nunca pode receber link /conta");
+      } else {
+        assert.equal(item.payload.message.data.url, "https://ligeirinho.app/conta");
+      }
+      assert.equal(item.payload.message.android.priority, "HIGH");
+      assert.equal(item.payload.message.android.notification.channel_id, "ligeirinho_avisos");
+      assert.equal(item.payload.message.android.notification.sound, "default");
+    }
+
+    await expectTargets("trial", [tokTrial]);
+    await expectTargets("active", [tokEss, tokPro]);
+    await expectTargets("pro", [tokPro]);
+    await expectTargets("expired", [tokExp]);
+    await expectTargets("play", [tokTrial, tokPro], { url: "https://www.mercadopago.com.br/pix" });
+    assert.ok(sentBatches.every((x) => x.payload.message.data.url === ""), "Play Store deve remover url mercadopago/pix");
+    await expectTargets("sideload", [tokEss, tokExp]);
+    await expectTargets("user", [tokPro], { targetEmail: "PUSH-PRO@X.COM" });
+
+    // 7) UNREGISTERED auto-cleanup + alsoPostToMural + historico newest-first + auditoria
+    const cleanupHandler = createHandler({
+      fcmSend: async (payload) => {
+        if (payload.message.token === tokExp) {
+          return {
+            ok: false,
+            status: 404,
+            error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] }
+          };
+        }
+        return { ok: true };
+      }
+    });
+    const broadcastRes = await callWith(cleanupHandler, "/admin/api/push/send", {
+      title: "Novidade v3.50!",
+      body: "Notificações instantâneas liberadas para todos os motoristas.",
+      target: "all",
+      action: "community",
+      alsoPostToMural: true
+    }, true);
+    assert.equal(broadcastRes.status, 200);
+    assert.equal(broadcastRes.body.matched, 4);
+    assert.equal(broadcastRes.body.sent, 3);
+    assert.equal(broadcastRes.body.failed, 1);
+    assert.equal(broadcastRes.body.cleaned, 1);
+    assert.equal(broadcastRes.body.log.alsoPostToMural, true);
+
+    // Token UNREGISTERED foi removido automaticamente!
+    const histAfterClean = await callWith(cleanupHandler, "/admin/api/push/history", null, true, "GET");
+    assert.equal(histAfterClean.status, 200);
+    assert.equal(histAfterClean.body.configured, true);
+    assert.deepEqual(histAfterClean.body.stats, {
+      total: 3, play: 2, sideload: 1, trial: 1, active: 2, pro: 1, expired: 0
+    });
+    assert.ok(histAfterClean.body.history.length >= 2);
+    assert.equal(histAfterClean.body.history[0].title, "Novidade v3.50!");
+
+    // Mural da comunidade recebeu o aviso
+    const commAfter = await call("/v1/community", null, false, "GET");
+    assert.ok(commAfter.body.notices.some((n) => n.title === "Novidade v3.50!"));
+
+    // Auditoria admin registrou push/send
+    const audit = await call("/admin/api/audit", {}, true);
+    assert.ok(audit.body.events.some((e) => e.what === "push/send"));
+
+    // 8) Teste real de RS256 JWT + cache de 50 min + FCM HTTP v1 endpoint via fetchImpl
+    const rsa = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const saObj = {
+      project_id: "ligeirinho-fcm-test",
+      client_email: "fcm-sender@ligeirinho-fcm-test.iam.gserviceaccount.com",
+      private_key: rsa.privateKey.export({ type: "pkcs8", format: "pem" })
+    };
+    process.env.FCM_SA_JSON_B64 = Buffer.from(JSON.stringify(saObj)).toString("base64");
+    resetFcmCacheForTest();
+
+    let oauthCalls = 0;
+    const fcmHttpPayloads = [];
+    const realFlowHandler = createHandler({
+      fetchImpl: async (url, opts = {}) => {
+        const sUrl = String(url);
+        if (sUrl === "https://oauth2.googleapis.com/token") {
+          oauthCalls++;
+          const params = new URLSearchParams(opts.body);
+          const assertion = params.get("assertion");
+          const [hB64, cB64, sB64] = assertion.split(".");
+          const verified = crypto.verify("sha256", Buffer.from(`${hB64}.${cB64}`), rsa.publicKey, Buffer.from(sB64, "base64url"));
+          assert.equal(verified, true, "Assinatura RS256 do JWT FCM deve verificar com a chave publica");
+          const claims = JSON.parse(Buffer.from(cB64, "base64url").toString("utf8"));
+          assert.equal(claims.scope, "https://www.googleapis.com/auth/firebase.messaging");
+          assert.equal(claims.iss, saObj.client_email);
+          return new Response(JSON.stringify({ access_token: "ya29.mock-fcm-token" }), { status: 200 });
+        }
+        if (sUrl === "https://fcm.googleapis.com/v1/projects/ligeirinho-fcm-test/messages:send") {
+          assert.equal(opts.headers.Authorization, "Bearer ya29.mock-fcm-token");
+          const body = JSON.parse(opts.body);
+          fcmHttpPayloads.push(body);
+          return new Response(JSON.stringify({ name: "projects/ligeirinho-fcm-test/messages/123" }), { status: 200 });
+        }
+        return new Response("not found", { status: 404 });
+      }
+    });
+
+    const realSend1 = await callWith(realFlowHandler, "/admin/api/push/send", {
+      title: "JWT Real 1", body: "Testando RS256", target: "pro", action: "referral"
+    }, true);
+    assert.equal(realSend1.status, 200);
+    assert.equal(realSend1.body.sent, 1);
+    assert.equal(fcmHttpPayloads.length, 1);
+    assert.equal(fcmHttpPayloads[0].message.token, tokPro);
+    assert.equal(fcmHttpPayloads[0].message.data.action, "referral");
+
+    const realSend2 = await callWith(realFlowHandler, "/admin/api/push/send", {
+      title: "JWT Real 2", body: "Usando cache OAuth", target: "trial", action: "open_app"
+    }, true);
+    assert.equal(realSend2.status, 200);
+    assert.equal(realSend2.body.sent, 1);
+    assert.equal(oauthCalls, 1, "Token OAuth do FCM deve ficar em cache (1 chamada OAuth para 2 envios)");
+
+    // 9) Remocao de token no logout, unregister e deleteAccount
+    const outTrial = await call("/v1/auth/logout", { session: uTrial.body.session });
+    assert.equal(outTrial.status, 200);
+    assert.equal((await store.listPushTokens()).some((t) => t.fcmToken === tokTrial), false);
+
+    const unregEss = await call("/v1/push/unregister", { session: uEss.body.session });
+    assert.equal(unregEss.status, 200);
+    assert.equal((await store.listPushTokens()).some((t) => t.fcmToken === tokEss), false);
+
+    const delPro = await call("/v1/account/delete", { session: uPro.body.session, deviceId: "cel-PP1" });
+    assert.equal(delPro.status, 200);
+    assert.equal((await store.listPushTokens()).length, 0);
+
+    const histFinal = await call("/admin/api/push/history", null, true, "GET");
+    assert.equal(histFinal.status, 200);
+    assert.equal(histFinal.body.stats.total, 0);
+  } finally {
+    if (savedFcmSa === undefined) delete process.env.FCM_SA_JSON_B64;
+    else process.env.FCM_SA_JSON_B64 = savedFcmSa;
+    resetFcmCacheForTest();
+  }
+});
+
+test("ai_parse (/v1/ai-parse e /admin/api/ai-parse): timeout alinhado em 1900 ms (< budget 2500 ms do Android) e sem Bedrock fallback por padrao", async () => {
+  const { AI_PARSE_TIMEOUT_MS } = await import("./index.mjs");
+  const { DEFAULT_AI_PARSE_TIMEOUT_MS, parseOfferLinesWithAi } = await import("./ai_parse.mjs");
+
+  assert.equal(DEFAULT_AI_PARSE_TIMEOUT_MS, 1900);
+  assert.equal(AI_PARSE_TIMEOUT_MS, 1900);
+
+  // 1) Default do helper parseOfferLinesWithAi deve ser 1900 ms
+  let seenInvokerTimeout = null;
+  const direct = await parseOfferLinesWithAi({
+    lines: ["Rua Teste Timeout, 12, Bonsucesso", "Avenida Brasil, 400, Ramos"],
+    skipCache: true,
+    invoker: async (opts) => {
+      seenInvokerTimeout = opts.timeoutMs;
+      return {
+        modelId: "mock-gemini",
+        latencyMs: 120,
+        inputTokens: 10,
+        outputTokens: 10,
+        parsed: {
+          pickup: { poi: "", street: "Rua Teste Timeout", number: "12", bairro: "Bonsucesso", city: "" },
+          dropoff: { poi: "", street: "Avenida Brasil", number: "400", bairro: "Ramos", city: "" }
+        }
+      };
+    }
+  });
+  assert.equal(direct.ok, true);
+  assert.equal(seenInvokerTimeout, 1900);
+
+  // 2) Rotas /v1/ai-parse e /admin/api/ai-parse chamam Gemini com AbortSignal.timeout(1900)
+  const u = await login("ai-timeout@x.com", "cel-AI1900", 72);
+  const origFetch = globalThis.fetch;
+  const origTimeout = AbortSignal.timeout;
+  const savedGeminiKey = process.env.GEMINI_API_KEY;
+  const savedBedrockFallback = process.env.BEDROCK_FALLBACK;
+
+  const observedTimeouts = [];
+  const fetchedUrls = [];
+  let fetchMode = "ok";
+
+  process.env.GEMINI_API_KEY = "test-gemini-key-only";
+  delete process.env.BEDROCK_FALLBACK;
+  AbortSignal.timeout = (ms) => {
+    observedTimeouts.push(ms);
+    return origTimeout.call(AbortSignal, ms);
+  };
+  globalThis.fetch = async (url) => {
+    fetchedUrls.push(String(url));
+    if (fetchMode === "timeout") {
+      const err = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      throw err;
+    }
+    if (fetchMode === "503") {
+      return new Response(JSON.stringify({ error: { code: 503, status: "UNAVAILABLE" } }), { status: 503 });
+    }
+    return new Response(JSON.stringify({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              pickup: { poi: "", street: "Rua Cardoso de Morais", number: "61", bairro: "Bonsucesso", city: "Rio de Janeiro" },
+              dropoff: { poi: "", street: "Rua Sargento Pinto de Oliveira", number: "95", bairro: "Ramos", city: "Rio de Janeiro" }
+            })
+          }]
+        }
+      }],
+      usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 45 }
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  try {
+    const linesOk = [
+      "3 min (600 m)",
+      "Rua Cardoso de Morais, 61, Bonsucesso - Rio de Janeiro",
+      "6 min (2,1 km)",
+      "Rua Sargento Pinto de Oliveira, 95, Ramos - Rio de Janeiro"
+    ];
+
+    const r1 = await call("/v1/ai-parse", { session: u.body.session, app: "99", hintCity: "Rio de Janeiro", lines: linesOk });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.body.ok, true);
+    assert.equal(r1.body.used, 1);
+    assert.equal(r1.body.pickup.street, "Rua Cardoso de Morais");
+    assert.equal(r1.body.dropoff.number, "95");
+    assert.equal(observedTimeouts.length, 1);
+    assert.equal(observedTimeouts[0], 1900, "/v1/ai-parse deve aplicar timeout de 1900 ms no Gemini");
+    assert.match(fetchedUrls[0], /^https:\/\/generativelanguage\.googleapis\.com\//);
+
+    // Segunda chamada igual vem do cache sem chamar fetch nem descontar cota
+    const rCached = await call("/v1/ai-parse", { session: u.body.session, app: "99", hintCity: "Rio de Janeiro", lines: linesOk });
+    assert.equal(rCached.status, 200);
+    assert.equal(rCached.body.cached, "mem");
+    assert.equal(rCached.body.used, 1);
+    assert.equal(fetchedUrls.length, 1);
+
+    // /admin/api/ai-parse tambem usa 1900 ms
+    const rAdm = await call("/admin/api/ai-parse", { app: "99", hintCity: "Rio de Janeiro", lines: linesOk, skipCache: true }, true);
+    assert.equal(rAdm.status, 200);
+    assert.equal(observedTimeouts[1], 1900, "/admin/api/ai-parse deve aplicar timeout de 1900 ms");
+
+    // Gemini timeout -> falha rapida com 502 e NAO chama Bedrock (BEDROCK_FALLBACK desligado)
+    fetchMode = "timeout";
+    const beforeTimeoutCalls = fetchedUrls.length;
+    const rTimeout = await call("/v1/ai-parse", {
+      session: u.body.session,
+      app: "99",
+      lines: ["Rua Timeout Caso Unico, 11, Olaria", "Rua Destino Timeout, 22, Penha"]
+    });
+    assert.equal(rTimeout.status, 502);
+    assert.equal(rTimeout.body.code, "AI_UNAVAILABLE");
+    assert.equal(observedTimeouts[2], 1900);
+    assert.equal(fetchedUrls.length, beforeTimeoutCalls + 1, "Sem BEDROCK_FALLBACK nao deve tentar Bedrock apos timeout");
+
+    // Gemini HTTP 503 -> falha rapida com 502 e NAO chama Bedrock
+    fetchMode = "503";
+    const before503Calls = fetchedUrls.length;
+    const r503 = await call("/v1/ai-parse", {
+      session: u.body.session,
+      app: "99",
+      lines: ["Rua Quinhentos E Tres, 33, Ramos", "Rua Destino Quinhentos, 44, Bonsucesso"]
+    });
+    assert.equal(r503.status, 502);
+    assert.equal(r503.body.code, "AI_UNAVAILABLE");
+    assert.equal(observedTimeouts[3], 1900);
+    assert.equal(fetchedUrls.length, before503Calls + 1, "Sem BEDROCK_FALLBACK nao deve tentar Bedrock apos 503");
+  } finally {
+    AbortSignal.timeout = origTimeout;
+    globalThis.fetch = origFetch;
+    if (savedGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedGeminiKey;
+    if (savedBedrockFallback === undefined) delete process.env.BEDROCK_FALLBACK;
+    else process.env.BEDROCK_FALLBACK = savedBedrockFallback;
   }
 });

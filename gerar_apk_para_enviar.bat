@@ -22,6 +22,11 @@ if not exist "%APK%" goto sem_assinatura
 if not exist "apk_para_enviar" mkdir "apk_para_enviar"
 copy /y "%APK%" "apk_para_enviar\Ligeirinho.apk" >nul
 copy /y "COMO_INSTALAR.txt" "apk_para_enviar\COMO_INSTALAR.txt" >nul 2>&1
+set "MAP=app\build\outputs\mapping\sideloadRelease\mapping.txt"
+if exist "%MAP%" (
+  if not exist "dist\mappings" mkdir "dist\mappings"
+  copy /y "%MAP%" "dist\mappings\mapping-sideload-latest.txt" >nul
+)
 
 echo PRONTO. A pasta apk_para_enviar vai abrir com:
 echo   Ligeirinho.apk    - o app (mande pelo WhatsApp como DOCUMENTO, ou pelo Drive)

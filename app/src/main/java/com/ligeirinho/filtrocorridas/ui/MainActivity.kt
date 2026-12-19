@@ -57,6 +57,8 @@ import com.ligeirinho.filtrocorridas.model.MapZone
 import com.ligeirinho.filtrocorridas.model.RideHistoryItem
 import com.ligeirinho.filtrocorridas.model.ZoneMode
 import com.ligeirinho.filtrocorridas.map.StreetIndexRefresher
+import com.ligeirinho.filtrocorridas.push.PushConfig
+import com.ligeirinho.filtrocorridas.push.PushRegistrar
 import com.ligeirinho.filtrocorridas.service.DriverLocationProvider
 import com.ligeirinho.filtrocorridas.service.UberAccessibilityService
 import com.ligeirinho.filtrocorridas.shizuku.ShizukuTapBridge
@@ -84,8 +86,17 @@ class MainActivity : AppCompatActivity() {
 
     private var currentPolygon: List<Pair<Double, Double>> = emptyList()
     private var currentMapZones: List<MapZone> = emptyList()
-    private var currentAutoAcceptInterZoneIds: Set<Long> = emptySet()
-    private var currentFuelType: String = FilterConfig.FUEL_GASOLINA
+    internal var currentAutoAcceptInterZoneIds: Set<Long> = emptySet()
+    internal var currentFuelType: String = FilterConfig.FUEL_GASOLINA
+    internal var currentTrafficRouteAction: String = FilterConfig.TRAFFIC_ACTION_DECIDE
+    internal var currentTrafficRouteMarginMeters: Int = FilterConfig.TRAFFIC_ROUTE_MARGIN_DEFAULT_METERS
+    internal var currentTrafficTimeAction: String = FilterConfig.TRAFFIC_ACTION_DECIDE
+    internal var currentTrafficTimeMarginMinutes: Int = FilterConfig.TRAFFIC_TIME_MARGIN_DEFAULT_MINUTES
+    internal var currentAutoAcceptDelaySeconds: Int = FilterConfig.AUTO_ACTION_DELAY_MIN_SECONDS
+    internal var currentAutoRejectDelaySeconds: Int = FilterConfig.AUTO_ACTION_DELAY_MIN_SECONDS
+
+    /** Estado so da tela V7 (aba de Ganhos, diagnostico aberto, numeros do dia). */
+    internal val v7 = V7State()
 
     private val mapLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -114,10 +125,28 @@ class MainActivity : AppCompatActivity() {
         repository = ConfigRepository(this)
         applyThemeMode(repository.load().darkThemeEnabled)
         super.onCreate(savedInstanceState)
+        com.ligeirinho.filtrocorridas.account.ReferralInstallBridge.captureOnceAsync(applicationContext)
         // Sem login/plano valido ou cadastro incompleto o app nao abre: vai para a tela da conta
         val initialState = AccountGate.state(this)
         if (!AccountGate.isLicensed(this) || initialState?.profileComplete == false || initialState?.mustUpdate == true) {
-            AccountActivity.open(this, locked = true)
+            if (AccountGate.hasSession(this)) {
+                PushRegistrar.syncIfNeeded(applicationContext)
+            }
+            val pushAction = PushConfig.resolveIntentAction(
+                extraPushAction = intent?.getStringExtra(PushConfig.EXTRA_PUSH_ACTION),
+                rawDataAction = intent?.getStringExtra("action")
+            )
+            val targetScreen = if (
+                pushAction == PushConfig.ACTION_PLANS &&
+                AccountGate.hasSession(this) &&
+                initialState?.profileComplete != false &&
+                initialState?.mustUpdate != true
+            ) {
+                AccountActivity.SCREEN_PLANS
+            } else {
+                null
+            }
+            AccountActivity.open(this, locked = true, screen = targetScreen)
             finish()
             return
         }
@@ -138,22 +167,80 @@ class MainActivity : AppCompatActivity() {
         observeLogsAndHistory()
         setupPolish()
         setupV4Cockpit()
+        setupV7()
         restoreUiState(savedInstanceState)
+        if (AccountGate.hasSession(this)) {
+            PushRegistrar.syncIfNeeded(applicationContext)
+        }
 
         if (savedInstanceState == null) {
-            if (AccountDialogs.maybeShowWelcome(this)) {
+            // Garante download antecipado do modulo de OCR no Google Play Services (sideload)
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
+                        com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS
+                    )
+                    val bmp = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                    val img = com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)
+                    recognizer.process(img).addOnCompleteListener { runCatching { recognizer.close() } }
+                }
+            }
+            val handledPushAction = handlePushActionIntent(intent)
+            if (handledPushAction) {
+                deferFirstRunDialogsOnce = true
+            } else if (AccountDialogs.maybeShowWelcome(this)) {
                 // Acabou de entrar na conta: aviso dos dias gratis primeiro
+                deferFirstRunDialogsOnce = true
             } else if (WhatsNewActivity.shouldShowWhatsNew(this)) {
+                deferFirstRunDialogsOnce = true
                 startActivity(Intent(this, WhatsNewActivity::class.java))
             } else if (SetupChecks.shouldAutoOpenWizard(this) &&
                 SetupChecks.a11yState(this) != SetupChecks.A11y.RUNNING
             ) {
                 // Primeira vez: abre o assistente em vez de deixar a pessoa procurar o que ligar
+                deferFirstRunDialogsOnce = true
                 SetupChecks.markWizardAutoOpened(this)
                 SetupWizardActivity.open(this)
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isUiReady()) {
+            handlePushActionIntent(intent)
+        }
+    }
+
+    private fun handlePushActionIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        val action = PushConfig.resolveIntentAction(
+            extraPushAction = intent.getStringExtra(PushConfig.EXTRA_PUSH_ACTION),
+            rawDataAction = intent.getStringExtra("action")
+        ) ?: return false
+        intent.removeExtra(PushConfig.EXTRA_PUSH_ACTION)
+        intent.removeExtra("action")
+        return when (action) {
+            PushConfig.ACTION_COMMUNITY -> {
+                v7OpenAjustes(AjustesPage.COMMUNITY)
+                refreshV7Community(force = true)
+                true
+            }
+            PushConfig.ACTION_REFERRAL -> {
+                v7OpenAjustes(AjustesPage.REFERRAL)
+                refreshV7Referral(force = true)
+                true
+            }
+            PushConfig.ACTION_PLANS -> {
+                AccountActivity.open(this, locked = false, screen = AccountActivity.SCREEN_PLANS)
+                true
+            }
+            else -> false
+        }
+    }
+
+    private var deferFirstRunDialogsOnce = false
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -166,6 +253,7 @@ class MainActivity : AppCompatActivity() {
         outState.putInt(STATE_GANHOS_SEGMENT, ganhosActiveSegment)
         outState.putInt(STATE_AJUSTES_SUB_TAB, ajustesSubTab)
         outState.putInt(STATE_AJUSTES_PRESET_TAB, ajustesPresetGuideTab)
+        outState.putString(STATE_AJUSTES_PAGE, v7.ajustesPage.name)
     }
 
     private fun restoreUiState(savedInstanceState: Bundle?) {
@@ -173,6 +261,10 @@ class MainActivity : AppCompatActivity() {
         ganhosActiveSegment = savedInstanceState.getInt(STATE_GANHOS_SEGMENT, 0)
         ajustesSubTab = savedInstanceState.getInt(STATE_AJUSTES_SUB_TAB, 0)
         ajustesPresetGuideTab = savedInstanceState.getInt(STATE_AJUSTES_PRESET_TAB, -1)
+        v7.ajustesPage = savedInstanceState.getString(STATE_AJUSTES_PAGE)
+            ?.let { runCatching { AjustesPage.valueOf(it) }.getOrNull() }
+            ?: AjustesPage.HUB
+        v7.ajustesKeepPageOnce = v7.ajustesPage != AjustesPage.HUB
         applyGanhosSegmentUi()
         applyAjustesSubTabUi()
         if (::binding.isInitialized) refreshV4Cockpit()
@@ -180,6 +272,7 @@ class MainActivity : AppCompatActivity() {
         if (tabId != 0) {
             binding.root.selectTabSilently(tabId)
         }
+        syncV7BackHandler()
         val visualExpanded = savedInstanceState.getBoolean(STATE_VISUAL_EXPANDED, true)
         binding.layoutVisualCustomizationContent.visibility = if (visualExpanded) View.VISIBLE else View.GONE
         UiPolish.rotateArrow(binding.txtVisualToggleArrow, expanded = visualExpanded)
@@ -206,17 +299,22 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         previewOverlay?.hideBanner()
+        stopVoiceTestIfRunning()
         StandaloneAdbBridge.stopConnectAutoMonitor()
     }
 
     override fun onDestroy() {
         ShizukuTapBridge.clearStatusCallback()
+        voiceTestListener?.release()
+        voiceTestListener = null
         heroPulseAnims.forEach { it.cancel() }
         heroPulseAnims.clear()
         super.onDestroy()
     }
 
     internal var previewOverlay: OverlayManager? = null
+    internal var voiceTestListener: com.ligeirinho.filtrocorridas.voice.OfflineVoiceListener? = null
+    internal var pendingVoiceAutoEnable: Boolean = false
 
     private fun updateTrialBanner() {
         if (!::binding.isInitialized) return
@@ -225,7 +323,7 @@ class MainActivity : AppCompatActivity() {
             val days = AccountUi.daysLeft(st.until)
             binding.txtTrialBannerTitle.text = getString(R.string.painel_teste_gratis_faltam_ate, days, if (days == 1L) "dia" else "dias", AccountUi.date(st.until))
             binding.txtTrialBannerSub.text = getString(R.string.painel_recursos_liberados_assine_agora_e)
-            binding.trialBanner.visibility = View.VISIBLE
+            binding.trialBanner.visibility = View.GONE
         } else {
             binding.trialBanner.visibility = View.GONE
         }
@@ -244,10 +342,11 @@ class MainActivity : AppCompatActivity() {
             }
             binding.updateBanner.setOnClickListener(openUpdate)
             binding.btnUpdateBannerCta.setOnClickListener(openUpdate)
-            binding.updateBanner.visibility = View.VISIBLE
+            binding.updateBanner.visibility = View.GONE
         } else {
             binding.updateBanner.visibility = View.GONE
         }
+        scheduleV7Render()
     }
 
     internal fun applyThemeMode(dark: Boolean) {
@@ -279,12 +378,45 @@ class MainActivity : AppCompatActivity() {
         statusRechecks = 0
         loadConfigIntoUi()
         renderRideHistory(repository.getRideHistory())
+        refreshV7Stats()
         updatePermissionStatus()
         maybeStartAdbAutoConnectOnResume()
         maybeRefreshStreetIndex()
-        maybeAskDriverLocationPermission()
+        var showedResumeDialog = false
+        if (deferFirstRunDialogsOnce) {
+            deferFirstRunDialogsOnce = false
+            showedResumeDialog = true
+        } else {
+            val showedVehiclePrompt = maybePromptFirstLaunchVehicle()
+            val showedLocationPrompt = if (!showedVehiclePrompt) {
+                maybeAskDriverLocationPermission()
+            } else {
+                false
+            }
+            showedResumeDialog = showedVehiclePrompt || showedLocationPrompt
+        }
         maybeRecoverFavorites()
         maybeAskRemoveOldApp()
+        val showedFavNotifPrompt = if (SetupChecks.consumeFavoriteNotifPrompt(this) && !SetupChecks.notificationsOk(this)) {
+            binding.root.post { maybePromptNotificationsForFavorite() }
+            true
+        } else {
+            false
+        }
+        if (!showedResumeDialog && !showedFavNotifPrompt) {
+            maybePromptPushNotificationsOnce()
+        }
+    }
+
+    private fun maybePromptFirstLaunchVehicle(): Boolean {
+        if (repository.isVehiclePicked() || vehicleWizardPrompted) return false
+        vehicleWizardPrompted = true
+        binding.root.post {
+            if (!isFinishing && !isDestroyed && !repository.isVehiclePicked()) {
+                showVehiclePickerSheet(isFirstLaunch = true)
+            }
+        }
+        return true
     }
 
     /** Favoritos recuperados na conta (copia separada no servidor): junta uma vez por abertura do app, so acrescenta. */
@@ -340,10 +472,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Pede (uma unica vez) a localizacao "o tempo todo", usada so como prova extra do embarque. */
-    private fun maybeAskDriverLocationPermission() {
-        if (DriverLocationProvider.hasPermission(this)) return
+    private fun maybeAskDriverLocationPermission(): Boolean {
+        if (DriverLocationProvider.hasPermission(this)) return false
         val prefs = getPreferences(Context.MODE_PRIVATE)
-        if (prefs.getBoolean(PREF_DRIVER_LOC_ASKED, false)) return
+        if (prefs.getBoolean(PREF_DRIVER_LOC_ASKED, false)) return false
         prefs.edit { putBoolean(PREF_DRIVER_LOC_ASKED, true) }
         MaterialAlertDialogBuilder(this)
             .setTitle("Permitir a localização?")
@@ -355,6 +487,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Permitir") { _, _ -> requestDriverLocationPermission() }
             .setNegativeButton("Agora não", null)
             .show()
+        return true
     }
 
     /** "Receber zonas": escolhe o arquivo .json (ex.: baixado do WhatsApp) e pergunta se junta ou substitui. */
@@ -370,13 +503,158 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        val autoEnable = pendingVoiceAutoEnable
+        pendingVoiceAutoEnable = false
+        if (ok) {
+            if (autoEnable) {
+                if (com.ligeirinho.filtrocorridas.voice.VoiceModelManager.isInstalled(this)) {
+                    updateVoiceConfig { it.copy(voiceCommandsEnabled = true) }
+                    v7Toast("Comando por voz ativado!")
+                } else {
+                    startVoiceModelDownload(autoEnableAfter = true)
+                }
+            } else {
+                scheduleV7Render()
+                v7Toast("Microfone liberado!")
+            }
+        } else {
+            scheduleV7Render()
+            if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                openAppMicSettings()
+            } else {
+                v7Toast("Microfone não liberado.")
+            }
+        }
+    }
+
+    internal fun requestMicPermissionNow() {
+        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private val pushNotificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        if (ok) {
+            PushRegistrar.ensureNotificationChannel(applicationContext)
+            PushRegistrar.syncIfNeeded(applicationContext, force = true)
+        }
+        // Pedido leve (padrao Play Store): se o motorista recusar, NAO abre Configuracoes a forca.
+        updatePermissionStatus()
+    }
+
+    /**
+     * Pedido discreto (uma unica vez, Android 13+) de POST_NOTIFICATIONS para avisos oficiais/novidades.
+     * Nunca empilha com o setup inicial, oferece "Agora nao" e persiste dispensa sem jogar nas Configuracoes.
+     */
+    private fun maybePromptPushNotificationsOnce() {
+        if (isFinishing || isDestroyed) return
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val prefs = getPreferences(Context.MODE_PRIVATE)
+        val alreadyPrompted = prefs.getBoolean(PREF_PUSH_NOTIF_PROMPTED, false)
+        if (!PushRegistrar.shouldShowNotificationPrompt(
+                sdkInt = Build.VERSION.SDK_INT,
+                alreadyGranted = granted,
+                alreadyPrompted = alreadyPrompted,
+                vehiclePicked = repository.isVehiclePicked(),
+                otherDialogShown = false
+            )
+        ) {
+            return
+        }
+        prefs.edit { putBoolean(PREF_PUSH_NOTIF_PROMPTED, true) }
+        binding.root.post {
+            if (isFinishing || isDestroyed) return@post
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Receber avisos do Ligeirinho?")
+                .setMessage(
+                    "Ative as notificações para receber comunicados importantes, novidades do app e alertas de atualização."
+                )
+                .setPositiveButton("Ativar avisos") { _, _ ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pushNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+                .setNegativeButton("Agora não", null)
+                .show()
+        }
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        if (ok) {
+            PushRegistrar.ensureNotificationChannel(applicationContext)
+            PushRegistrar.syncIfNeeded(applicationContext)
+        } else {
+            SetupChecks.open(this, SetupChecks.notificationIntents(this))
+        }
+        updatePermissionStatus()
+    }
+
+    internal fun requestOptionalNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            SetupChecks.open(this, SetupChecks.notificationIntents(this))
+        }
+    }
+
+    internal fun maybePromptNotificationsForFavorite() {
+        if (SetupChecks.notificationsOk(this) || isFinishing || isDestroyed) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Ligar avisos dos favoritos?")
+            .setMessage(
+                "Para o Ligeirinho avisar 30, 20 e 10 minutos antes do horário desse passageiro fixo, libere as notificações."
+            )
+            .setPositiveButton("Liberar notificações") { _, _ -> requestOptionalNotifications() }
+            .setNegativeButton("Agora não", null)
+            .show()
+    }
+
+    private fun maybePromptUberSetupOnEnable() {
+        val cached = lastSnapshot
+        if (cached != null) {
+            if (!cached.uberTapReady || cached.lastTapRefused) showUberSetupPromptDialog()
+            return
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            val ready = StandaloneAdbBridge.isDaemonAlive(applicationContext) ||
+                ShizukuTapBridge.state(applicationContext) == ShizukuTapBridge.State.ACTIVE
+            withContext(Dispatchers.Main) {
+                if (!ready && !isFinishing && !isDestroyed) showUberSetupPromptDialog()
+            }
+        }
+    }
+
+    private fun showUberSetupPromptDialog() {
+        if (isFinishing || isDestroyed) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Configurar a Uber")
+            .setMessage(
+                "Para aceitar e recusar corridas sozinho na Uber, faça uma configuração rápida (uma vez só). " +
+                    "Sem ela, o app apenas mostra o card na Uber."
+            )
+            .setPositiveButton("Configurar agora") { _, _ ->
+                SetupWizardActivity.open(this, focusUber = true)
+            }
+            .setNegativeButton("Depois", null)
+            .show()
+    }
+
     private val backgroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* resultado lido na hora de avaliar a corrida (DriverLocationProvider) */ }
+    ) { updatePermissionStatus() }
 
     private val foregroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        updatePermissionStatus()
         val fineGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
         val backgroundGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
@@ -435,6 +713,8 @@ class MainActivity : AppCompatActivity() {
         binding.switchFavAlerts.isChecked = config.favoriteAlertsEnabled
         binding.switchAutoReject.isChecked = config.autoRejectEnabled
         binding.switchAutoAccept.isChecked = config.autoAcceptInsideArea
+        currentAutoAcceptDelaySeconds = config.effectiveAutoAcceptDelaySeconds()
+        currentAutoRejectDelaySeconds = config.effectiveAutoRejectDelaySeconds()
         binding.switchAutoContinue.isChecked = config.autoClickContinueEnabled
         binding.switchHumanDelay.isChecked = config.humanDelayEnabled
 
@@ -476,7 +756,14 @@ class MainActivity : AppCompatActivity() {
         binding.edtUberMinHourly.setNumber(config.uberMinHourlyRate)
         binding.switchNegociaHourly.isChecked = config.negociaHourlyEnabled
         binding.edtNegociaMinHourly.setNumber(config.negociaMinHourlyRate)
-        binding.switchTrafficCheck.isChecked = config.trafficCheckEnabled
+        val effRouteAction = config.effectiveTrafficRouteAction()
+        val effTimeAction = config.effectiveTrafficTimeAction()
+        currentTrafficRouteAction = effRouteAction
+        currentTrafficRouteMarginMeters = config.effectiveTrafficRouteMarginMeters()
+        currentTrafficTimeAction = effTimeAction
+        currentTrafficTimeMarginMinutes = config.effectiveTrafficTimeMarginMinutes()
+        binding.switchTrafficCheck.isChecked = effRouteAction != FilterConfig.TRAFFIC_ACTION_ACCEPT
+        binding.switchTrafficTimeCheck.isChecked = effTimeAction != FilterConfig.TRAFFIC_ACTION_ACCEPT
         binding.edtTrafficMinKm.setNumber(config.trafficMinTotalKm)
         binding.groupTrafficVehicle.check(if (config.trafficVehicle == "car") R.id.btnVehicleCar else R.id.btnVehicleMoto)
         binding.switchUseNetHourlyRate.isChecked = config.useNetHourlyRate
@@ -516,29 +803,43 @@ class MainActivity : AppCompatActivity() {
         updateZoneStatusText(config.mapZones, config.allowedKeywords.size)
         refreshV4Cockpit()
         isUpdatingUi = false
+        scheduleV7Render()
     }
 
     /** Desligar as zonas muda muito o que o app aceita sozinho: confirma antes. */
     private fun confirmZonesOff() {
+        var confirmed = false
         val revert = {
-            isUpdatingUi = true
-            binding.switchZonesEnabled.isChecked = true
-            isUpdatingUi = false
+            if (!confirmed) {
+                isUpdatingUi = true
+                binding.switchZonesEnabled.isChecked = true
+                isUpdatingUi = false
+                scheduleV7Render()
+            }
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Desligar as zonas?")
-            .setMessage(
+        lateinit var sheet: V7Sheet
+        sheet = V7Sheet(this) { c ->
+            title(
+                c,
+                "Desligar as zonas?",
                 "O app deixa de aceitar sozinho e só recusa o que foge dos seus filtros de preço, distância e nota. " +
                     "Você decide o resto.\n\nSuas zonas ficam guardadas: é só ligar de novo."
             )
-            .setPositiveButton("Desligar zonas") { _, _ ->
-                saveConfigFromUi(silent = true)
-                updateZoneStatusText(currentMapZones, repository.load().allowedKeywords.size)
-                Toast.makeText(this, R.string.painel_zonas_desligadas_o_app_so, Toast.LENGTH_LONG).show()
-            }
-            .setNegativeButton("Cancelar") { _, _ -> revert() }
-            .setOnCancelListener { revert() }
-            .show()
+            twoButtons(
+                c,
+                v.button("Cancelar", V7.Btn.GHOST) { sheet.close() },
+                v.button("Desligar zonas", V7.Btn.DANGER_FILL) {
+                    confirmed = true
+                    sheet.close()
+                    saveConfigFromUi(silent = true)
+                    updateZoneStatusText(currentMapZones, repository.load().allowedKeywords.size)
+                    v7Toast(getString(R.string.painel_zonas_desligadas_o_app_so))
+                },
+                topDp = 18f
+            )
+        }
+        sheet.onClosed = { revert() }
+        sheet.show()
     }
 
     private fun updateZoneStatusText(zones: List<MapZone>, streetsCount: Int) {
@@ -678,6 +979,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnOpenMap.setOnClickListener {
+            if (!repository.isGoHomeActive() && repository.loadActiveZonePresetId() == com.ligeirinho.filtrocorridas.model.PresetDefaults.FREE_CITY_ZONE_ID) {
+                val target = repository.loadZonePresets().firstOrNull { !it.isFreeCity }
+                if (target != null) {
+                    applyZonePreset(target.copy(zonesEnabled = true), showToast = false)
+                }
+            }
             saveConfigFromUi(silent = true)
             mapLauncher.launch(Intent(this, MapAreaActivity::class.java))
         }
@@ -697,16 +1004,13 @@ class MainActivity : AppCompatActivity() {
             binding.saveBar.visibility = View.GONE
         }
 
-        // Mostra a barra "Salvar alterações" só quando o motorista altera algum campo digitado
-        // (todos os switches já salvam automaticamente ao tocar).
+        // V7: os campos digitados ficam escondidos; cada valor e escolhido no teclado numerico do V7 e salvo
+        // na hora (v7SetNumber). A barra antiga "Salvar alterações" nao aparece mais (antes ela surgia sozinha
+        // quando o Android devolvia o texto dos campos ao trocar o tema).
         val dirtyWatcher = object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: android.text.Editable?) {
-                if (!isUpdatingUi) {
-                    binding.saveBar.visibility = View.VISIBLE
-                }
-            }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
         }
         listOf(
             binding.edtAllowed,
@@ -792,6 +1096,7 @@ class MainActivity : AppCompatActivity() {
             binding.switchUberCustomHourly,
             binding.switchNegociaHourly,
             binding.switchTrafficCheck,
+            binding.switchTrafficTimeCheck,
             binding.switchShowRideBanner,
             binding.switchZonesEnabled,
             binding.switchRequireBoth,
@@ -830,10 +1135,34 @@ class MainActivity : AppCompatActivity() {
                     if (sw == binding.switchDebug) {
                         binding.switchXrayDiagnostic.isEnabled = binding.switchDebug.isChecked
                     }
+                    if (sw == binding.switchTrafficCheck) {
+                        currentTrafficRouteAction = if (binding.switchTrafficCheck.isChecked) {
+                            if (currentTrafficRouteAction == FilterConfig.TRAFFIC_ACTION_REJECT) FilterConfig.TRAFFIC_ACTION_REJECT
+                            else FilterConfig.TRAFFIC_ACTION_DECIDE
+                        } else {
+                            FilterConfig.TRAFFIC_ACTION_ACCEPT
+                        }
+                    }
+                    if (sw == binding.switchTrafficTimeCheck) {
+                        currentTrafficTimeAction = if (binding.switchTrafficTimeCheck.isChecked) {
+                            if (currentTrafficTimeAction == FilterConfig.TRAFFIC_ACTION_REJECT) FilterConfig.TRAFFIC_ACTION_REJECT
+                            else FilterConfig.TRAFFIC_ACTION_DECIDE
+                        } else {
+                            FilterConfig.TRAFFIC_ACTION_ACCEPT
+                        }
+                    }
                     if (sw == binding.switchZonesEnabled) {
                         if (!binding.switchZonesEnabled.isChecked) {
                             confirmZonesOff()
                             return@setOnCheckedChangeListener
+                        }
+                        if (!repository.isGoHomeActive() && repository.loadActiveZonePresetId() == com.ligeirinho.filtrocorridas.model.PresetDefaults.FREE_CITY_ZONE_ID) {
+                            val target = repository.loadZonePresets().firstOrNull { !it.isFreeCity }
+                            if (target != null) {
+                                applyZonePreset(target.copy(zonesEnabled = true), showToast = false)
+                                Toast.makeText(this, "Zonas ligadas: região ${target.name} ativa.", Toast.LENGTH_SHORT).show()
+                                return@setOnCheckedChangeListener
+                            }
                         }
                         saveConfigFromUi(silent = true)
                         updateZoneStatusText(currentMapZones, repository.load().allowedKeywords.size)
@@ -841,6 +1170,16 @@ class MainActivity : AppCompatActivity() {
                         return@setOnCheckedChangeListener
                     }
                     saveConfigFromUi(silent = true)
+                    if (sw == binding.switchModule99 || sw == binding.switchModuleUber) {
+                        updatePermissionStatus()
+                        scheduleV7Render()
+                    }
+                    if (sw == binding.switchModuleUber && binding.switchModuleUber.isChecked) {
+                        maybePromptUberSetupOnEnable()
+                    }
+                    if (sw == binding.switchFavAlerts && binding.switchFavAlerts.isChecked) {
+                        maybePromptNotificationsForFavorite()
+                    }
                     if (sw == binding.switchEnabled) {
                         if (binding.switchEnabled.isChecked) {
                             // Saindo do OFF: ON de verdade (sem pausa) e religa a leitura de tela
@@ -907,8 +1246,13 @@ class MainActivity : AppCompatActivity() {
             if (isUpdatingUi) return@setOnCheckedChangeListener
             binding.btnEditZoneColors.visibility = if (isChecked) View.VISIBLE else View.GONE
             saveConfigFromUi(silent = true)
+            scheduleV7Render()
             if (!isChecked) return@setOnCheckedChangeListener
-            openZoneColorPicker(onlyAdditional = false)
+            if (repository.load().mapZones.none { it.mode == ZoneMode.ALLOWED }) {
+                openZoneColorPicker(onlyAdditional = false)
+            } else {
+                v7ZoneColors()
+            }
         }
 
         binding.btnSelectInterZoneAutoAccept.setOnClickListener {
@@ -921,8 +1265,13 @@ class MainActivity : AppCompatActivity() {
             refreshInterZoneAutoAcceptUi()
             saveConfigFromUi(silent = true)
             if (isChecked) {
-                openInterZoneAutoAcceptPicker(revertSwitchIfEmpty = true)
+                if (currentMapZones.none { it.mode == ZoneMode.ALLOWED }) {
+                    openInterZoneAutoAcceptPicker(revertSwitchIfEmpty = true)
+                } else {
+                    v7InterZones()
+                }
             }
+            scheduleV7Render()
         }
 
         binding.switchRequireSameZone.setOnCheckedChangeListener { _, isChecked ->
@@ -1077,7 +1426,7 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    private fun saveConfigFromUi(silent: Boolean) {
+    internal fun saveConfigFromUi(silent: Boolean) {
         if (!silent && binding.switchRequireSameZone.isChecked && !validateInterZoneDistanceOrWarn()) {
             return
         }
@@ -1115,6 +1464,8 @@ class MainActivity : AppCompatActivity() {
             favoriteAlertsEnabled = binding.switchFavAlerts.isChecked,
             autoRejectEnabled = binding.switchAutoReject.isChecked,
             autoAcceptInsideArea = binding.switchAutoAccept.isChecked,
+            autoAcceptDelaySeconds = FilterConfig.clampAutoActionDelaySeconds(currentAutoAcceptDelaySeconds),
+            autoRejectDelaySeconds = FilterConfig.clampAutoActionDelaySeconds(currentAutoRejectDelaySeconds),
             autoClickContinueEnabled = binding.switchAutoContinue.isChecked,
             humanDelayEnabled = binding.switchHumanDelay.isChecked,
             nineNineModuleEnabled = binding.switchModule99.isChecked,
@@ -1165,7 +1516,12 @@ class MainActivity : AppCompatActivity() {
             uberMinHourlyRate = uberMinHourly,
             negociaHourlyEnabled = binding.switchNegociaHourly.isChecked,
             negociaMinHourlyRate = negociaMinHourly,
-            trafficCheckEnabled = binding.switchTrafficCheck.isChecked,
+            trafficRouteAction = FilterConfig.normalizeTrafficAction(currentTrafficRouteAction),
+            trafficRouteMarginMeters = FilterConfig.clampTrafficRouteMarginMeters(currentTrafficRouteMarginMeters),
+            trafficTimeAction = FilterConfig.normalizeTrafficAction(currentTrafficTimeAction),
+            trafficTimeMarginMinutes = FilterConfig.clampTrafficTimeMarginMinutes(currentTrafficTimeMarginMinutes),
+            trafficCheckEnabled = FilterConfig.normalizeTrafficAction(currentTrafficRouteAction) != FilterConfig.TRAFFIC_ACTION_ACCEPT,
+            trafficTimeCheckEnabled = FilterConfig.normalizeTrafficAction(currentTrafficTimeAction) != FilterConfig.TRAFFIC_ACTION_ACCEPT,
             trafficMinTotalKm = binding.edtTrafficMinKm.text?.toString()?.replace(",", ".")?.toDoubleOrNull()?.coerceIn(0.0, 50.0) ?: 0.0,
             trafficVehicle = "car",
             useNetHourlyRate = binding.switchUseNetHourlyRate.isChecked,
@@ -1333,12 +1689,15 @@ class MainActivity : AppCompatActivity() {
         "Vermelho Vivo" to "#B71C1C",
         "Roxo" to "#271252",
         "Roxo Vivo" to "#6A1B9A",
+        "Amarelo Ouro" to "#FACC15",
         "Amarelo/Âmbar" to "#3B2806",
         "Laranja" to "#E65100",
         "Azul Escuro" to "#0D2A4A",
         "Azul Vivo" to "#1565C0",
         "Rosa" to "#880E4F",
+        "Ciano Claro" to "#22D3EE",
         "Ciano" to "#006064",
+        "Branco Gelo" to "#F8FAFC",
         "Cinza Grafite" to "#263238",
         "Preto" to "#111111"
     )
@@ -1402,6 +1761,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val PREF_DRIVER_LOC_ASKED = "driver_location_asked_v1"
+        private const val PREF_PUSH_NOTIF_PROMPTED = "push_notif_prompted_v1"
 
         /** Confere os favoritos recuperados uma vez por processo do app. */
         @Volatile
@@ -1416,6 +1776,7 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_GANHOS_SEGMENT = "main_ganhos_segment"
         private const val STATE_AJUSTES_SUB_TAB = "main_ajustes_sub_tab"
         private const val STATE_AJUSTES_PRESET_TAB = "main_ajustes_preset_tab"
+        private const val STATE_AJUSTES_PAGE = "main_ajustes_page"
     }
 }
 

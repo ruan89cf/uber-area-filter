@@ -25,7 +25,7 @@ export async function sendCode(to, code, purpose) {
     }));
     return true;
   } catch (e) {
-    console.error("email falhou", to, e?.name, e?.message);
+    console.error("email falhou", purpose, e?.name, e?.message);
     return false;
   }
 }

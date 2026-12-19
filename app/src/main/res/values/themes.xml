@@ -54,8 +54,9 @@
         <item name="colorOutline">@color/fi_outline</item>
         <item name="colorOutlineVariant">@color/fi_outline_variant</item>
 
-        <!-- Inter em todos os textos para leitura limpa e numérica alinhada. Nao use "fontFamily" (sem android:) aqui. -->
-        <item name="android:fontFamily">@font/inter</item>
+        <!-- Comfortaa em todos os textos (a fonte redonda das imagens de referencia, 28/11/2026); numeros na Inter
+             pelos estilos de numero. Nao use "fontFamily" (sem android:) aqui. -->
+        <item name="android:fontFamily">@font/comfortaa</item>
 
         <!-- Escala de texto do Material com a Inter (chips, abas, rotulos de campo, dialogos) -->
         <item name="textAppearanceHeadlineLarge">@style/TextAppearance.Filtro.M3.HeadlineLarge</item>

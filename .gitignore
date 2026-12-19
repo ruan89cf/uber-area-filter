@@ -35,6 +35,17 @@ traffic.properties
 # Segredos do servidor (chaves de assinatura, senha do admin): nunca versionar
 server/secrets/
 
-# Login Google (ID do cliente Web)
+# Login Google (ID do cliente Web) e Firebase (FCM)
 google.properties
 google-services.json
+app/google-services.json
+
+# Artefatos locais, backups e cache (nunca versionar)
+dist/
+*.tar.gz
+__pycache__/
+*.pyc
+.claude/
+.kotlin/
+outputs/
+ads_creatives/

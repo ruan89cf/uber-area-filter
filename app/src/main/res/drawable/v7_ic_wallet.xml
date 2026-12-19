@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icone "wallet" do prototipo V7 (gerado por make_icons.py: mesmo desenho do HTML) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M 4 7.5 A 2.5 2.5 0 0 1 6.5 5 H 18 v 3"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M 6.5 8 H 17.5 A 2.5 2.5 0 0 1 20 10.5 V 16.5 A 2.5 2.5 0 0 1 17.5 19 H 6.5 A 2.5 2.5 0 0 1 4 16.5 V 10.5 A 2.5 2.5 0 0 1 6.5 8 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M 14.8 13.5 A 1.2 1.2 0 1 0 17.2 13.5 A 1.2 1.2 0 1 0 14.8 13.5 Z"
+        android:fillColor="#FF000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

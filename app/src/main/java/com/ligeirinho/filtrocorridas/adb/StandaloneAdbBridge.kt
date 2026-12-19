@@ -370,7 +370,7 @@ object StandaloneAdbBridge {
      */
     fun isDaemonAlive(context: Context): Boolean {
         if (Looper.myLooper() == Looper.getMainLooper()) return lastPingAlive
-        val alive = sendSocketCommand(context, "PING") == "PONG"
+        val alive = sendSocketCommand(context, "PING", logFailure = false) == "PONG"
         lastPingAlive = alive
         return alive
     }
@@ -615,7 +615,11 @@ object StandaloneAdbBridge {
      * Dispara `input tap X Y` pelo daemon independente em execucao como `shell` (UID 2000).
      */
     fun tryTap(context: Context, x: Float, y: Float): Boolean {
-        val resp = sendSocketCommand(context, "TAP ${x.toInt()} ${y.toInt()}")
+        if (!isPaired(context)) {
+            lastPingAlive = false
+            return false
+        }
+        val resp = sendSocketCommand(context, "TAP ${x.toInt()} ${y.toInt()}", logFailure = lastPingAlive)
         // "OK" ou "ERR" = o motor respondeu; "ERR" = o Android recusou o input tap
         lastPingAlive = resp == "OK" || resp == "ERR"
         lastTapRefused = resp == "ERR"
@@ -623,11 +627,11 @@ object StandaloneAdbBridge {
     }
 
     fun stopDaemon(context: Context) {
-        sendSocketCommand(context, "STOP")
+        sendSocketCommand(context, "STOP", logFailure = false)
         lastPingAlive = false
     }
 
-    private fun sendSocketCommand(context: Context, command: String): String? {
+    private fun sendSocketCommand(context: Context, command: String, logFailure: Boolean = true): String? {
         val token = getOrCreateToken(context)
         synchronized(tapLock) {
             var socket: Socket? = null
@@ -640,8 +644,10 @@ object StandaloneAdbBridge {
                 writer.println("$token $command")
                 reader.readLine()?.trim()
             } catch (e: Throwable) {
-                // Motor de toques fora do ar: o toque na Uber nao acontece
-                AppLog.failure("adb:motor", "Falar com o motor de toques", e)
+                // Motor de toques fora do ar: so registra quando estava ativo durante um toque real
+                if (logFailure) {
+                    AppLog.failure("adb:motor", "Falar com o motor de toques", e)
+                }
                 null
             } finally {
                 runCatching { socket?.close() }

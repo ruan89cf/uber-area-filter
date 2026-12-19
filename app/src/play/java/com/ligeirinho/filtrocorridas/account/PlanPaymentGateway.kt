@@ -15,7 +15,7 @@ class PlanPaymentGateway(
     private val billing = BillingManager(activity, scope, onMessage, onStateChanged)
 
     val supportsPlayManagement: Boolean = true
-    val menuSubtitle: String = "Diário, mensal ou trimestral, pela Google Play"
+    val menuSubtitle: String = "Essencial ou Profissional, por mês, pela Google Play"
     val trialWelcomeFooter: String =
         "Se assinar agora, os dias grátis que faltam são somados ao plano. Pagamento pela Google Play."
     val plansFooter: String = "Pagamento seguro pela Google Play (Pix ou cartão)."
@@ -27,7 +27,7 @@ class PlanPaymentGateway(
         if (trialLeft > 0) "Ao assinar, os $trialLeft dias grátis que faltam acumulam no seu plano. Cancele quando quiser na Google Play."
         else "Acesso imediato pela Google Play. Sem fidelidade — cancele quando quiser."
 
-    suspend fun queryFormattedPrices(): Map<String, BillingManager.PlayPrice> = billing.queryFormattedPrices()
+    suspend fun queryFormattedPrices(): Map<String, PlayPrice> = billing.queryFormattedPrices()
 
     fun syncExistingPurchases() = billing.syncExistingPurchases()
 

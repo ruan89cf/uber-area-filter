@@ -93,6 +93,8 @@ internal suspend fun UberAccessibilityService.captureScreenBitmap(): Bitmap? = s
                         val colorSpace = screenshot.colorSpace
                         hwBitmap = Bitmap.wrapHardwareBuffer(hwBuffer, colorSpace)
                         val softBitmap = hwBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+                        lastScreenshotAtMs = System.currentTimeMillis()
+                        lastScreenshotErrorCode = 0
                         if (cont.isActive) {
                             cont.resume(softBitmap)
                         } else if (softBitmap != null && !softBitmap.isRecycled) {
@@ -108,6 +110,7 @@ internal suspend fun UberAccessibilityService.captureScreenBitmap(): Bitmap? = s
                 }
 
                 override fun onFailure(errorCode: Int) {
+                    lastScreenshotErrorCode = errorCode
                     // 3 = pedido rapido demais (normal no ciclo); os outros dizem por que a leitura parou
                     if (errorCode != ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
                         AppLog.throttled("print:falha:$errorCode", "⚠ Captura de tela recusada pelo Android (código $errorCode${screenshotErrorName(errorCode)})", everyMs = 10 * 60_000L)

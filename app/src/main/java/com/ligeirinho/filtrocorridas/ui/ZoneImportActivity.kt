@@ -25,7 +25,10 @@ class ZoneImportActivity : AppCompatActivity() {
             AppCompatDelegate.setDefaultNightMode(mode)
         }
         super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) return
+        if (savedInstanceState != null) {
+            finish()
+            return
+        }
         val done: (Boolean) -> Unit = { imported ->
             if (imported) {
                 startActivity(

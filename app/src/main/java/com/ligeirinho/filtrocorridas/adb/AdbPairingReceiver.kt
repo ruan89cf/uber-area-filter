@@ -12,6 +12,7 @@ import androidx.core.app.RemoteInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Recebe o codigo de pareamento ADB de 6 digitos digitado diretamente na notificacao
@@ -29,11 +30,28 @@ class AdbPairingReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val res = StandaloneAdbBridge.pairAndStart(appCtx, code)
+                // Limite de 8,5 s para nunca estourar os 10 s de goAsync() do BroadcastReceiver (ANR)
+                val res = withTimeoutOrNull(8_500L) {
+                    StandaloneAdbBridge.pairAndStart(appCtx, code)
+                }
+                if (res != null) {
+                    showResultNotification(
+                        appCtx,
+                        ok = res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED,
+                        message = res.detail
+                    )
+                } else {
+                    showResultNotification(
+                        appCtx,
+                        ok = false,
+                        message = "Tempo esgotado no pareamento. Confira o Wi-Fi e tente digitar o código novamente."
+                    )
+                }
+            } catch (_: Throwable) {
                 showResultNotification(
                     appCtx,
-                    ok = res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED,
-                    message = res.detail
+                    ok = false,
+                    message = "Não foi possível concluir o pareamento. Tente novamente."
                 )
             } finally {
                 pendingResult.finish()

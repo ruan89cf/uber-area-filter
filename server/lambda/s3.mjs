@@ -13,7 +13,7 @@ const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.char
  * Link assinado para GET/PUT/DELETE de um objeto. `expires` em segundos (max 7 dias).
  * Quando `downloadName` e informado em GET, forca download (Content-Disposition: attachment).
  */
-export function presign(method, key, expires = 3600, now = new Date(), creds = process.env, downloadName = "", extraQuery = {}) {
+export function presign(method, key, expires = 3600, now = new Date(), creds = process.env, downloadName = "", extraQuery = {}, extraHeaders = {}) {
   const bucket = BUCKET();
   if (!bucket || !creds.AWS_ACCESS_KEY_ID) return "";
   const host = `${bucket}.s3.${REGION}.amazonaws.com`;
@@ -21,12 +21,19 @@ export function presign(method, key, expires = 3600, now = new Date(), creds = p
   const day = amzDate.slice(0, 8);
   const scope = `${day}/${REGION}/s3/aws4_request`;
   const path = key ? "/" + key.split("/").map(enc).join("/") : "/";
+  const hdrs = { host };
+  for (const [hk, hv] of Object.entries(extraHeaders || {})) {
+    if (hv != null && String(hv) !== "") hdrs[String(hk).toLowerCase().trim()] = String(hv).trim();
+  }
+  const signedKeys = Object.keys(hdrs).sort();
+  const signedHeaders = signedKeys.join(";");
+  const canonicalHeaders = signedKeys.map((hk) => `${hk}:${hdrs[hk]}\n`).join("");
   const q = {
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
     "X-Amz-Credential": `${creds.AWS_ACCESS_KEY_ID}/${scope}`,
     "X-Amz-Date": amzDate,
     "X-Amz-Expires": String(Math.min(Math.max(1, expires), 604800)),
-    "X-Amz-SignedHeaders": "host"
+    "X-Amz-SignedHeaders": signedHeaders
   };
   if (creds.AWS_SESSION_TOKEN) q["X-Amz-Security-Token"] = creds.AWS_SESSION_TOKEN;
   Object.assign(q, extraQuery);
@@ -35,7 +42,7 @@ export function presign(method, key, expires = 3600, now = new Date(), creds = p
     q["response-content-disposition"] = `attachment; filename="${safe}"`;
   }
   const query = Object.keys(q).sort().map((k) => `${enc(k)}=${enc(q[k])}`).join("&");
-  const canonical = [method, path, query, `host:${host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const canonical = [method, path, query, canonicalHeaders, signedHeaders, "UNSIGNED-PAYLOAD"].join("\n");
   const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha(canonical)].join("\n");
   let k = hmac("AWS4" + creds.AWS_SECRET_ACCESS_KEY, day);
   k = hmac(k, REGION); k = hmac(k, "s3"); k = hmac(k, "aws4_request");
@@ -48,7 +55,23 @@ export async function deleteObject(key) {
   const url = presign("DELETE", key, 60);
   if (!url) return false;
   const r = await fetch(url, { method: "DELETE", signal: AbortSignal.timeout(5000) }).catch(() => null);
-  return !!r && (r.ok || r.status === 204);
+  return !!r && (r.ok || r.status === 204 || r.status === 404);
+}
+
+/** Apaga varios objetos em lotes paralelos (evita timeout de 30 s ao excluir conta com muitos arquivos). */
+export async function deleteObjectsBatch(keys, concurrency = 15) {
+  const unique = [...new Set((keys || []).filter(Boolean))];
+  let deleted = 0;
+  const failed = [];
+  for (let i = 0; i < unique.length; i += concurrency) {
+    const slice = unique.slice(i, i + concurrency);
+    const res = await Promise.all(slice.map(async (k) => ({ k, ok: await deleteObject(k).catch(() => false) })));
+    for (const r of res) {
+      if (r.ok) deleted++;
+      else failed.push(r.k);
+    }
+  }
+  return { deleted, failed };
 }
 
 const unxml = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");

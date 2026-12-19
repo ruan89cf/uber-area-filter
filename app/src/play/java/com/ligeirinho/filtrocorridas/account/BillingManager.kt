@@ -28,8 +28,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
- * Assinatura pelo Google Play. A compra so vale depois que o NOSSO servidor confere o comprovante
- * direto com o Google (o app nunca libera sozinho). Produtos criados no Play Console com estes IDs.
+ * Assinatura pelo Google Play (somente flavor play). A compra so vale depois que o NOSSO servidor
+ * confere o comprovante direto com o Google (o app nunca libera sozinho).
  */
 class BillingManager(
     private val activity: Activity,
@@ -38,13 +38,11 @@ class BillingManager(
     private val onStateChanged: () -> Unit
 ) : PurchasesUpdatedListener {
 
-    data class PlayPrice(val formatted: String, val amountMicros: Long)
-
     companion object {
-        const val PRODUCT_DAILY = "plano_diario"
-        const val PRODUCT_MONTHLY = "plano_mensal"
-        const val PRODUCT_PRO = "plano_pro"
-        const val PRODUCT_QUARTERLY = "plano_trimestral"
+        const val PRODUCT_DAILY = PlanProducts.PRODUCT_DAILY
+        const val PRODUCT_MONTHLY = PlanProducts.PRODUCT_MONTHLY
+        const val PRODUCT_PRO = PlanProducts.PRODUCT_PRO
+        const val PRODUCT_QUARTERLY = PlanProducts.PRODUCT_QUARTERLY
         private val RECURRING_PRODUCTS = setOf(PRODUCT_MONTHLY, PRODUCT_PRO, PRODUCT_QUARTERLY)
     }
 
@@ -85,7 +83,8 @@ class BillingManager(
     suspend fun queryFormattedPrices(): Map<String, PlayPrice> {
         if (!connect()) return emptyMap()
         val params = QueryProductDetailsParams.newBuilder().setProductList(
-            listOf(PRODUCT_DAILY, PRODUCT_MONTHLY, PRODUCT_PRO, PRODUCT_QUARTERLY).map { id ->
+            // So os planos que aparecem na tela (Diario e Trimestral sairam em 30/11/2026)
+            listOf(PRODUCT_MONTHLY, PRODUCT_PRO).map { id ->
                 QueryProductDetailsParams.Product.newBuilder()
                     .setProductId(id).setProductType(BillingClient.ProductType.SUBS).build()
             }
@@ -94,9 +93,21 @@ class BillingManager(
             .logFailure("play:precos", "Buscar preços na Play Store").getOrDefault(emptyList())
         val out = LinkedHashMap<String, PlayPrice>()
         for (d in list) {
-            val phase = d.subscriptionOfferDetails
-                ?.flatMap { it.pricingPhases.pricingPhaseList }
+            val offers = d.subscriptionOfferDetails.orEmpty()
+            val selected = PlayOfferSelector.selectOffer(
+                offers.map { o ->
+                    PlayOfferSelector.OfferCandidate(
+                        offerId = o.offerId,
+                        offerToken = o.offerToken,
+                        hasPaidPhase = o.pricingPhases.pricingPhaseList.any { it.priceAmountMicros > 0L }
+                    )
+                },
+                authorizedOfferId = null
+            )
+            val baseOffer = offers.firstOrNull { it.offerToken == selected?.offerToken }
+            val phase = baseOffer?.pricingPhases?.pricingPhaseList
                 ?.lastOrNull { it.priceAmountMicros > 0L }
+                ?: offers.flatMap { it.pricingPhases.pricingPhaseList }.lastOrNull { it.priceAmountMicros > 0L }
             if (phase != null && phase.formattedPrice.isNotBlank()) {
                 out[d.productId] = PlayPrice(phase.formattedPrice, phase.priceAmountMicros)
             }
@@ -160,7 +171,7 @@ class BillingManager(
         }
     }
 
-    fun buy(productId: String) {
+    fun buy(productId: String, authorizedOfferId: String? = null) {
         scope.launch {
             if (!connect()) {
                 withContext(Dispatchers.Main) {
@@ -183,9 +194,18 @@ class BillingManager(
                 return@launch
             }
             val details = detailsResult.productDetailsList?.firstOrNull()
-            val offer = details?.subscriptionOfferDetails
-                ?.firstOrNull { o -> o.pricingPhases.pricingPhaseList.any { it.priceAmountMicros > 0L } }
-                ?: details?.subscriptionOfferDetails?.firstOrNull()
+            val offers = details?.subscriptionOfferDetails.orEmpty()
+            val selected = PlayOfferSelector.selectOffer(
+                offers.map { o ->
+                    PlayOfferSelector.OfferCandidate(
+                        offerId = o.offerId,
+                        offerToken = o.offerToken,
+                        hasPaidPhase = o.pricingPhases.pricingPhaseList.any { it.priceAmountMicros > 0L }
+                    )
+                },
+                authorizedOfferId = authorizedOfferId
+            )
+            val offer = selected?.let { sel -> offers.firstOrNull { it.offerToken == sel.offerToken } }
             if (details == null || offer == null) {
                 withContext(Dispatchers.Main) { onMessage("Plano ainda não disponível na Play Store.") }
                 return@launch

@@ -1,0 +1,1730 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Minha Conta — Ligeirinho</title>
+<meta name="theme-color" content="#1E3A66">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" as="style" id="lgFonts" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 72'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='72' y2='72' gradientUnits='userSpaceOnUse'%3E%3Cstop stop-color='%233D63A8'/%3E%3Cstop offset='1' stop-color='%2322406F'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='72' height='72' rx='18' fill='url(%23g)'/%3E%3Cg transform='translate(-18 -18)'%3E%3Cg transform='translate(66.89 48.85) rotate(14)'%3E%3Cpath d='M14.22,9.32 L2.19,27.66 Q0,31.00 -2.19,27.66 L-14.22,9.32 A17.00,17.00 0 1,1 14.22,9.32 Z' fill='%23FFFFFF'/%3E%3Ccircle cx='0' cy='0' r='6.6' fill='%23D6336F'/%3E%3C/g%3E%3Cpath d='M33.20,42.35 L44.20,42.35 M26.52,50.85 L43.02,50.85 M36.55,59.35 L45.55,59.35' stroke='%23FF86B3' stroke-width='4.8' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#F4F7FC;--surface:#FFFFFF;--surface-2:#EBF1FA;--line:#DCE5F2;--line-strong:#C5D2E8;
+    --ink:#0F172A;--ink-2:#334155;--muted:#5B6B84;
+    --royal:#2563EB;--royal-soft:#2563EB16;--pink:#D6336F;--pink-h:#E14C86;--pink-soft:#D6336F18;
+    --ok:#10B981;--ok-ink:#047857;--ok-bg:#10B9811A;
+    --bad:#EF4444;--bad-ink:#B91C1C;--bad-bg:#EF44441A;
+    --warn:#F59E0B;--warn-ink:#B45309;--warn-bg:#F59E0B1A;
+    --shadow-sm:0 4px 14px rgba(15,23,42,.05);
+    --shadow-md:0 18px 42px rgba(19,38,69,.10);
+  }
+  [data-theme="dark"]{
+    --bg:#090E1A;--surface:#111827;--surface-2:#1A2336;--line:#24324B;--line-strong:#324566;
+    --ink:#F1F5F9;--ink-2:#CBD5E1;--muted:#94A3B8;
+    --royal:#3B82F6;--royal-soft:#3B82F622;--pink:#E14C86;--pink-h:#F06299;--pink-soft:#E14C8624;
+    --ok:#34D399;--ok-ink:#34D399;--ok-bg:#10B98122;
+    --bad:#F87171;--bad-ink:#F87171;--bad-bg:#EF444422;
+    --warn:#FBBF24;--warn-ink:#FBBF24;--warn-bg:#F59E0B22;
+    --shadow-sm:0 6px 18px rgba(0,0,0,.35);
+    --shadow-md:0 22px 50px rgba(0,0,0,.55);
+  }
+  *{box-sizing:border-box}
+  html{overflow-x:clip}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.55 'Inter',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;overflow-x:clip}
+  a{color:inherit;text-decoration:none}
+  button,input,select{font-family:inherit}
+  .hidden{display:none !important}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}
+  .ic{width:17px;height:17px;flex:none;display:inline-block;vertical-align:middle}
+  .ic-sm{width:14px;height:14px}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:9px 15px;border-radius:11px;font-size:13.5px;font-weight:700;border:1px solid transparent;cursor:pointer;transition:transform .12s,background .12s,border-color .12s}
+  .btn:hover{transform:translateY(-1px)}
+  .btn:disabled{opacity:.55;cursor:not-allowed;transform:none}
+  .btn-pink{background:var(--pink);color:#fff;box-shadow:0 8px 20px rgba(214,51,111,.25)}
+  .btn-pink:hover{background:var(--pink-h)}
+  .btn-royal{background:var(--royal);color:#fff}
+  .btn-ghost{background:var(--surface);color:var(--ink);border-color:var(--line)}
+  .btn-ghost:hover{background:var(--surface-2);border-color:var(--line-strong)}
+  .btn-red{background:var(--bad);color:#fff}
+  .btn-sm{min-height:36px;padding:7px 12px;font-size:12.5px;border-radius:9px}
+  label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:12px 0 5px}
+  input,select{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+  input:focus,select:focus{outline:2px solid var(--pink);outline-offset:1px}
+  .row2{display:grid;gap:12px}
+  @media (min-width:540px){
+    .row2{grid-template-columns:1fr 1fr}
+    input,select{min-height:40px;font-size:14px}
+  }
+
+  .auth-wrap{min-height:100vh;display:grid;background:radial-gradient(860px 440px at 10% 0%,#2563EB1F,transparent 60%),radial-gradient(740px 400px at 95% 95%,#D6336F1F,transparent 60%)}
+  @media (min-width:940px){.auth-wrap{grid-template-columns:1.02fr .98fr}}
+  .auth-aside{display:none;flex-direction:column;justify-content:space-between;padding:44px 52px;border-right:1px solid var(--line);background:color-mix(in srgb,var(--surface) 60%,transparent)}
+  @media (min-width:940px){.auth-aside{display:flex}}
+  .brand-lockup{display:inline-flex;align-items:center;gap:10px;font-family:'Comfortaa',system-ui,sans-serif;font-weight:700;font-size:20px}
+  .auth-aside h1{font-family:'Comfortaa',system-ui,sans-serif;font-size:34px;line-height:1.18;margin:28px 0 14px}
+  .auth-aside p{color:var(--muted);font-size:16px;max-width:460px;margin:0 0 24px}
+  .aside-list{list-style:none;padding:0;margin:0;display:grid;gap:12px;font-size:14.5px;color:var(--ink-2)}
+  .aside-list li{display:flex;align-items:center;gap:10px}
+  .aside-list li span{width:28px;height:28px;border-radius:8px;background:var(--pink-soft);color:var(--pink);display:grid;place-items:center;flex:none}
+
+  .auth-main{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px 14px 28px;min-width:0}
+  .auth-topbar{width:100%;max-width:440px;display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .auth-card{width:100%;max-width:440px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px 16px;box-shadow:var(--shadow-md)}
+  @media (min-width:600px){.auth-main{padding:28px 18px}.auth-card{padding:28px;border-radius:22px}}
+  .seg-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surface-2);padding:4px;border-radius:12px;border:1px solid var(--line);margin-bottom:16px}
+  .seg-btn{border:0;background:transparent;color:var(--muted);padding:9px;border-radius:9px;font-weight:700;font-size:13.5px;cursor:pointer}
+  .seg-btn.on{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-sm)}
+  .err-box{color:var(--bad-ink);background:var(--bad-bg);border:1px solid color-mix(in srgb,var(--bad) 30%,transparent);border-radius:10px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px}
+  .ok-box{color:var(--ok-ink);background:var(--ok-bg);border:1px solid color-mix(in srgb,var(--ok) 30%,transparent);border-radius:10px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px}
+  .divider{display:flex;align-items:center;gap:10px;margin:16px 0;color:var(--muted);font-size:12px;font-weight:600}
+  .divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
+  .auth-foot{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);flex-wrap:wrap}
+  .auth-foot a:hover,.link-btn:hover{color:var(--royal);text-decoration:underline}
+  .link-btn{background:none;border:0;color:var(--royal);font-weight:700;font-size:13px;cursor:pointer;padding:0}
+
+  .shell{display:grid;grid-template-columns:252px 1fr;min-height:100vh}
+  @media (max-width:880px){.shell{grid-template-columns:1fr}}
+  aside{background:var(--surface);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:8px;position:sticky;top:0;height:100vh}
+  @media (max-width:880px){aside{display:none}}
+  .user-chip{margin:10px 4px 12px;padding:12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  .avatar{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#2563EB,#D6336F);color:#fff;font-weight:800;display:grid;place-items:center;flex:none}
+  .user-chip b{display:block;font-size:13.5px;line-height:1.2}
+  .user-chip small{display:block;color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;max-width:154px}
+  .nav-list{display:flex;flex-direction:column;gap:4px;flex:1}
+  .nav-item{width:100%;text-align:left;padding:10px 12px;border-radius:11px;border:0;background:transparent;color:var(--muted);font-weight:600;font-size:13.5px;cursor:pointer;display:flex;align-items:center;gap:10px}
+  .nav-item:hover{background:var(--surface-2);color:var(--ink)}
+  .nav-item.on{background:var(--pink-soft);color:var(--pink);font-weight:700}
+  .aside-foot{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+
+  .main{display:flex;flex-direction:column;min-width:0}
+  .topbar{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .topbar h2{font-family:'Comfortaa',system-ui,sans-serif;margin:0;font-size:17px}
+  .topbar-right{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .mob-tabs{display:none;overflow-x:auto;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface);-webkit-overflow-scrolling:touch;position:sticky;top:57px;z-index:19}
+  @media (max-width:880px){.mob-tabs{display:flex}}
+  .mob-tabs .nav-item{width:auto;white-space:nowrap;border:1px solid var(--line);background:var(--bg);padding:8px 12px;font-size:13px}
+  .mob-tabs .nav-item.on{border-color:var(--pink);background:var(--pink-soft)}
+
+  .content{padding:14px 12px 32px;max-width:1100px;width:100%;margin:0 auto;min-width:0}
+  .banner{padding:12px 14px;border-radius:12px;margin-bottom:14px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:10px}
+  .banner.warn{background:var(--warn-bg);color:var(--warn-ink);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent)}
+  .banner.info{background:var(--royal-soft);color:var(--royal);border:1px solid color-mix(in srgb,var(--royal) 30%,transparent)}
+
+  .grid2{display:grid;gap:14px;margin-bottom:14px}
+  .grid2 > *,.grid2-eq > *{min-width:0}
+  .grid2-eq{display:grid;gap:14px;margin-bottom:14px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--shadow-sm);margin-bottom:14px;min-width:0}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+  .card-title{margin:0;font-size:15.5px;font-weight:800}
+
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:800}
+  .p-active{background:var(--ok-bg);color:var(--ok-ink)}
+  .p-trial{background:var(--royal-soft);color:var(--royal)}
+  .p-expired{background:var(--warn-bg);color:var(--warn-ink)}
+  .p-blocked,.p-none{background:var(--bad-bg);color:var(--bad-ink)}
+
+  .hero-plan{display:flex;align-items:stretch;justify-content:space-between;gap:14px;flex-direction:column}
+  .big-val{font-size:clamp(24px,6vw,30px);font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:6px 0}
+  .prog-row{margin:12px 0 4px}
+  .prog-top{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:6px;font-weight:600}
+  .prog-track{height:10px;border-radius:999px;background:var(--surface-2);overflow:hidden;border:1px solid var(--line)}
+  .prog-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--royal),var(--pink));transition:width .25s}
+
+  .plans-grid{display:grid;gap:14px;margin-bottom:16px}
+  .plan-box{background:var(--surface);border:1.5px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px;position:relative;min-width:0}
+  .plan-box.best{border-color:var(--pink);box-shadow:var(--shadow-sm)}
+  .plan-box .tag{position:absolute;top:-10px;right:14px;background:var(--pink);color:#fff;font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:999px}
+  .plan-box .pr{font-size:26px;font-weight:800;letter-spacing:-.02em}
+  .plan-box .pr small{font-size:12.5px;font-weight:600;color:var(--muted)}
+  .plan-box ul{list-style:none;padding:0;margin:0;display:grid;gap:6px;font-size:13px;color:var(--muted);flex:1}
+  .plan-box ul li{display:flex;align-items:center;gap:6px}
+  .plan-box ul li .ic{color:var(--ok)}
+
+  .item-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .item-row > *{min-width:0}
+  .item-row:last-child{border-bottom:0;padding-bottom:0}
+  .danger-zone{border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+  #fCouponQuick,#fCouponTab,#fMpDiscount,#fRefClaim{flex-direction:column}
+
+  .kpi-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}
+  .kpi-card{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--kcol,var(--pink));border-radius:14px;padding:13px 14px;min-width:0}
+  .kpi-card small{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .kpi-card b{display:block;font-size:clamp(19px,4.5vw,24px);font-weight:800;letter-spacing:-.02em;margin:3px 0 2px}
+  .kpi-card span{font-size:11.5px;color:var(--muted)}
+  .ref-hero{background:linear-gradient(135deg,var(--royal-soft),var(--pink-soft));border:1px solid color-mix(in srgb,var(--pink) 35%,var(--line));border-radius:16px;padding:18px;margin-bottom:14px}
+  .ref-code-box{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--bg);border:1.5px dashed var(--pink);border-radius:12px;padding:12px 14px;margin:10px 0}
+  .ref-code-val{font:800 22px/1.1 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.1em;color:var(--pink)}
+  .day-opt{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);margin-bottom:8px;flex-wrap:wrap}
+  .day-opt:last-child{margin-bottom:0}
+  .funnel-mini{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+  .funnel-mini > div{background:var(--bg);border:1px solid var(--line);border-radius:11px;padding:10px;text-align:center}
+  .funnel-mini b{display:block;font-size:20px;font-weight:800}
+  .funnel-mini small{font-size:11px;color:var(--muted);font-weight:600}
+  .btn-wa{background:#16A34A;color:#fff}
+  .btn-wa:hover{background:#15803D}
+  .disc-banner{background:var(--ok-bg);color:var(--ok-ink);border:1px solid color-mix(in srgb,var(--ok) 35%,transparent);border-radius:11px;padding:10px 12px;font-size:13px;font-weight:700;margin-top:10px}
+  .price-old{font-size:13px;color:var(--muted);text-decoration:line-through;font-weight:600}
+
+  @media (min-width:520px){
+    .hero-plan{flex-direction:row;align-items:flex-end}
+    #fCouponQuick,#fCouponTab,#fMpDiscount,#fRefClaim{flex-direction:row}
+  }
+  @media (min-width:600px){
+    .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+    .plans-grid{grid-template-columns:repeat(2,1fr)}
+    .topbar{padding:13px 22px}
+    .topbar h2{font-size:19px}
+    .content{padding:22px}
+    .card{padding:20px;border-radius:18px;margin-bottom:16px}
+  }
+  @media (min-width:840px){
+    .grid2{grid-template-columns:1.2fr .8fr;gap:16px;margin-bottom:16px}
+    .grid2-eq{grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+  }
+  @media (min-width:940px){.plans-grid{grid-template-columns:repeat(4,1fr)}}
+
+  .modal-bg{position:fixed;inset:0;background:rgba(9,14,26,.68);z-index:50;display:none;align-items:center;justify-content:center;padding:14px}
+  .modal-bg.on{display:flex}
+  .modal{background:var(--surface);border:1px solid var(--line);border-radius:18px;max-width:460px;width:100%;max-height:90vh;overflow-y:auto;padding:20px 16px;box-shadow:var(--shadow-md)}
+  .modal h3{font-family:'Comfortaa',system-ui,sans-serif;margin:0 0 8px;font-size:18px}
+  .qr-wrap{background:#fff;padding:12px;border-radius:16px;display:inline-block;margin:10px auto;border:1px solid var(--line)}
+  .qr-wrap img{width:190px;height:190px;display:block}
+  .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%) translateY(12px);background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:12px;font-weight:700;font-size:13px;z-index:60;box-shadow:var(--shadow-md);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<svg class="hidden" aria-hidden="true">
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></symbol>
+</svg>
+
+<div id="authScreen" class="auth-wrap">
+  <div class="auth-aside">
+    <div>
+      <a class="brand-lockup" href="/">
+        <svg width="38" height="38" viewBox="0 0 72 72" fill="none" aria-hidden="true">
+          <defs><linearGradient id="lgA" x1="0" y1="0" x2="72" y2="72" gradientUnits="userSpaceOnUse"><stop stop-color="#3D63A8"/><stop offset="1" stop-color="#22406F"/></linearGradient></defs>
+          <rect width="72" height="72" rx="18" fill="url(#lgA)"/>
+          <g transform="translate(-18 -18)"><g transform="translate(66.89 48.85) rotate(14)"><path d="M14.22,9.32 L2.19,27.66 Q0,31.00 -2.19,27.66 L-14.22,9.32 A17.00,17.00 0 1,1 14.22,9.32 Z" fill="#FFFFFF"/><circle cx="0" cy="0" r="6.6" fill="#D6336F"/></g><path d="M33.20,42.35 L44.20,42.35 M26.52,50.85 L43.02,50.85 M36.55,59.35 L45.55,59.35" stroke="#FF86B3" stroke-width="4.8" stroke-linecap="round"/></g>
+        </svg>
+        <span>Ligeirinho</span>
+      </a>
+      <h1>Sua conta, seu plano e suas áreas em um só lugar.</h1>
+      <p>Entre como motorista ou administrador sem desconectar o seu celular da rua. Tudo sincronizado com segurança na AWS.</p>
+      <ul class="aside-list">
+        <li><span><svg class="ic ic-sm"><use href="#i-qr"/></svg></span> Ative ou renove seu plano via Pix em segundos</li>
+        <li><span><svg class="ic ic-sm"><use href="#i-chart"/></svg></span> Acompanhe suas cotas diárias de trânsito e buscas</li>
+        <li><span><svg class="ic ic-sm"><use href="#i-cloud"/></svg></span> Baixe suas cópias de áreas no mapa e ganhos</li>
+        <li><span><svg class="ic ic-sm"><use href="#i-shield"/></svg></span> Administradores acessam o Painel Admin com 1 clique</li>
+      </ul>
+    </div>
+    <div style="font-size:13px;color:var(--muted)">
+      <a href="/">← Voltar para a página inicial</a> · <a href="/privacidade">Privacidade</a>
+    </div>
+  </div>
+
+  <div class="auth-main">
+    <div class="auth-topbar">
+      <a class="brand-lockup" href="/" style="font-size:18px"><span>Ligeirinho</span></a>
+      <button class="btn btn-ghost btn-sm" type="button" id="btnThemeAuth"><svg class="ic ic-sm" id="tAuthIco"><use href="#i-moon"/></svg>Tema</button>
+    </div>
+
+    <div class="auth-card">
+      <div class="seg-tabs" id="authTabs">
+        <button type="button" class="seg-btn on" data-mode="login">Entrar</button>
+        <button type="button" class="seg-btn" data-mode="register">Criar conta</button>
+      </div>
+
+      <div id="refAuthBanner" class="ok-box hidden"></div>
+      <div id="authErr" class="err-box hidden"></div>
+      <div id="authOk" class="ok-box hidden"></div>
+
+      <form id="fLogin">
+        <label for="lEmail">E-mail</label>
+        <input id="lEmail" type="email" required autocomplete="username" placeholder="voce@email.com">
+        <label for="lPass">Senha</label>
+        <input id="lPass" type="password" required autocomplete="current-password" placeholder="Sua senha">
+        <div style="display:flex;justify-content:flex-end;margin-top:8px">
+          <button type="button" class="link-btn" id="btnShowForgot">Esqueci minha senha</button>
+        </div>
+        <button class="btn btn-pink" style="width:100%;margin-top:14px" type="submit" id="btnDoLogin">Entrar na conta</button>
+      </form>
+
+      <div id="googleZone" class="hidden">
+        <div class="divider">ou entre com</div>
+        <div id="gBtnWrap" style="display:flex;justify-content:center"></div>
+      </div>
+
+      <form id="fRegister" class="hidden">
+        <div class="row2">
+          <div><label for="rFirst">Nome *</label><input id="rFirst" required autocomplete="given-name" placeholder="João"></div>
+          <div><label for="rLast">Sobrenome *</label><input id="rLast" required autocomplete="family-name" placeholder="Silva"></div>
+        </div>
+        <label for="rEmail">E-mail *</label>
+        <input id="rEmail" type="email" required autocomplete="email" placeholder="voce@email.com">
+        <label for="rPass">Senha * (mínimo 8 caracteres)</label>
+        <input id="rPass" type="password" required minlength="8" autocomplete="new-password" placeholder="Crie uma senha forte">
+        <div class="row2">
+          <div><label for="rBirth">Nascimento (opcional)</label><input id="rBirth" type="date"></div>
+          <div><label for="rGender">Gênero (opcional)</label>
+            <select id="rGender"><option value="">Não informar agora</option><option value="masculino">Masculino</option><option value="feminino">Feminino</option><option value="outro">Outro</option><option value="nao_informar">Prefiro não dizer</option></select>
+          </div>
+        </div>
+        <label for="rRefCode">Código de indicação (opcional)</label>
+        <input id="rRefCode" maxlength="24" placeholder="Ex.: JOAO42 (+3 dias extras no teste grátis)" style="text-transform:uppercase">
+        <button class="btn btn-pink" style="width:100%;margin-top:16px" type="submit" id="btnDoReg">Criar minha conta</button>
+      </form>
+
+      <form id="fVerify" class="hidden">
+        <p style="margin:0 0 10px;color:var(--muted);font-size:13.5px">Digite o código de 6 dígitos enviado para <b id="vEmailLbl"></b>.</p>
+        <label for="vCode">Código de verificação</label>
+        <input id="vCode" inputmode="numeric" maxlength="6" required placeholder="000000">
+        <button class="btn btn-pink" style="width:100%;margin-top:14px" type="submit" id="btnDoVerify">Confirmar e entrar</button>
+        <div style="display:flex;justify-content:space-between;margin-top:12px">
+          <button type="button" class="link-btn" id="btnResendVerify">Reenviar código</button>
+          <button type="button" class="link-btn" data-back-login>Voltar ao login</button>
+        </div>
+      </form>
+
+      <form id="fForgot" class="hidden">
+        <p style="margin:0 0 10px;color:var(--muted);font-size:13.5px">Informe seu e-mail para receber o código de redefinição de senha.</p>
+        <label for="fgEmail">E-mail cadastrado</label>
+        <input id="fgEmail" type="email" required placeholder="voce@email.com">
+        <button class="btn btn-royal" style="width:100%;margin-top:14px" type="submit" id="btnDoForgot">Enviar código</button>
+        <div style="margin-top:12px"><button type="button" class="link-btn" data-back-login>← Voltar ao login</button></div>
+      </form>
+
+      <form id="fReset" class="hidden">
+        <p style="margin:0 0 10px;color:var(--muted);font-size:13.5px">Digite o código recebido em <b id="rsEmailLbl"></b> e sua nova senha.</p>
+        <label for="rsCode">Código de 6 dígitos</label>
+        <input id="rsCode" inputmode="numeric" maxlength="6" required placeholder="000000">
+        <label for="rsPass">Nova senha (mín. 8 caracteres)</label>
+        <input id="rsPass" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+        <button class="btn btn-pink" style="width:100%;margin-top:14px" type="submit" id="btnDoReset">Salvar nova senha e entrar</button>
+        <div style="margin-top:12px"><button type="button" class="link-btn" data-back-login>← Voltar ao login</button></div>
+      </form>
+
+      <div class="auth-foot">
+        <a href="/">← Site público</a>
+        <a href="/admin">Acesso Admin / Chave Mestra →</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="dashShell" class="shell hidden">
+  <aside>
+    <a class="brand-lockup" href="/" style="font-size:18px;padding:4px 8px">
+      <svg width="32" height="32" viewBox="0 0 72 72" fill="none" aria-hidden="true">
+        <defs><linearGradient id="lgD" x1="0" y1="0" x2="72" y2="72" gradientUnits="userSpaceOnUse"><stop stop-color="#3D63A8"/><stop offset="1" stop-color="#22406F"/></linearGradient></defs>
+        <rect width="72" height="72" rx="18" fill="url(#lgD)"/>
+        <g transform="translate(-18 -18)"><g transform="translate(66.89 48.85) rotate(14)"><path d="M14.22,9.32 L2.19,27.66 Q0,31.00 -2.19,27.66 L-14.22,9.32 A17.00,17.00 0 1,1 14.22,9.32 Z" fill="#FFFFFF"/><circle cx="0" cy="0" r="6.6" fill="#D6336F"/></g><path d="M33.20,42.35 L44.20,42.35 M26.52,50.85 L43.02,50.85 M36.55,59.35 L45.55,59.35" stroke="#FF86B3" stroke-width="4.8" stroke-linecap="round"/></g>
+      </svg>
+      <span>Ligeirinho</span>
+    </a>
+
+    <div class="user-chip">
+      <div class="avatar" id="uAvatar">L</div>
+      <div style="min-width:0">
+        <b id="uNameChip">Motorista</b>
+        <small id="uEmailChip">—</small>
+      </div>
+    </div>
+
+    <div class="nav-list" id="sideNav">
+      <button type="button" class="nav-item on" data-tab="overview"><svg class="ic"><use href="#i-chart"/></svg>Visão geral</button>
+      <button type="button" class="nav-item" data-tab="plans"><svg class="ic"><use href="#i-card"/></svg>Planos &amp; Pix</button>
+      <button type="button" class="nav-item" data-tab="referrals"><svg class="ic"><use href="#i-gift"/></svg>Indique e Ganhe</button>
+      <button type="button" class="nav-item" data-tab="backups"><svg class="ic"><use href="#i-cloud"/></svg>Backups &amp; Aparelho</button>
+      <button type="button" class="nav-item" data-tab="profile"><svg class="ic"><use href="#i-user"/></svg>Perfil &amp; Segurança</button>
+    </div>
+
+    <div class="aside-foot">
+      <a class="btn btn-royal btn-sm hidden" id="btnGoAdminSide" href="/admin"><svg class="ic ic-sm"><use href="#i-shield"/></svg>Painel Admin</a>
+      <a class="btn btn-ghost btn-sm" href="/"><svg class="ic ic-sm"><use href="#i-globe"/></svg>Site público</a>
+      <button class="btn btn-ghost btn-sm" type="button" id="btnThemeDash"><svg class="ic ic-sm" id="tDashIco"><use href="#i-moon"/></svg>Alternar tema</button>
+      <button class="btn btn-ghost btn-sm" type="button" id="btnLogoutSide">Sair da conta</button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <h2 id="dashTitle">Visão geral</h2>
+      <div class="topbar-right">
+        <a class="btn btn-royal btn-sm hidden" id="btnGoAdminTop" href="/admin"><svg class="ic ic-sm"><use href="#i-shield"/></svg>Painel Admin</a>
+        <button class="btn btn-ghost btn-sm" type="button" id="btnRefreshMe"><svg class="ic ic-sm"><use href="#i-refresh"/></svg>Atualizar</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="btnThemeTop" aria-label="Alternar tema"><svg class="ic ic-sm" id="tTopIco"><use href="#i-moon"/></svg></button>
+        <button class="btn btn-ghost btn-sm" type="button" id="btnLogoutTop">Sair</button>
+      </div>
+    </div>
+
+    <div class="mob-tabs" id="mobNav">
+      <button type="button" class="nav-item on" data-tab="overview">Visão geral</button>
+      <button type="button" class="nav-item" data-tab="plans">Planos &amp; Pix</button>
+      <button type="button" class="nav-item" data-tab="referrals">Indique e Ganhe</button>
+      <button type="button" class="nav-item" data-tab="backups">Backups</button>
+      <button type="button" class="nav-item" data-tab="profile">Perfil</button>
+    </div>
+
+    <div class="content">
+      <div id="maintBanner" class="banner warn hidden"></div>
+      <div id="noticeBanner" class="banner info hidden"></div>
+
+      <section class="tab-sec" id="tab-overview">
+        <div class="grid2">
+          <div class="card" style="margin:0">
+            <div class="card-head">
+              <h3 class="card-title">Seu plano atual</h3>
+              <span class="pill" id="stPill">—</span>
+            </div>
+            <div class="hero-plan">
+              <div>
+                <div style="font-size:12.5px;color:var(--muted);font-weight:600" id="stPlanName">—</div>
+                <div class="big-val" id="stMainVal">—</div>
+                <div style="font-size:13px;color:var(--muted)" id="stUntilLbl">—</div>
+              </div>
+              <button type="button" class="btn btn-pink" id="btnQuickPlan">Assinar / Renovar plano</button>
+            </div>
+            <div class="prog-row" id="trialProgBox">
+              <div class="prog-top"><span id="stDaysLbl">Tempo restante</span><span id="stPctLbl">—</span></div>
+              <div class="prog-track"><div class="prog-fill" id="stProgFill" style="width:0%"></div></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin:0">
+            <div class="card-head">
+              <h3 class="card-title">Cotas de hoje</h3>
+              <span class="pill p-trial" id="tierBadge">—</span>
+            </div>
+            <div class="prog-row">
+              <div class="prog-top"><span>Trânsito real (rotas)</span><span id="qTrafficTxt">0 / 0</span></div>
+              <div class="prog-track"><div class="prog-fill" id="qTrafficFill" style="width:0%"></div></div>
+            </div>
+            <div class="prog-row" style="margin-top:16px">
+              <div class="prog-top"><span>Buscas avançadas (endereços)</span><span id="qGeoTxt">0 / 0</span></div>
+              <div class="prog-track"><div class="prog-fill" id="qGeoFill" style="width:0%"></div></div>
+            </div>
+            <p style="margin:14px 0 0;font-size:12.5px;color:var(--muted)">Renova todo dia às 00h (Brasília). Planos Profissional/Trimestral liberam limites maiores.</p>
+          </div>
+        </div>
+
+        <div class="grid2-eq">
+          <div class="card" style="margin:0">
+            <div class="card-head"><h3 class="card-title">Aparelho e aplicativo</h3><a class="btn btn-ghost btn-sm" href="/download"><svg class="ic ic-sm"><use href="#i-download"/></svg>Baixar APK</a></div>
+            <div id="ovDeviceSummary" style="font-size:14px;color:var(--muted)">Carregando…</div>
+          </div>
+          <div class="card" style="margin:0">
+            <div class="card-head"><h3 class="card-title">Resgatar cupom</h3></div>
+            <form id="fCouponQuick" style="display:flex;gap:8px">
+              <input id="cCodeQuick" required placeholder="Digite seu cupom (ex.: PROMO30)" style="text-transform:uppercase">
+              <button class="btn btn-royal" type="submit">Aplicar</button>
+            </form>
+            <p style="margin:8px 0 0;font-size:12.5px;color:var(--muted)">Os dias do cupom somam na hora à sua conta e aparecem no celular.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-sec hidden" id="tab-plans">
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title"><svg class="ic ic-sm" style="margin-right:6px;color:var(--pink)"><use href="#i-ticket"/></svg>Tem um cupom de desconto?</h3>
+            <span class="pill p-trial">Essencial · Profissional · Trimestral</span>
+          </div>
+          <form id="fMpDiscount" style="display:flex;gap:8px;max-width:540px">
+            <input id="mpDiscountIn" placeholder="CÓDIGO DO CUPOM (EX.: YOUTUBE20)" style="text-transform:uppercase" maxlength="32">
+            <button class="btn btn-pink" type="submit" id="btnApplyMpDiscount">Aplicar</button>
+            <button class="btn btn-ghost hidden" type="button" id="btnClearMpDiscount">Remover</button>
+          </form>
+          <p style="margin:8px 0 0;font-size:12.5px;color:var(--muted)">Desconto válido na 1ª assinatura dos planos <b>Essencial</b>, <b>Profissional</b> ou <b>Trimestral</b> via Mercado Pago. O plano Diário não participa de cupons de desconto.</p>
+          <div id="mpDiscountFeedback" class="hidden"></div>
+        </div>
+
+        <div class="plans-grid" id="webPlansGrid"></div>
+
+        <div class="card">
+          <div class="card-head"><h3 class="card-title">Resgatar cupom de dias grátis ou extensão de teste</h3></div>
+          <form id="fCouponTab" style="display:flex;gap:8px;max-width:460px">
+            <input id="cCodeTab" required placeholder="CÓDIGO DO CUPOM" style="text-transform:uppercase">
+            <button class="btn btn-royal" type="submit">Resgatar dias</button>
+          </form>
+          <p style="margin:8px 0 0;font-size:12.5px;color:var(--muted)">Para cupons de cortesia em dias ou extensão de teste grátis (+7 dias → 14 dias).</p>
+        </div>
+      </section>
+
+      <section class="tab-sec hidden" id="tab-referrals">
+        <div class="ref-hero">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <span class="pill p-active">Programa Unificado · Mesma regra p/ todos</span>
+            <span id="refInvitedBadge" class="pill p-trial hidden"></span>
+          </div>
+          <h3 style="font-family:'Comfortaa',system-ui,sans-serif;margin:10px 0 6px;font-size:20px">Indique motoristas e ganhe 30% em Pix ou dias grátis</h3>
+          <p id="refRuleText" style="margin:0;color:var(--ink-2);font-size:14px">
+            <b>Amigo ganha +3 dias no teste</b> · <b>Você ganha 30% na 1ª assinatura paga</b>: saque no Pix a partir de <b>R$ 25,00</b> ou troque por <b>+15 dias grátis</b>.
+          </p>
+          <p id="refRuleSub" style="margin:6px 0 0;color:var(--muted);font-size:12.5px">
+            Vale igualmente para motoristas e criadores, tanto assinantes Google Play quanto Sideload/Web. Liberação após quarentena (15d Play/Pix · 30d Cartão). Plano Diário não participa.
+          </p>
+        </div>
+
+        <div class="kpi-grid" id="refWalletKpis">
+          <div class="kpi-card" style="--kcol:var(--ok)"><small>Disponível</small><b id="refAvailVal">R$ 0,00</b><span>Para Pix ou dias grátis</span></div>
+          <div class="kpi-card" style="--kcol:var(--warn)"><small>Em análise</small><b id="refPendVal">R$ 0,00</b><span>Período de garantia</span></div>
+          <div class="kpi-card" style="--kcol:var(--royal)"><small>Já sacado</small><b id="refPaidVal">R$ 0,00</b><span>Total recebido no Pix</span></div>
+          <div class="kpi-card" style="--kcol:var(--pink)"><small>Dias ganhos</small><b id="refDaysVal">0 dias</b><span>Trocados com saldo</span></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">Seu código e link de indicação</h3>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnReloadRef"><svg class="ic ic-sm"><use href="#i-refresh"/></svg>Atualizar</button>
+          </div>
+          <div class="ref-code-box">
+            <div>
+              <div style="font-size:11.5px;color:var(--muted);font-weight:700;text-transform:uppercase">Seu código pessoal</div>
+              <div class="ref-code-val" id="refMyCode">—</div>
+            </div>
+            <button type="button" class="btn btn-pink btn-sm" id="btnCopyRefCode"><svg class="ic ic-sm"><use href="#i-copy"/></svg>Copiar código</button>
+          </div>
+          <label for="refShareUrlIn">Link de indicação (Google Play com rastreio automático)</label>
+          <input id="refShareUrlIn" readonly value="">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button type="button" class="btn btn-royal btn-sm" id="btnCopyRefLink"><svg class="ic ic-sm"><use href="#i-copy"/></svg>Copiar link</button>
+            <a class="btn btn-wa btn-sm" id="btnShareWa" href="#" target="_blank" rel="noopener"><svg class="ic ic-sm"><use href="#i-share"/></svg>Compartilhar no WhatsApp</a>
+            <button type="button" class="btn btn-ghost btn-sm hidden" id="btnCopyWebRefLink"><svg class="ic ic-sm"><use href="#i-copy"/></svg>Copiar link do Portal Web</button>
+          </div>
+        </div>
+
+        <div class="card hidden" id="refClaimCard">
+          <div class="card-head">
+            <h3 class="card-title">Inserir código de quem convidou</h3>
+            <span class="pill p-trial">+3 dias extras no teste</span>
+          </div>
+          <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">Esqueceu de informar o código no cadastro? Ainda dá tempo de vincular antes da sua 1ª assinatura (até 72h após criar a conta).</p>
+          <form id="fRefClaim" style="display:flex;gap:8px;max-width:460px">
+            <input id="refClaimIn" required maxlength="24" placeholder="CÓDIGO DE QUEM CONVIDOU" style="text-transform:uppercase">
+            <button class="btn btn-pink" type="submit" id="btnRefClaim">Aplicar código</button>
+          </form>
+        </div>
+
+        <div class="grid2-eq">
+          <div class="card" style="margin:0">
+            <div class="card-head">
+              <h3 class="card-title">Trocar saldo por dias grátis</h3>
+              <span class="pill p-active">Na hora</span>
+            </div>
+            <p style="margin:0 0 12px;font-size:13px;color:var(--muted)">Use seu saldo disponível sem precisar atingir o mínimo de saque. Em assinaturas Google Play ativas, sua próxima cobrança é adiada automaticamente quando elegível.</p>
+            <div id="refDaysOptionsBox"><p class="muted" style="margin:0;color:var(--muted);font-size:13px">Carregando opções…</p></div>
+          </div>
+
+          <div class="card" style="margin:0">
+            <div class="card-head">
+              <h3 class="card-title">Pedir saque via Pix</h3>
+              <span class="pill p-trial" id="refMinPayoutPill">Mín. R$ 25,00</span>
+            </div>
+            <div id="refPayoutNotice" class="banner info hidden" style="margin-bottom:10px"></div>
+            <form id="fPixPayout">
+              <div class="row2">
+                <div>
+                  <label for="pxType">Tipo de chave Pix *</label>
+                  <select id="pxType" required>
+                    <option value="cpf">CPF</option>
+                    <option value="email">E-mail</option>
+                    <option value="phone">Telefone</option>
+                    <option value="random">Chave aleatória</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="pxKey">Chave Pix *</label>
+                  <input id="pxKey" required placeholder="Sua chave Pix">
+                </div>
+              </div>
+              <div class="row2">
+                <div>
+                  <label for="pxHolder">Nome completo do titular *</label>
+                  <input id="pxHolder" required placeholder="Como aparece no banco">
+                </div>
+                <div>
+                  <label for="pxCpf">CPF do titular (11 dígitos) *</label>
+                  <input id="pxCpf" required inputmode="numeric" maxlength="14" placeholder="000.000.000-00">
+                </div>
+              </div>
+              <label for="pxAmount">Valor do saque (R$)</label>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input id="pxAmount" type="number" step="0.01" min="25" required placeholder="25.00" style="flex:1">
+                <button type="button" class="btn btn-ghost btn-sm" id="btnPixMax">Sacar tudo</button>
+              </div>
+              <button class="btn btn-pink" style="width:100%;margin-top:14px" type="submit" id="btnReqPayout">Solicitar saque via Pix</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="grid2-eq">
+          <div class="card" style="margin:0">
+            <div class="card-head"><h3 class="card-title">Suas indicações</h3></div>
+            <div class="funnel-mini">
+              <div><b id="refStatSignups">0</b><small>Cadastros</small></div>
+              <div><b id="refStatPaid">0</b><small>Assinantes pagos</small></div>
+              <div><b id="refStatConv">0%</b><small>Conversão</small></div>
+            </div>
+            <div id="refListBox"><p style="margin:0;color:var(--muted);font-size:13px">Carregando…</p></div>
+          </div>
+
+          <div class="card" style="margin:0">
+            <div class="card-head"><h3 class="card-title">Histórico de saques Pix</h3></div>
+            <div id="refPayoutsBox"><p style="margin:0;color:var(--muted);font-size:13px">Carregando…</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-sec hidden" id="tab-backups">
+        <div class="grid2-eq">
+          <div class="card" style="margin:0">
+            <div class="card-head"><h3 class="card-title">Cópias na nuvem</h3><span style="font-size:12.5px;color:var(--muted)">Sincronizadas pelo app</span></div>
+            <div id="backupsList"></div>
+          </div>
+          <div class="card" style="margin:0">
+            <div class="card-head"><h3 class="card-title">Celular conectado</h3></div>
+            <div id="deviceDetailBox"></div>
+            <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px">
+              <a class="btn btn-pink btn-sm" href="/download"><svg class="ic ic-sm"><use href="#i-download"/></svg>Baixar APK mais recente</a>
+              <a class="btn btn-ghost btn-sm" href="https://play.google.com/store/apps/details?id=com.ligeirinho.filtrocorridas" target="_blank" rel="noopener"><svg class="ic ic-sm"><use href="#i-play"/></svg>Google Play</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-sec hidden" id="tab-profile">
+        <div class="grid2-eq">
+          <div class="card" style="margin:0">
+            <div class="card-head"><h3 class="card-title">Dados pessoais</h3></div>
+            <form id="fProfile">
+              <div class="row2">
+                <div><label for="pFirst">Nome *</label><input id="pFirst" required></div>
+                <div><label for="pLast">Sobrenome *</label><input id="pLast" required></div>
+              </div>
+              <div class="row2">
+                <div><label for="pBirth">Data de nascimento</label><input id="pBirth" type="date"></div>
+                <div><label for="pGender">Gênero</label>
+                  <select id="pGender"><option value="">Não informar</option><option value="masculino">Masculino</option><option value="feminino">Feminino</option><option value="outro">Outro</option><option value="nao_informar">Prefiro não dizer</option></select>
+                </div>
+              </div>
+              <button class="btn btn-royal" style="margin-top:14px" type="submit" id="btnSaveProfile">Salvar alterações</button>
+            </form>
+          </div>
+
+          <div class="card" style="margin:0">
+            <div class="card-head"><h3 class="card-title">Alterar senha</h3></div>
+            <form id="fPass">
+              <div id="curPassWrap">
+                <label for="pCurPass">Senha atual</label>
+                <input id="pCurPass" type="password" autocomplete="current-password" placeholder="••••••••">
+              </div>
+              <label for="pNewPass">Nova senha (mín. 8 caracteres)</label>
+              <input id="pNewPass" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+              <p style="margin:8px 0 0;font-size:12.5px;color:var(--muted)">Ao trocar a senha, suas sessões antigas em outros navegadores serão encerradas.</p>
+              <button class="btn btn-ghost" style="margin-top:14px" type="submit" id="btnSavePass">Atualizar senha</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card danger-zone">
+          <div class="card-head"><h3 class="card-title" style="color:var(--bad-ink)">Zona de perigo — Exclusão LGPD</h3></div>
+          <p style="margin:0 0 12px;color:var(--muted);font-size:13.5px">Apaga seus dados pessoais, backups de zonas e histórico de ganhos desta conta. Esta ação é permanente e impede um novo período grátis no mesmo e-mail.</p>
+          <button class="btn btn-red btn-sm" type="button" id="btnOpenDelete">Excluir minha conta permanentemente</button>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modalBg">
+  <div class="modal" id="modalBox"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const fLink = document.getElementById("lgFonts");
+  if (fLink) fLink.rel = "stylesheet";
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  const money = (v) => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
+  const fmtDate = (t) => t ? new Date(t).toLocaleDateString("pt-BR") : "—";
+  const fmtDateTime = (t) => t ? new Date(t).toLocaleString("pt-BR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "—";
+  const fmtBytes = (b) => !b ? "0 B" : b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1) + " KB" : (b / 1048576).toFixed(2) + " MB";
+
+  const cents = (c) => money((Number(c) || 0) / 100);
+  const cleanRefCode = (v) => String(v || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24);
+  const PIX_TYPE_LABELS = { cpf: "CPF", cnpj: "CNPJ", email: "E-mail", phone: "Telefone", telefone: "Telefone", random: "Chave aleatória", aleatoria: "Chave aleatória", evp: "Chave aleatória" };
+
+  let ME = null;
+  let WEB_CFG = null;
+  let REF_DATA = null;
+  let ACTIVE_DASH_TAB = "overview";
+  let ACTIVE_MP_COUPON = null;
+  let PAYOUT_IDEM_KEY = "";
+  let PENDING_EMAIL = "";
+  let PIX_POLL = null;
+
+  function captureRefFromUrl() {
+    const qp = new URLSearchParams(location.search);
+    const raw = cleanRefCode(qp.get("ref") || qp.get("refCode") || "");
+    if (raw) {
+      try { sessionStorage.setItem("lg_ref_code", raw); } catch {}
+      try { localStorage.setItem("lg_ref_code", raw); } catch {}
+    }
+    return raw;
+  }
+  function getSavedRefCode() {
+    const fromUrl = captureRefFromUrl();
+    if (fromUrl) return fromUrl;
+    try { const s = cleanRefCode(sessionStorage.getItem("lg_ref_code")); if (s) return s; } catch {}
+    try { const l = cleanRefCode(localStorage.getItem("lg_ref_code")); if (l) return l; } catch {}
+    return "";
+  }
+  function clearSavedRefCode() {
+    try { sessionStorage.removeItem("lg_ref_code"); } catch {}
+    try { localStorage.removeItem("lg_ref_code"); } catch {}
+  }
+  function newIdemKey() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+    return "px-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  }
+  captureRefFromUrl();
+
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    localStorage.setItem("lg_theme", t);
+    const ic = t === "dark" ? "#i-sun" : "#i-moon";
+    ["tAuthIco", "tDashIco", "tTopIco"].forEach((id) => {
+      const u = document.querySelector("#" + id + " use");
+      if (u) u.setAttribute("href", ic);
+    });
+  }
+  const sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(localStorage.getItem("lg_theme") || (sysDark ? "dark" : "light"));
+  const toggleTheme = () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  ["btnThemeAuth", "btnThemeDash", "btnThemeTop"].forEach((id) => $(id).addEventListener("click", toggleTheme));
+
+  let toastT = null;
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("on");
+    clearTimeout(toastT);
+    toastT = setTimeout(() => el.classList.remove("on"), 3400);
+  }
+  function copyText(txt, msg = "Copiado!") {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => toast(msg)).catch(() => fallbackCopy(txt, msg));
+    } else fallbackCopy(txt, msg);
+  }
+  function fallbackCopy(txt, msg) {
+    const ta = document.createElement("textarea");
+    ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); toast(msg); } catch {}
+    document.body.removeChild(ta);
+  }
+
+  const getWebToken = () => localStorage.getItem("lg_web_s") || "";
+  function saveSessions(res) {
+    if (res.session) localStorage.setItem("lg_web_s", res.session);
+    if (res.account && !res.account.isAdmin) {
+      localStorage.removeItem("lg_is_adm");
+    }
+  }
+  function clearSessions() {
+    localStorage.removeItem("lg_web_s");
+    localStorage.removeItem("lg_is_adm");
+  }
+
+  async function api(path, body = {}, useAuth = true, method = "POST") {
+    const headers = {};
+    if (method !== "GET") headers["Content-Type"] = "application/json";
+    if (useAuth && getWebToken()) headers["x-web-session"] = getWebToken();
+    const opts = { method, headers };
+    if (method !== "GET") opts.body = JSON.stringify(body);
+    const r = await fetch(path, opts);
+    const d = await r.json().catch(() => ({ ok: false, message: "Resposta inválida do servidor" }));
+    if (r.status === 401 && useAuth && path !== "/web/api/password" && path !== "/web/api/account/delete") {
+      clearSessions();
+      showAuth("Sua sessão expirou. Entre novamente.");
+      throw new Error("unauthorized");
+    }
+    if (!r.ok || !d.ok) {
+      const err = new Error(d.message || "Erro na requisição");
+      err.data = d;
+      err.status = r.status;
+      throw err;
+    }
+    return d;
+  }
+
+  function setAuthMsg(err = "", ok = "") {
+    $("authErr").textContent = err;
+    $("authErr").classList.toggle("hidden", !err);
+    $("authOk").textContent = ok;
+    $("authOk").classList.toggle("hidden", !ok);
+  }
+  function syncAuthRefBanner() {
+    const code = getSavedRefCode();
+    if ($("rRefCode") && !$("rRefCode").value && code) $("rRefCode").value = code;
+    const banner = $("refAuthBanner");
+    if (banner) {
+      banner.classList.toggle("hidden", !code);
+      if (code) banner.textContent = `Indicação ativa: código ${code} (+3 dias extras no teste grátis ao criar conta!)`;
+    }
+  }
+  function switchAuthForm(mode) {
+    setAuthMsg("", "");
+    ["fLogin", "fRegister", "fVerify", "fForgot", "fReset"].forEach((id) => $(id).classList.add("hidden"));
+    $("authTabs").classList.toggle("hidden", !["login", "register"].includes(mode));
+    document.querySelectorAll("#authTabs .seg-btn").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+    $("googleZone").classList.toggle("hidden", !(["login", "register"].includes(mode) && WEB_CFG?.googleClientId));
+    if (mode === "login") $("fLogin").classList.remove("hidden");
+    else if (mode === "register") { $("fRegister").classList.remove("hidden"); syncAuthRefBanner(); }
+    else if (mode === "verify") $("fVerify").classList.remove("hidden");
+    else if (mode === "forgot") $("fForgot").classList.remove("hidden");
+    else if (mode === "reset") $("fReset").classList.remove("hidden");
+  }
+  function showAuth(err = "") {
+    clearInterval(PIX_POLL);
+    $("authScreen").classList.remove("hidden");
+    $("dashShell").classList.add("hidden");
+    syncAuthRefBanner();
+    const qp = new URLSearchParams(location.search);
+    const hasRef = !!cleanRefCode(qp.get("ref") || qp.get("refCode") || "");
+    const startMode = qp.get("mode") === "register" || (hasRef && qp.get("mode") !== "login") ? "register" : "login";
+    switchAuthForm(startMode);
+    if (err) setAuthMsg(err, "");
+  }
+
+  document.querySelectorAll("#authTabs .seg-btn").forEach((b) => b.addEventListener("click", () => switchAuthForm(b.dataset.mode)));
+  document.querySelectorAll("[data-back-login]").forEach((b) => b.addEventListener("click", () => switchAuthForm("login")));
+  $("btnShowForgot").addEventListener("click", () => {
+    $("fgEmail").value = $("lEmail").value.trim();
+    switchAuthForm("forgot");
+  });
+
+  async function enterDashboard(data) {
+    saveSessions(data);
+    ME = data;
+    $("authScreen").classList.add("hidden");
+    $("dashShell").classList.remove("hidden");
+    renderDashboard();
+    const qp = new URLSearchParams(location.search);
+    const buy = qp.get("buy");
+    const tab = qp.get("tab");
+    if (buy && ME.mpEnabled) {
+      history.replaceState(null, "", "/conta");
+      switchDashTab("plans");
+      openMpModal(buy);
+    } else if (tab && TAB_TITLES[tab]) {
+      history.replaceState(null, "", "/conta");
+      switchDashTab(tab);
+    }
+  }
+
+  $("fLogin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setAuthMsg();
+    $("btnDoLogin").disabled = true;
+    try {
+      const r = await api("/web/api/login", { email: $("lEmail").value.trim(), password: $("lPass").value }, false);
+      await enterDashboard(r);
+    } catch (err) {
+      if (err.data?.code === "EMAIL_NOT_VERIFIED") {
+        PENDING_EMAIL = err.data.email || $("lEmail").value.trim();
+        $("vEmailLbl").textContent = PENDING_EMAIL;
+        switchAuthForm("verify");
+        setAuthMsg("", "Enviamos um código de confirmação para seu e-mail.");
+      } else {
+        setAuthMsg(err.message);
+      }
+    } finally {
+      $("btnDoLogin").disabled = false;
+    }
+  });
+
+  $("fRegister").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setAuthMsg();
+    $("btnDoReg").disabled = true;
+    try {
+      const refCode = cleanRefCode($("rRefCode")?.value || getSavedRefCode());
+      const payload = {
+        firstName: $("rFirst").value.trim(),
+        lastName: $("rLast").value.trim(),
+        email: $("rEmail").value.trim(),
+        password: $("rPass").value,
+        birthDate: $("rBirth").value,
+        gender: $("rGender").value
+      };
+      if (refCode) {
+        payload.refCode = refCode;
+        payload.refSource = "web_url";
+      }
+      const r = await api("/web/api/register", payload, false);
+      if (refCode) clearSavedRefCode();
+      if (r.needVerify) {
+        PENDING_EMAIL = r.email || $("rEmail").value.trim();
+        $("vEmailLbl").textContent = PENDING_EMAIL;
+        switchAuthForm("verify");
+        setAuthMsg("", "Conta criada! Digite o código de 6 dígitos enviado para confirmar seu e-mail.");
+      } else {
+        await enterDashboard(r);
+        toast("Conta criada com sucesso!");
+      }
+    } catch (err) {
+      setAuthMsg(err.message);
+    } finally {
+      $("btnDoReg").disabled = false;
+    }
+  });
+
+  $("fVerify").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setAuthMsg();
+    $("btnDoVerify").disabled = true;
+    try {
+      const r = await api("/web/api/verify", { email: PENDING_EMAIL, code: $("vCode").value.trim() }, false);
+      await enterDashboard(r);
+      toast("E-mail confirmado!");
+    } catch (err) {
+      setAuthMsg(err.message);
+    } finally {
+      $("btnDoVerify").disabled = false;
+    }
+  });
+
+  $("btnResendVerify").addEventListener("click", async () => {
+    try {
+      await api("/web/api/resend", { email: PENDING_EMAIL, purpose: "verify" }, false);
+      setAuthMsg("", "Novo código solicitado!");
+    } catch (err) {
+      setAuthMsg(err.message);
+    }
+  });
+
+  $("fForgot").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setAuthMsg();
+    $("btnDoForgot").disabled = true;
+    try {
+      PENDING_EMAIL = $("fgEmail").value.trim();
+      await api("/web/api/forgot", { email: PENDING_EMAIL }, false);
+      $("rsEmailLbl").textContent = PENDING_EMAIL;
+      switchAuthForm("reset");
+      setAuthMsg("", "Se houver conta com esse e-mail, enviamos um código de 6 dígitos.");
+    } catch (err) {
+      setAuthMsg(err.message);
+    } finally {
+      $("btnDoForgot").disabled = false;
+    }
+  });
+
+  $("fReset").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setAuthMsg();
+    $("btnDoReset").disabled = true;
+    try {
+      const r = await api("/web/api/reset", { email: PENDING_EMAIL, code: $("rsCode").value.trim(), password: $("rsPass").value }, false);
+      await enterDashboard(r);
+      toast("Senha redefinida!");
+    } catch (err) {
+      setAuthMsg(err.message);
+    } finally {
+      $("btnDoReset").disabled = false;
+    }
+  });
+
+  function initGoogleButton(clientId) {
+    if (!clientId) return;
+    $("googleZone").classList.remove("hidden");
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.onload = () => {
+      try {
+        if (!window.google?.accounts?.id) return;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async (resp) => {
+            if (!resp?.credential) return;
+            try {
+              const refCode = cleanRefCode($("rRefCode")?.value || getSavedRefCode());
+              const body = { idToken: resp.credential };
+              if (refCode) {
+                body.refCode = refCode;
+                body.refSource = "web_url";
+              }
+              const r = await api("/web/api/google", body, false);
+              if (refCode) clearSavedRefCode();
+              await enterDashboard(r);
+            } catch (err) { setAuthMsg(err.message); }
+          }
+        });
+        window.google.accounts.id.renderButton($("gBtnWrap"), { theme: "outline", size: "large", width: 320, text: "continue_with" });
+      } catch {}
+    };
+    document.head.appendChild(s);
+  }
+
+  const TAB_TITLES = { overview: "Visão geral", plans: "Planos & Pagamento Pix", referrals: "Indique e Ganhe", backups: "Backups & Aparelho", profile: "Perfil & Segurança" };
+  function switchDashTab(id) {
+    ACTIVE_DASH_TAB = id;
+    document.querySelectorAll(".tab-sec").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + id));
+    document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === id));
+    $("dashTitle").textContent = TAB_TITLES[id] || "Minha Conta";
+    if (id === "referrals") loadReferralData();
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-tab]");
+    if (t) switchDashTab(t.dataset.tab);
+  });
+  $("btnQuickPlan").addEventListener("click", () => switchDashTab("plans"));
+
+  const logout = () => { clearSessions(); ME = null; REF_DATA = null; ACTIVE_MP_COUPON = null; showAuth(); };
+  $("btnLogoutSide").addEventListener("click", logout);
+  $("btnLogoutTop").addEventListener("click", logout);
+  $("btnRefreshMe").addEventListener("click", async () => {
+    try {
+      const r = await api("/web/api/me", {});
+      saveSessions(r);
+      ME = r;
+      renderDashboard();
+      if (ACTIVE_DASH_TAB === "referrals") await loadReferralData();
+      toast("Conta atualizada!");
+    } catch (err) { if (err.message !== "unauthorized") toast(err.message); }
+  });
+
+  const PLAN_LABELS = {
+    plano_diario: "Plano Diário (24h)",
+    plano_mensal: "Plano Essencial",
+    plano_essencial: "Plano Essencial",
+    plano_pro: "Plano Profissional",
+    plano_profissional: "Plano Profissional",
+    plano_trimestral: "Plano Trimestral (90d)",
+    plano_anual: "Plano Anual",
+    vitalicio: "Acesso Vitalício",
+    cupom: "Cupom Promocional",
+    cortesia: "Cortesia",
+    teste: "Teste grátis"
+  };
+
+  function renderDashboard() {
+    if (!ME) return;
+    const a = ME.account || {};
+    const full = a.name || [a.firstName, a.lastName].filter(Boolean).join(" ") || a.email || "Motorista";
+    $("uAvatar").textContent = (full[0] || "L").toUpperCase();
+    $("uNameChip").textContent = full;
+    $("uEmailChip").textContent = a.email || "";
+
+    const isAdm = !!a.isAdmin;
+    $("btnGoAdminSide").classList.toggle("hidden", !isAdm);
+    $("btnGoAdminTop").classList.toggle("hidden", !isAdm);
+
+    $("maintBanner").classList.toggle("hidden", !ME.maintenance);
+    if (ME.maintenance) $("maintBanner").innerHTML = `<svg class="ic"><use href="#i-alert"/></svg><span>${esc(ME.maintenance)}</span>`;
+    $("noticeBanner").classList.toggle("hidden", !ME.notice?.text);
+    if (ME.notice?.text) $("noticeBanner").innerHTML = `<svg class="ic"><use href="#i-bell"/></svg><span>${esc(ME.notice.text)}</span>`;
+
+    const stMap = { active: ["Ativo", "p-active"], trial: ["Teste grátis", "p-trial"], expired: ["Vencido", "p-expired"], blocked: ["Bloqueado", "p-blocked"], none: ["Inativo", "p-none"] };
+    const [stLbl, stCls] = stMap[ME.status] || ["Inativo", "p-none"];
+    $("stPill").textContent = stLbl;
+    $("stPill").className = "pill " + stCls;
+    $("stPlanName").textContent = PLAN_LABELS[ME.plan] || ME.plan || "Sem plano ativo";
+
+    if (ME.lifetime) {
+      $("stMainVal").textContent = "Acesso Vitalício";
+      $("stUntilLbl").textContent = "Sem data de vencimento";
+      $("stDaysLbl").textContent = "Validade";
+      $("stPctLbl").textContent = "100%";
+      $("stProgFill").style.width = "100%";
+    } else if (ME.until && ME.until > Date.now()) {
+      const daysLeft = Math.max(1, Math.ceil((ME.until - Date.now()) / 86400000));
+      $("stMainVal").textContent = `${daysLeft} dia${daysLeft > 1 ? "s" : ""} restante${daysLeft > 1 ? "s" : ""}`;
+      $("stUntilLbl").textContent = "Válido até " + fmtDate(ME.until);
+      const totalSpan = ME.status === "trial" ? (ME.pricing?.trialDays || 7) : 30;
+      const pct = Math.min(100, Math.max(6, Math.round((daysLeft / totalSpan) * 100)));
+      $("stDaysLbl").textContent = ME.status === "trial" ? "Progresso do período grátis" : "Ciclo atual";
+      $("stPctLbl").textContent = `${daysLeft}d`;
+      $("stProgFill").style.width = pct + "%";
+    } else {
+      $("stMainVal").textContent = ME.status === "blocked" ? "Conta bloqueada" : "Sem dias ativos";
+      $("stUntilLbl").textContent = ME.until ? "Expirou em " + fmtDate(ME.until) : "Ative um plano abaixo para usar o filtro.";
+      $("stDaysLbl").textContent = "Status";
+      $("stPctLbl").textContent = "0%";
+      $("stProgFill").style.width = "0%";
+    }
+
+    const q = ME.quotas || {};
+    $("tierBadge").textContent = q.tier === "pro" ? "Cotas Profissional" : "Cotas Essencial / Teste";
+    const tLim = Math.max(1, Number(q.trafficLimit) || 5);
+    const gLim = Math.max(1, Number(q.geoLimit) || 10);
+    $("qTrafficTxt").textContent = `${q.trafficUsed || 0} / ${q.trafficLimit || 0}`;
+    $("qTrafficFill").style.width = Math.min(100, Math.round(((q.trafficUsed || 0) / tLim) * 100)) + "%";
+    $("qGeoTxt").textContent = `${q.geoUsed || 0} / ${q.geoLimit || 0}`;
+    $("qGeoFill").style.width = Math.min(100, Math.round(((q.geoUsed || 0) / gLim) * 100)) + "%";
+
+    const dev = ME.device || {};
+    const verTxt = a.lastAppVersion ? `Build ${a.lastAppVersion}` : "Sem acesso pelo app ainda";
+    $("ovDeviceSummary").innerHTML = dev.linked
+      ? `<p style="margin:0 0 8px"><svg class="ic ic-sm" style="margin-right:6px"><use href="#i-phone"/></svg><b>${esc(dev.model)}</b> · ID final <span class="mono">${esc(dev.idTail)}</span></p><p style="margin:0">Último uso: ${fmtDateTime(dev.lastSeen)} · ${esc(verTxt)}</p>`
+      : `<p style="margin:0">Nenhum celular vinculado no momento. Baixe o aplicativo e entre com este e-mail para começar.</p>`;
+
+    $("deviceDetailBox").innerHTML = dev.linked
+      ? `<p style="margin:0 0 6px">Aparelho: <b>${esc(dev.model)}</b> (final <span class="mono">${esc(dev.idTail)}</span>)</p>
+         <p style="margin:0 0 12px;color:var(--muted);font-size:13px">Última comunicação: ${fmtDateTime(dev.lastSeen)} · ${esc(verTxt)}</p>
+         <button class="btn btn-ghost btn-sm" type="button" id="btnUnlinkDev">Desvincular aparelho para trocar de celular</button>`
+      : `<p style="margin:0;color:var(--muted);font-size:13.5px">Nenhum celular conectado no momento.</p>`;
+    const unlBtn = $("btnUnlinkDev");
+    if (unlBtn) unlBtn.addEventListener("click", handleUnlinkDevice);
+
+    const bks = ME.backups || [];
+    const kindName = { zones: "Áreas no mapa e ajustes", earnings: "Histórico de ganhos" };
+    $("backupsList").innerHTML = bks.length
+      ? bks.map((b) => `<div class="item-row">
+          <div><b>${esc(kindName[b.kind] || b.kind)}</b><div style="font-size:12px;color:var(--muted)">Atualizado: ${fmtDateTime(b.updatedAt)} · ${fmtBytes(b.size)}</div></div>
+          ${b.url ? `<a class="btn btn-ghost btn-sm" href="${esc(b.url)}" target="_blank" rel="noopener"><svg class="ic ic-sm"><use href="#i-download"/></svg>Baixar</a>` : ""}
+        </div>`).join("")
+      : `<p style="margin:0;color:var(--muted);font-size:13.5px">Nenhuma cópia salva ainda. Ative o backup automático no aplicativo para guardar suas zonas e ganhos.</p>`;
+
+    renderWebPlans();
+
+    $("pFirst").value = a.firstName || "";
+    $("pLast").value = a.lastName || "";
+    $("pBirth").value = a.birthDate || "";
+    $("pGender").value = a.gender || "";
+    $("curPassWrap").classList.toggle("hidden", !a.hasPassword);
+    $("pCurPass").required = !!a.hasPassword;
+  }
+
+  function getPlanCatalog() {
+    const p = ME?.pricing || {};
+    return [
+      { id: "plano_diario", name: "Diário (24h)", price: p.daily || 2.0, unit: "/dia", items: ["24 horas de uso completo", "Ideal para rodar avulso", "Cotas padrão Essencial"] },
+      { id: "plano_mensal", name: "Essencial", price: p.essentialMonthly || p.monthly || 14.9, unit: "/mês", items: ["30 dias de acesso", "10 buscas/dia · 5 trânsito/dia", "Zonas + backup na nuvem"] },
+      { id: "plano_pro", name: "Profissional", price: p.proMonthly || 29.9, unit: "/mês", best: true, items: ["30 dias de acesso", "30 buscas/dia · 25 trânsito/dia", "Maior economia para rotina cheia"] },
+      { id: "plano_trimestral", name: "Trimestral", price: p.quarterlyTotal || round2((p.quarterlyMonthly || 24.9) * 3), unit: "/90 dias", items: ["90 dias Profissional", "Equivale a " + money(p.quarterlyMonthly || 24.9) + "/mês", "30 buscas/dia · 25 trânsito/dia"] }
+    ];
+  }
+
+  function renderWebPlans() {
+    if (!ME) return;
+    const catalog = getPlanCatalog();
+    const disc = ACTIVE_MP_COUPON;
+    $("webPlansGrid").innerHTML = catalog.map((c) => {
+      const pv = c.id !== "plano_diario" && disc?.previews?.[c.id] ? disc.previews[c.id] : null;
+      const priceHtml = pv
+        ? `<div class="price-old">De ${money(pv.originalAmount)}</div>
+           <div class="pr" style="color:var(--ok-ink)">${money(pv.finalAmount)} <small>${esc(c.unit)}</small></div>
+           <span class="pill p-active" style="align-self:flex-start">${esc(pv.discountPct)}% OFF · ${esc(pv.code)}</span>`
+        : `<div class="pr">${money(c.price)} <small>${esc(c.unit)}</small></div>
+           ${c.id === "plano_diario" && disc ? '<div style="font-size:11.5px;color:var(--muted)">Cupom não aplicável ao Diário</div>' : ""}`;
+      return `<div class="plan-box ${c.best ? "best" : ""}">
+        ${c.best ? '<span class="tag">RECOMENDADO</span>' : ""}
+        <div style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--muted)">${esc(c.name)}</div>
+        ${priceHtml}
+        <ul>${c.items.map((i) => `<li><svg class="ic ic-sm"><use href="#i-check"/></svg><span>${esc(i)}</span></li>`).join("")}</ul>
+        <button type="button" class="btn ${c.best ? "btn-pink" : "btn-royal"} btn-sm" data-buy="${esc(c.id)}">Pagar com Pix / Cartão</button>
+      </div>`;
+    }).join("");
+  }
+
+  function setMpDiscountUi(msg = "", isErr = false) {
+    const fb = $("mpDiscountFeedback");
+    $("btnClearMpDiscount").classList.toggle("hidden", !ACTIVE_MP_COUPON);
+    if (!msg) {
+      fb.className = "hidden";
+      fb.textContent = "";
+      return;
+    }
+    fb.className = isErr ? "err-box" : "disc-banner";
+    fb.style.marginTop = "10px";
+    fb.textContent = msg;
+  }
+
+  $("fMpDiscount").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = $("mpDiscountIn").value.trim().toUpperCase();
+    if (!code) return;
+    $("btnApplyMpDiscount").disabled = true;
+    try {
+      const eligible = ["plano_pro", "plano_mensal", "plano_trimestral"];
+      let firstPv = null;
+      let firstPid = "";
+      let firstErr = null;
+      for (const pid of eligible) {
+        try {
+          firstPv = await api("/web/api/mp/preview", { planId: pid, productId: pid, couponCode: code });
+          firstPid = pid;
+          break;
+        } catch (err) {
+          firstErr = err;
+          const errCode = String(err.data?.code || "");
+          if (!["COUPON_PLAN_NOT_ALLOWED", "INVALID_PRODUCT", "PLAN_NOT_ALLOWED", "INVALID_PLAN"].includes(errCode)) throw err;
+        }
+      }
+      if (!firstPv) throw firstErr || new Error("Cupom não aplicável a estes planos.");
+      const previews = { [firstPv.productId || firstPid]: firstPv };
+      const rest = eligible.filter((pid) => !previews[pid]);
+      const results = await Promise.allSettled(
+        rest.map((pid) => api("/web/api/mp/preview", { planId: pid, productId: pid, couponCode: code }))
+      );
+      results.forEach((res, idx) => {
+        if (res.status === "fulfilled" && res.value?.ok) {
+          previews[rest[idx]] = res.value;
+        }
+      });
+      ACTIVE_MP_COUPON = {
+        code: firstPv.code || code,
+        discountPct: firstPv.discountPct,
+        allowReferralStack: !!firstPv.allowReferralStack,
+        previews
+      };
+      $("mpDiscountIn").value = ACTIVE_MP_COUPON.code;
+      const samplePv = previews.plano_pro || firstPv;
+      setMpDiscountUi(`Cupom ${ACTIVE_MP_COUPON.code} aplicado: De ${money(samplePv.originalAmount)} por ${money(samplePv.finalAmount)} · ${ACTIVE_MP_COUPON.discountPct}% OFF!`);
+      renderWebPlans();
+      toast(`Cupom ${ACTIVE_MP_COUPON.code} aplicado (${ACTIVE_MP_COUPON.discountPct}% OFF)!`);
+    } catch (err) {
+      ACTIVE_MP_COUPON = null;
+      renderWebPlans();
+      setMpDiscountUi(err.message, true);
+    } finally {
+      $("btnApplyMpDiscount").disabled = false;
+    }
+  });
+
+  $("btnClearMpDiscount").addEventListener("click", () => {
+    ACTIVE_MP_COUPON = null;
+    $("mpDiscountIn").value = "";
+    setMpDiscountUi("");
+    renderWebPlans();
+    toast("Cupom removido");
+  });
+
+  function round2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+
+  function closeModal() {
+    clearInterval(PIX_POLL);
+    $("modalBg").classList.remove("on");
+    $("modalBox").innerHTML = "";
+  }
+  $("modalBg").addEventListener("click", (e) => { if (e.target === $("modalBg")) closeModal(); });
+
+  async function openMpModal(productId) {
+    if (!ME?.mpEnabled) {
+      toast("Pagamento online indisponível no momento. Use o app ou cupom.");
+      return;
+    }
+    const planItem = getPlanCatalog().find((c) => c.id === productId) || { id: productId, name: PLAN_LABELS[productId] || productId, price: 0, unit: "" };
+    const allowCoupon = productId !== "plano_diario";
+    let modalPreview = allowCoupon && ACTIVE_MP_COUPON?.previews?.[productId] ? ACTIVE_MP_COUPON.previews[productId] : null;
+
+    $("modalBox").innerHTML = `
+      <h3>Ativar ${esc(planItem.name)}</h3>
+      <p style="margin:0 0 10px;color:var(--muted);font-size:13.5px">Escolha como prefere pagar com Mercado Pago. Os dias entram na hora em sua conta.</p>
+      <div id="mpPriceSummary" style="background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:11px 13px;margin-bottom:12px"></div>
+      ${allowCoupon ? `
+        <div id="mpModalCouponWrap" style="margin-bottom:14px">
+          <label for="mpModalCouponIn" style="margin-top:0">Tem um cupom de desconto?</label>
+          <div style="display:flex;gap:8px">
+            <input id="mpModalCouponIn" value="${esc(modalPreview?.code || "")}" placeholder="Ex.: YOUTUBE20" style="text-transform:uppercase;flex:1" maxlength="32">
+            <button type="button" class="btn btn-royal btn-sm" id="mpModalApplyBtn">Aplicar</button>
+            <button type="button" class="btn btn-ghost btn-sm ${modalPreview ? "" : "hidden"}" id="mpModalClearBtn">Remover</button>
+          </div>
+          <div id="mpModalCouponMsg" style="font-size:12px;margin-top:6px"></div>
+        </div>`
+        : `<p style="margin:0 0 12px;font-size:12px;color:var(--muted)">Cupons de desconto não se aplicam ao plano Diário (válidos para Essencial, Profissional e Trimestral).</p>`}
+      <div id="mpBody" style="display:grid;gap:10px">
+        <button type="button" class="btn btn-pink" id="mpBtnPix"><svg class="ic ic-sm"><use href="#i-qr"/></svg>Gerar QR Code Pix instantâneo</button>
+        <button type="button" class="btn btn-royal" id="mpBtnCard"><svg class="ic ic-sm"><use href="#i-card"/></svg>Cartão / Checkout Mercado Pago</button>
+        <button type="button" class="btn btn-ghost" id="mpBtnClose">Cancelar</button>
+      </div>`;
+    $("modalBg").classList.add("on");
+    $("mpBtnClose").onclick = closeModal;
+
+    const renderModalPrice = () => {
+      if (modalPreview) {
+        $("mpPriceSummary").innerHTML = `<div style="font-size:13px;color:var(--muted)">De <span style="text-decoration:line-through">${money(modalPreview.originalAmount)}</span> por <b style="color:var(--ok-ink);font-size:16px">${money(modalPreview.finalAmount)}</b> · <span class="pill p-active">${esc(modalPreview.discountPct)}% OFF</span></div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:3px">Cupom <b>${esc(modalPreview.code)}</b> aplicado no 1º pagamento.</div>`;
+      } else {
+        $("mpPriceSummary").innerHTML = `<div style="font-size:14px">Total a pagar: <b>${money(planItem.price)}</b> <span style="color:var(--muted);font-size:12.5px">${esc(planItem.unit)}</span></div>`;
+      }
+      if ($("mpModalClearBtn")) $("mpModalClearBtn").classList.toggle("hidden", !modalPreview);
+    };
+    renderModalPrice();
+
+    if (allowCoupon) {
+      $("mpModalApplyBtn").onclick = async () => {
+        const code = $("mpModalCouponIn").value.trim().toUpperCase();
+        if (!code) return;
+        $("mpModalApplyBtn").disabled = true;
+        $("mpModalCouponMsg").textContent = "";
+        try {
+          const pv = await api("/web/api/mp/preview", { planId: productId, productId, couponCode: code });
+          modalPreview = pv;
+          $("mpModalCouponIn").value = pv.code || code;
+          if (!ACTIVE_MP_COUPON || ACTIVE_MP_COUPON.code !== (pv.code || code)) {
+            ACTIVE_MP_COUPON = { code: pv.code || code, discountPct: pv.discountPct, allowReferralStack: !!pv.allowReferralStack, previews: {} };
+          }
+          ACTIVE_MP_COUPON.previews[productId] = pv;
+          $("mpDiscountIn").value = ACTIVE_MP_COUPON.code;
+          setMpDiscountUi(`Cupom ${ACTIVE_MP_COUPON.code} aplicado: De ${money(pv.originalAmount)} por ${money(pv.finalAmount)} · ${pv.discountPct}% OFF!`);
+          renderWebPlans();
+          renderModalPrice();
+          $("mpModalCouponMsg").innerHTML = `<span style="color:var(--ok-ink);font-weight:700">De ${money(pv.originalAmount)} por ${money(pv.finalAmount)} · ${esc(pv.discountPct)}% OFF</span>`;
+        } catch (err) {
+          modalPreview = null;
+          renderModalPrice();
+          $("mpModalCouponMsg").innerHTML = `<span style="color:var(--bad-ink);font-weight:600">${esc(err.message)}</span>`;
+        } finally {
+          $("mpModalApplyBtn").disabled = false;
+        }
+      };
+      $("mpModalClearBtn").onclick = () => {
+        modalPreview = null;
+        $("mpModalCouponIn").value = "";
+        $("mpModalCouponMsg").textContent = "";
+        renderModalPrice();
+      };
+    }
+
+    $("mpBtnPix").onclick = async () => {
+      $("mpBtnPix").disabled = true;
+      try {
+        const payload = { productId, method: "pix" };
+        if (allowCoupon && modalPreview?.code) payload.couponCode = modalPreview.code;
+        const res = await api("/web/api/mp/create", payload);
+        const imgSrc = res.pixQrCodeBase64 ? `data:image/png;base64,${res.pixQrCodeBase64}` : "";
+        if ($("mpModalCouponWrap")) $("mpModalCouponWrap").classList.add("hidden");
+        $("mpBody").innerHTML = `
+          <div style="text-align:center">
+            <div style="font-weight:800;font-size:15px">${esc(res.title)} — ${money(res.amount)}</div>
+            ${res.discountAmount ? `<div style="font-size:12.5px;color:var(--ok-ink);font-weight:700;margin-top:2px">Cupom ${esc(res.couponCode || modalPreview?.code || "")}: economizou ${money(res.discountAmount)}</div>` : ""}
+            ${imgSrc ? `<div class="qr-wrap"><img alt="QR Code Pix" src="${imgSrc}"></div>` : ""}
+            <label style="text-align:left">Pix Copia e Cola</label>
+            <input id="pixCodeOut" readonly value="${esc(res.pixCopiaECola)}">
+            <div style="display:flex;gap:8px;margin-top:10px;justify-content:center;flex-wrap:wrap">
+              <button type="button" class="btn btn-pink btn-sm" id="btnCopyPix">Copiar código Pix</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnCheckPix">Já paguei</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnClosePix">Fechar</button>
+            </div>
+            <div id="pixPollLbl" style="margin-top:10px;font-size:12.5px;color:var(--muted)">Aguardando pagamento… conferindo automaticamente.</div>
+          </div>`;
+        $("btnCopyPix").onclick = () => copyText(res.pixCopiaECola, "Código Pix copiado!");
+        $("btnClosePix").onclick = closeModal;
+        const checkNow = async () => {
+          try {
+            const st = await api("/web/api/mp/status", { orderId: res.orderId });
+            if (st.orderStatus === "APPROVED") {
+              clearInterval(PIX_POLL);
+              ACTIVE_MP_COUPON = null;
+              setMpDiscountUi("");
+              ME = st;
+              renderDashboard();
+              closeModal();
+              toast("Pagamento aprovado! Plano liberado.");
+            } else if (st.orderStatus === "EXPIRED" || st.orderStatus === "REJECTED") {
+              clearInterval(PIX_POLL);
+              $("pixPollLbl").textContent = "Pagamento expirado ou cancelado.";
+            }
+          } catch {}
+        };
+        $("btnCheckPix").onclick = checkNow;
+        PIX_POLL = setInterval(checkNow, 4000);
+      } catch (err) {
+        toast(err.message);
+        closeModal();
+      }
+    };
+
+    $("mpBtnCard").onclick = async () => {
+      $("mpBtnCard").disabled = true;
+      try {
+        const payload = { productId, method: "checkout" };
+        if (allowCoupon && modalPreview?.code) payload.couponCode = modalPreview.code;
+        const res = await api("/web/api/mp/create", payload);
+        location.href = res.checkoutUrl;
+      } catch (err) {
+        toast(err.message);
+        $("mpBtnCard").disabled = false;
+      }
+    };
+  }
+
+  async function loadReferralData() {
+    try {
+      REF_DATA = await api("/web/api/referral/me", null, true, "GET");
+      renderReferralsTab();
+    } catch (err) {
+      if (err.message !== "unauthorized") toast(err.message);
+    }
+  }
+
+  function renderReferralsTab() {
+    if (!REF_DATA) return;
+    const d = REF_DATA;
+    const w = d.wallet || {};
+    const st = d.stats || {};
+    const minCents = Number(d.minPayoutCents) || 2500;
+    const avail = Number(w.availableCents) || 0;
+    const commPct = d.commissionPct || 30;
+    const bonusDays = d.friendBonusDays || 3;
+
+    $("refRuleText").innerHTML = `<b>Amigo ganha +${esc(bonusDays)} dias no teste</b> · <b>Você ganha ${esc(commPct)}% na 1ª assinatura paga</b>: saque no Pix a partir de <b>${esc(cents(minCents))}</b> ou troque por <b>+15 dias grátis</b>.`;
+    $("refRuleSub").textContent = `Vale igualmente para motoristas e criadores, assinantes Google Play ou Sideload/Web na mesma conta. Liberação após quarentena (${d.holdDaysPlayPix || 15}d Play/Pix · ${d.holdDaysCard || 30}d Cartão). Plano Diário não participa.`;
+    $("refMinPayoutPill").textContent = `Mín. ${cents(minCents)}`;
+
+    const invBadge = $("refInvitedBadge");
+    if (d.referredByCode) {
+      invBadge.textContent = `Indicado por ${d.referredByCode}`;
+      invBadge.classList.remove("hidden");
+    } else {
+      invBadge.classList.add("hidden");
+    }
+
+    $("refAvailVal").textContent = cents(avail);
+    $("refPendVal").textContent = cents(w.pendingCents);
+    $("refPaidVal").textContent = cents(w.paidCents);
+    $("refDaysVal").textContent = `${w.daysClaimed || 0} dia${(w.daysClaimed || 0) === 1 ? "" : "s"}`;
+
+    $("refMyCode").textContent = d.code || "—";
+    const shareUrl = d.playShareUrl || d.webShareUrl || "";
+    $("refShareUrlIn").value = shareUrl;
+    const waMsg = `Baixe o Ligeirinho (filtro de corridas Uber/99) pelo meu link e ganhe +${bonusDays} dias extras no teste grátis! Se pedir código, use ${d.code || ""}: ${shareUrl}`;
+    $("btnShareWa").href = "https://wa.me/?text=" + encodeURIComponent(waMsg);
+    $("btnCopyWebRefLink").classList.toggle("hidden", !d.webShareUrl);
+
+    $("refClaimCard").classList.toggle("hidden", d.canClaimReferralCode !== true);
+
+    const opts = d.daysOptions || [];
+    $("refDaysOptionsBox").innerHTML = opts.length ? opts.map((o) => {
+      const canBuy = avail >= (Number(o.costCents) || 0);
+      return `<div class="day-opt">
+        <div>
+          <div style="font-weight:800;font-size:14px">${esc(o.label)}</div>
+          <div style="font-size:12px;color:var(--muted)">Custo no saldo: <b>${cents(o.costCents)}</b></div>
+        </div>
+        <button type="button" class="btn ${canBuy ? "btn-royal" : "btn-ghost"} btn-sm" data-claim-days="${esc(o.id)}" ${canBuy ? "" : "disabled"}>Trocar</button>
+      </div>`;
+    }).join("") : '<p style="margin:0;color:var(--muted);font-size:13px">Nenhuma opção disponível no momento.</p>';
+
+    const notice = $("refPayoutNotice");
+    const canPayout = !w.openPayoutId && avail >= minCents;
+    $("pxAmount").min = (minCents / 100).toFixed(2);
+    $("pxAmount").max = Math.max(minCents / 100, avail / 100).toFixed(2);
+    if (!$("pxHolder").value && ME?.account) {
+      const full = ME.account.name || [ME.account.firstName, ME.account.lastName].filter(Boolean).join(" ");
+      if (full) $("pxHolder").value = full;
+    }
+    if (w.openPayoutId) {
+      notice.className = "banner warn";
+      notice.innerHTML = '<svg class="ic ic-sm"><use href="#i-alert"/></svg><span>Você já tem um saque Pix em análise. Aguarde a conclusão para solicitar outro.</span>';
+      $("btnReqPayout").disabled = true;
+    } else if (avail < minCents) {
+      notice.className = "banner info";
+      notice.innerHTML = `<svg class="ic ic-sm"><use href="#i-gift"/></svg><span>Faltam <b>${esc(cents(minCents - avail))}</b> no saldo disponível para saque via Pix (mín. ${esc(cents(minCents))}). Você já pode trocar por dias grátis!</span>`;
+      $("btnReqPayout").disabled = true;
+    } else {
+      notice.className = "banner info hidden";
+      $("btnReqPayout").disabled = false;
+      if (!$("pxAmount").value) $("pxAmount").value = (avail / 100).toFixed(2);
+    }
+    $("btnPixMax").disabled = !canPayout;
+
+    $("refStatSignups").textContent = st.signups || 0;
+    $("refStatPaid").textContent = st.paid || 0;
+    $("refStatConv").textContent = `${st.conversionPct || 0}%`;
+
+    const refStMap = {
+      signup: ["Cadastrado", "p-trial"],
+      signed_up: ["Cadastrado", "p-trial"],
+      trial: ["Em teste", "p-trial"],
+      pending_hold: ["Em análise", "p-expired"],
+      available: ["Confirmado", "p-active"],
+      paid: ["Confirmado", "p-active"],
+      clawed_back: ["Estornado", "p-blocked"],
+      revoked: ["Estornado", "p-blocked"]
+    };
+    const refs = d.referrals || [];
+    $("refListBox").innerHTML = refs.length ? refs.map((r) => {
+      const [lbl, cls] = refStMap[r.status] || [r.status || "Cadastrado", "p-trial"];
+      const subBits = [fmtDate(r.createdAt)];
+      if (r.plan) subBits.push(PLAN_LABELS[r.plan] || r.plan);
+      if (r.status === "pending_hold" && r.availableAt) subBits.push("libera em " + fmtDate(r.availableAt));
+      return `<div class="item-row">
+        <div>
+          <b>${esc(r.buyerLabel || "Motorista indicado")}</b>
+          <div style="font-size:12px;color:var(--muted)">${esc(subBits.join(" · "))}</div>
+        </div>
+        <div style="text-align:right">
+          ${Number(r.commissionCents) > 0 ? `<div style="font-weight:800;font-size:13.5px;color:var(--ok-ink)">+${cents(r.commissionCents)}</div>` : ""}
+          <span class="pill ${cls}">${esc(lbl)}</span>
+        </div>
+      </div>`;
+    }).join("") : '<p style="margin:0;color:var(--muted);font-size:13px">Nenhuma indicação ainda. Compartilhe seu código ou link acima com outros motoristas!</p>';
+
+    const payStMap = { requested: ["Em análise", "p-expired"], paid: ["Pago", "p-active"], rejected: ["Recusado", "p-blocked"] };
+    const pays = d.payouts || [];
+    $("refPayoutsBox").innerHTML = pays.length ? pays.map((p) => {
+      const [lbl, cls] = payStMap[p.status] || [p.status || "—", "p-trial"];
+      const pType = PIX_TYPE_LABELS[String(p.pixType || "").toLowerCase()] || p.pixType || "Pix";
+      return `<div class="item-row">
+        <div>
+          <b>${cents(p.amountCents)}</b> <span style="font-size:12px;color:var(--muted)">· ${esc(pType)} ${esc(p.pixKeyMasked || "")}</span>
+          <div style="font-size:12px;color:var(--muted)">Pedido em ${fmtDateTime(p.requestedAt)}${p.resolvedAt ? " · Concluído " + fmtDateTime(p.resolvedAt) : ""}</div>
+          ${p.receiptRef ? `<div style="font-size:11.5px;color:var(--ok-ink)" class="mono">Comprovante: ${esc(p.receiptRef)}</div>` : ""}
+          ${p.note ? `<div style="font-size:12px;color:var(--muted)">Obs.: ${esc(p.note)}</div>` : ""}
+        </div>
+        <span class="pill ${cls}">${esc(lbl)}</span>
+      </div>`;
+    }).join("") : '<p style="margin:0;color:var(--muted);font-size:13px">Nenhum saque solicitado ainda.</p>';
+  }
+
+  $("btnReloadRef").addEventListener("click", () => loadReferralData().then(() => toast("Indicações atualizadas!")));
+  $("btnCopyRefCode").addEventListener("click", () => { if (REF_DATA?.code) copyText(REF_DATA.code, "Código copiado!"); });
+  $("btnCopyRefLink").addEventListener("click", () => { const u = REF_DATA?.playShareUrl || REF_DATA?.webShareUrl; if (u) copyText(u, "Link de indicação copiado!"); });
+  $("btnCopyWebRefLink").addEventListener("click", () => { if (REF_DATA?.webShareUrl) copyText(REF_DATA.webShareUrl, "Link do Portal Web copiado!"); });
+  $("btnPixMax").addEventListener("click", () => {
+    const avail = Number(REF_DATA?.wallet?.availableCents) || 0;
+    if (avail > 0) {
+      $("pxAmount").value = (avail / 100).toFixed(2);
+      PAYOUT_IDEM_KEY = "";
+    }
+  });
+  ["pxType", "pxKey", "pxHolder", "pxCpf", "pxAmount"].forEach((id) => {
+    $(id).addEventListener("input", () => { PAYOUT_IDEM_KEY = ""; });
+  });
+
+  $("fRefClaim").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const refCode = cleanRefCode($("refClaimIn").value);
+    if (!refCode) return;
+    $("btnRefClaim").disabled = true;
+    try {
+      const r = await api("/web/api/referral/claim-code", { refCode });
+      $("refClaimIn").value = "";
+      try {
+        ME = await api("/web/api/me", {});
+        renderDashboard();
+      } catch {}
+      await loadReferralData();
+      toast(r.message || "Código de indicação vinculado!");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      $("btnRefClaim").disabled = false;
+    }
+  });
+
+  $("fPixPayout").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cpf = $("pxCpf").value.replace(/\D/g, "");
+    if (cpf.length !== 11) return toast("Informe um CPF válido com 11 dígitos.");
+    const minCents = Number(REF_DATA?.minPayoutCents) || 2500;
+    const avail = Number(REF_DATA?.wallet?.availableCents) || 0;
+    const amountCents = Math.round((Number($("pxAmount").value) || 0) * 100);
+    if (amountCents < minCents) return toast(`O valor mínimo para saque Pix é ${cents(minCents)}.`);
+    if (amountCents > avail) return toast(`Saldo disponível insuficiente (${cents(avail)}).`);
+    if (!PAYOUT_IDEM_KEY) PAYOUT_IDEM_KEY = newIdemKey();
+    $("btnReqPayout").disabled = true;
+    try {
+      const r = await api("/web/api/referral/payout", {
+        amountCents,
+        pixType: $("pxType").value,
+        pixKey: $("pxKey").value.trim(),
+        holderName: $("pxHolder").value.trim(),
+        cpf,
+        idempotencyKey: PAYOUT_IDEM_KEY
+      });
+      PAYOUT_IDEM_KEY = "";
+      $("pxAmount").value = "";
+      await loadReferralData();
+      toast(r.message || "Saque Pix solicitado! Acompanhe no histórico abaixo.");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      renderReferralsTab();
+    }
+  });
+
+  function openClaimDaysModal(opt) {
+    $("modalBox").innerHTML = `<h3>Trocar saldo por dias grátis?</h3>
+      <p style="color:var(--muted);font-size:13.5px">Confirmar a troca de <b>${esc(cents(opt.costCents))}</b> do seu saldo disponível por <b>${esc(opt.label)}</b>?</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+        <button type="button" class="btn btn-ghost" id="mNo">Cancelar</button>
+        <button type="button" class="btn btn-pink" id="mYes">Confirmar troca</button>
+      </div>`;
+    $("modalBg").classList.add("on");
+    $("mNo").onclick = closeModal;
+    $("mYes").onclick = async () => {
+      $("mYes").disabled = true;
+      try {
+        const r = await api("/web/api/referral/claim-days", { optionId: opt.id });
+        closeModal();
+        try {
+          ME = await api("/web/api/me", {});
+          renderDashboard();
+        } catch {}
+        await loadReferralData();
+        toast(r.message || `${opt.label} adicionados à sua conta!`);
+      } catch (err) {
+        $("mYes").disabled = false;
+        toast(err.message);
+      }
+    };
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-buy]");
+    if (b) { openMpModal(b.dataset.buy); return; }
+    const dBtn = e.target.closest("[data-claim-days]");
+    if (dBtn) {
+      const opt = (REF_DATA?.daysOptions || []).find((x) => x.id === dBtn.dataset.claimDays);
+      if (opt) openClaimDaysModal(opt);
+    }
+  });
+
+  async function redeemCoupon(inputId) {
+    const code = $(inputId).value.trim().toUpperCase();
+    if (!code) return;
+    try {
+      const r = await api("/web/api/coupon", { code });
+      $(inputId).value = "";
+      ME = r;
+      renderDashboard();
+      toast(r.couponMessage || "Cupom aplicado com sucesso!");
+    } catch (err) { toast(err.message); }
+  }
+  $("fCouponQuick").addEventListener("submit", (e) => { e.preventDefault(); redeemCoupon("cCodeQuick"); });
+  $("fCouponTab").addEventListener("submit", (e) => { e.preventDefault(); redeemCoupon("cCodeTab"); });
+
+  async function handleUnlinkDevice() {
+    $("modalBox").innerHTML = `<h3>Desvincular celular?</h3>
+      <p style="color:var(--muted);font-size:13.5px">Use esta opção quando trocar de aparelho. O celular atual perderá o acesso na próxima checagem e você poderá entrar no novo telefone.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+        <button type="button" class="btn btn-ghost" id="mNo">Cancelar</button>
+        <button type="button" class="btn btn-pink" id="mYes">Desvincular</button>
+      </div>`;
+    $("modalBg").classList.add("on");
+    $("mNo").onclick = closeModal;
+    $("mYes").onclick = async () => {
+      try {
+        ME = await api("/web/api/device/unlink", {});
+        closeModal();
+        renderDashboard();
+        toast("Aparelho desvinculado!");
+      } catch (err) { toast(err.message); }
+    };
+  }
+
+  $("fProfile").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("btnSaveProfile").disabled = true;
+    try {
+      ME = await api("/web/api/profile", {
+        firstName: $("pFirst").value.trim(),
+        lastName: $("pLast").value.trim(),
+        birthDate: $("pBirth").value,
+        gender: $("pGender").value
+      });
+      renderDashboard();
+      toast("Perfil salvo!");
+    } catch (err) { toast(err.message); } finally { $("btnSaveProfile").disabled = false; }
+  });
+
+  $("fPass").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("btnSavePass").disabled = true;
+    try {
+      const r = await api("/web/api/password", {
+        currentPassword: $("pCurPass").value,
+        newPassword: $("pNewPass").value
+      });
+      saveSessions(r);
+      ME = r;
+      $("fPass").reset();
+      renderDashboard();
+      toast(r.message || "Senha atualizada!");
+    } catch (err) { toast(err.message); } finally { $("btnSavePass").disabled = false; }
+  });
+
+  $("btnOpenDelete").addEventListener("click", () => {
+    const needPw = !!ME?.account?.hasPassword;
+    $("modalBox").innerHTML = `<h3 style="color:var(--bad-ink)">Confirmar exclusão permanente</h3>
+      <p style="color:var(--muted);font-size:13.5px">Todos os seus dados e backups serão apagados permanentemente. Digite <b>EXCLUIR</b> abaixo para confirmar.</p>
+      <label>Confirmação</label><input id="delConfirmIn" placeholder="Digite EXCLUIR">
+      ${needPw ? `<label>Sua senha atual</label><input id="delPassIn" type="password" placeholder="••••••••">` : ""}
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+        <button type="button" class="btn btn-ghost" id="mNo">Cancelar</button>
+        <button type="button" class="btn btn-red" id="mYes">Excluir definitivamente</button>
+      </div>`;
+    $("modalBg").classList.add("on");
+    $("mNo").onclick = closeModal;
+    $("mYes").onclick = async () => {
+      try {
+        await api("/web/api/account/delete", {
+          confirm: $("delConfirmIn").value,
+          password: needPw ? $("delPassIn").value : ""
+        });
+        closeModal();
+        clearSessions();
+        showAuth();
+        setAuthMsg("", "Sua conta foi excluída conforme a LGPD.");
+      } catch (err) { toast(err.message); }
+    };
+  });
+
+  (async () => {
+    try {
+      const rc = await fetch("/web/api/config");
+      if (rc.ok) {
+        WEB_CFG = await rc.json();
+        initGoogleButton(WEB_CFG.googleClientId);
+      }
+    } catch {}
+
+    if (getWebToken()) {
+      try {
+        const me = await api("/web/api/me", {});
+        await enterDashboard(me);
+        return;
+      } catch {
+        clearSessions();
+      }
+    }
+    showAuth();
+  })();
+})();
+</script>
+</body>
+</html>

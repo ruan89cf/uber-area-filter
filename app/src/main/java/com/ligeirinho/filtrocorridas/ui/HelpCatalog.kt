@@ -236,9 +236,15 @@ object HelpCatalog {
             R.drawable.ic_route, Accent.AMBER
         ),
         "switchTrafficCheck" to Help(
-            "Conferir o trânsito antes de aceitar",
-            "Antes de aceitar, confere o tempo e os km reais da rota naquele momento. Trânsito parado ou volta grande: recusa.",
-            "No campo “km mín.”, use 0 para conferir todas as corridas.",
+            "Verificar trajeto real (rota)",
+            "Antes de aceitar, mede os km reais e o trajeto de Você → Embarque → Destino para pegar passarela, volta longa, barreira ou desvio fora da área.",
+            "No campo “km mín.”, use 0 para conferir todas as corridas (Av. Brasil, passarela e BRT sempre verificam).",
+            R.drawable.ic_route, Accent.CYAN
+        ),
+        "switchTrafficTimeCheck" to Help(
+            "Verificar tempo com trânsito (R$/h)",
+            "Recalcula o ganho por hora (R$/h) usando o tempo real de carro no trânsito. Na Moto vem desligado por padrão; no Carro vem ligado.",
+            "Se o trânsito atrasar a viagem e o R$/h cair abaixo da sua meta, o card avisa em vermelho para você decidir.",
             R.drawable.ic_info, Accent.CYAN
         ),
         "switchNegociaHourly" to Help(

@@ -42,6 +42,21 @@ class WordmarkView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** Tamanho do pingo em relacao a letra (o V7 usa 0,095 = bolinha de 0,19em do prototipo). */
+    private var dotRadiusEm: Float? = null
+
+    /**
+     * Visual do V7 (prototipo): Comfortaa Bold na cor do texto, pingos rosa de 0,19em e letras 1% mais juntas.
+     */
+    fun applyV7Style(sizeSp: Float) {
+        paint.typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.comfortaa_bold) ?: paint.typeface
+        paint.color = ContextCompat.getColor(context, R.color.v7_text)
+        paint.letterSpacing = -0.01f
+        dotPaint.color = ContextCompat.getColor(context, R.color.v7_pink)
+        dotRadiusEm = 0.095f
+        textSizeSp = sizeSp
+    }
+
     init {
         val a = context.obtainStyledAttributes(attrs, intArrayOf(android.R.attr.textSize))
         paint.textSize = a.getDimension(0, TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 24f, resources.displayMetrics))
@@ -71,7 +86,7 @@ class WordmarkView @JvmOverloads constructor(
         } else {
             baseline - 0.66f * s
         }
-        val dotRadius = if (dottedRect.top < dotlessRect.top) {
+        val dotRadius = dotRadiusEm?.let { it * s } ?: if (dottedRect.top < dotlessRect.top) {
             ((dotlessRect.top - dottedRect.top) * 0.34f).coerceIn(0.055f * s, 0.075f * s)
         } else {
             0.068f * s

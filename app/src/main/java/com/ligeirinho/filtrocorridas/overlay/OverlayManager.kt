@@ -2,13 +2,17 @@ package com.ligeirinho.filtrocorridas.overlay
 
 import android.accessibilityservice.AccessibilityService
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -16,17 +20,22 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.LinearInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -58,53 +67,228 @@ class OverlayManager(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Card de notificacao no topo
-    private var bannerContainer: LinearLayout? = null
+    private var bannerContainer: FrameLayout? = null
+    private var cardContentLayout: LinearLayout? = null
+    private var cardSweepOverlay: CardSweepOverlayView? = null
+    private var cardWorseRouteBanner: LinearLayout? = null
+    private var cardWorseRouteBannerText: TextView? = null
+    private var cardWorseRouteBannerTag: TextView? = null
+    private var cardWorseRouteBannerDivider: View? = null
+    private var cardZoneFooterTopBorder: View? = null
+    private var cardZoneFooterBand: LinearLayout? = null
+    private var cardZoneFooterTitle: TextView? = null
+    private var cardZoneFooterColorPill: TextView? = null
+    private var cardZoneFooterAddr: TextView? = null
     private var cardAccentBar: View? = null
     private var cardBadge: TextView? = null
     private var cardAppChip: TextView? = null
     private var cardTitle: TextView? = null
+    private var cardVoiceMic: android.widget.ImageView? = null
+    private var cardVoiceMicAnimator: ObjectAnimator? = null
     private var cardStatusPill: TextView? = null
+    private var cardInlineCheckSlot: View? = null
+    private var cardStatusRowBelow: LinearLayout? = null
+    private var cardStatusPillBelow: TextView? = null
     private var cardPriceRow: LinearLayout? = null
     private var cardPrice: TextView? = null
     private var cardHourly: TextView? = null
+    private var cardHeroMetaRow: LinearLayout? = null
+    private var cardPriceMeta: TextView? = null
+    private var cardHourlyMeta: TextView? = null
+    private var cardRejectReasonStrip: TextView? = null
+    private var cardMetricGrid: LinearLayout? = null
+    private var cardGridCells: List<GridCellViews> = emptyList()
     private var cardReason: TextView? = null
     private var cardMetrics: TextView? = null
     private var cardFuelRow: LinearLayout? = null
     private var cardFuel: TextView? = null
     private var cardProfit: TextView? = null
     private var cardDivider: View? = null
+    private var cardAlertRow: TextView? = null
+    private var cardPickupRow: TextView? = null
+    private var cardDropoffRow: TextView? = null
+    private var cardCompactExtraRow: TextView? = null
     private var cardChecks: TextView? = null
     private var cardDetails: LinearLayout? = null
     private var cardBody: LinearLayout? = null
-    private var cardProgressTrack: View? = null
+
+    private data class GridCellViews(
+        val container: LinearLayout,
+        val valueTv: TextView,
+        val subTv: TextView
+    )
+    private var cardProgressTrack: FrameLayout? = null
     private var cardProgress: View? = null
     private var cardProgressAnimator: ObjectAnimator? = null
+    private var cardProgressScanAnimator: ObjectAnimator? = null
+    private var lastCardVisualKey: String? = null
+    private var hasActiveQuickSlot: Boolean = false
+    private var quickConfirmedStatus: String? = null
+    private var currentQuickCheckLightBg: Boolean = false
+    private var currentQuickCheckSizeDp: Int = 28
     private val hideBannerRunnable = Runnable { hideBanner() }
     @Volatile
     private var bannerShowing: Boolean = false
     @Volatile
     private var bannerIsSticky: Boolean = false
+    @Volatile
+    private var bannerIsOfferCard: Boolean = false
+    @Volatile
+    private var bannerShownAtMs: Long = 0L
+    @Volatile
+    private var bannerScreenTopPx: Int = 0
+    @Volatile
+    private var bannerScreenBottomPx: Int = 0
     private var bannerParams: WindowManager.LayoutParams? = null
 
-    // Botao discreto grudado no card ("Aceitar se tocar de novo"): janela propria e tocavel,
+    // Botao ✓ tocavel alinhado no slot do cabecalho (0 dp fora do card): janela propria e tocavel,
     // porque o card deixa os toques passarem para a 99/Uber.
-    private var quickView: TextView? = null
+    private var quickView: FrameLayout? = null
     private var quickParams: WindowManager.LayoutParams? = null
     private var quickCallback: (() -> Unit)? = null
     private val removeQuickRunnable = Runnable { removeQuickView() }
 
-    // Fonte do card e dos avisos: Inter (feita para leitura em tela, mais confortavel que a do sistema).
-    // Se nao carregar, cai na fonte padrao do celular.
-    private fun interFont(res: Int, fallback: Typeface): Typeface =
+    /** Sobreposicao nativa que desenha a varredura lateral de cor (antigo -> novo) sem duplicar TextViews. */
+    private class CardSweepOverlayView(
+        context: Context,
+        private val targetContentView: View
+    ) : View(context) {
+        private var oldBitmap: Bitmap? = null
+        private var progress: Float = 0f
+        private var accentColor: Int = Color.WHITE
+        private var animator: ValueAnimator? = null
+        private val oldPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val dstRect = android.graphics.RectF()
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val bmp = oldBitmap?.takeIf { !it.isRecycled }
+            val desiredW = targetContentView.measuredWidth.takeIf { it > 0 } ?: bmp?.width ?: 0
+            val desiredH = targetContentView.measuredHeight.takeIf { it > 0 } ?: bmp?.height ?: 0
+            setMeasuredDimension(
+                resolveSize(desiredW, widthMeasureSpec),
+                resolveSize(desiredH, heightMeasureSpec)
+            )
+        }
+
+        fun startSweep(snapshot: Bitmap, newAccent: Int, durationMs: Long = 420L) {
+            cancelAnimatorAndRecycle()
+            oldBitmap = snapshot
+            accentColor = newAccent
+            progress = 0f
+            visibility = VISIBLE
+            requestLayout()
+            animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = durationMs
+                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                addUpdateListener { anim ->
+                    progress = anim.animatedValue as Float
+                    invalidate()
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        clear()
+                    }
+                    override fun onAnimationCancel(animation: android.animation.Animator) {
+                        clear()
+                    }
+                })
+                start()
+            }
+        }
+
+        fun clear() {
+            cancelAnimatorAndRecycle()
+            visibility = GONE
+        }
+
+        private fun cancelAnimatorAndRecycle() {
+            animator?.let {
+                it.removeAllUpdateListeners()
+                it.removeAllListeners()
+                it.cancel()
+            }
+            animator = null
+            oldBitmap?.let { bmp ->
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+            oldBitmap = null
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val bmp = oldBitmap ?: return
+            if (bmp.isRecycled || width <= 0 || height <= 0) return
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val splitX = (w * progress).coerceIn(0f, w)
+            val fadeAlpha = if (progress > 0.78f) {
+                ((1f - ((progress - 0.78f) / 0.22f)) * 255f).roundToInt().coerceIn(0, 255)
+            } else 255
+
+            if (splitX < w && fadeAlpha > 0) {
+                canvas.save()
+                canvas.clipRect(splitX, 0f, w, h)
+                oldPaint.alpha = fadeAlpha
+                dstRect.set(0f, 0f, w, h)
+                canvas.drawBitmap(bmp, null, dstRect, oldPaint)
+                canvas.restore()
+            }
+
+            val beamW = 40f * resources.displayMetrics.density
+            val left = splitX - beamW / 2f
+            val right = splitX + beamW / 2f
+            beamPaint.shader = LinearGradient(
+                left, 0f, right, 0f,
+                intArrayOf(0x00FFFFFF, 0xB8FFFFFF.toInt(), accentColor, 0x00FFFFFF),
+                floatArrayOf(0f, 0.45f, 0.78f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(left.coerceAtLeast(0f), 0f, right.coerceAtMost(w), h, beamPaint)
+        }
+
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            cancelAnimatorAndRecycle()
+        }
+    }
+
+    // Fontes do card e dos avisos (alinhadas ao V7Kit):
+    //  - Inter (tnum): numeros (R$, R$/h, R$/km, km, nota) para leitura rapida e largura fixa
+    //  - Comfortaa: textos, titulos, pilulas, rotulos e enderecos (mesma fonte do app Ligeirinho)
+    private fun loadFont(res: Int, fallback: Typeface): Typeface =
         runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, res) }.getOrNull() ?: fallback
-    private val typefaceMedium: Typeface = interFont(com.ligeirinho.filtrocorridas.R.font.inter_medium, Typeface.create("sans-serif-medium", Typeface.NORMAL))
-    private val typefaceRegular: Typeface = interFont(com.ligeirinho.filtrocorridas.R.font.inter_regular, Typeface.create("sans-serif", Typeface.NORMAL))
-    private val typefaceSemiBold: Typeface = interFont(com.ligeirinho.filtrocorridas.R.font.inter_semibold, Typeface.create("sans-serif-medium", Typeface.BOLD))
-    private val typefaceBold: Typeface = interFont(com.ligeirinho.filtrocorridas.R.font.inter_bold, Typeface.DEFAULT_BOLD)
+    private val typefaceMedium: Typeface = loadFont(com.ligeirinho.filtrocorridas.R.font.inter_medium, Typeface.create("sans-serif-medium", Typeface.NORMAL))
+    private val typefaceRegular: Typeface = loadFont(com.ligeirinho.filtrocorridas.R.font.inter_regular, Typeface.create("sans-serif", Typeface.NORMAL))
+    private val typefaceSemiBold: Typeface = loadFont(com.ligeirinho.filtrocorridas.R.font.inter_semibold, Typeface.create("sans-serif-medium", Typeface.BOLD))
+    private val typefaceBold: Typeface = loadFont(com.ligeirinho.filtrocorridas.R.font.inter_bold, Typeface.DEFAULT_BOLD)
+    private val typefaceTextRegular: Typeface = loadFont(com.ligeirinho.filtrocorridas.R.font.comfortaa, typefaceRegular)
+    private val typefaceTextMedium: Typeface = loadFont(com.ligeirinho.filtrocorridas.R.font.comfortaa_medium, typefaceMedium)
+    private val typefaceTextSemiBold: Typeface = loadFont(com.ligeirinho.filtrocorridas.R.font.comfortaa_semibold, typefaceSemiBold)
+    private val typefaceTextBold: Typeface = loadFont(com.ligeirinho.filtrocorridas.R.font.comfortaa_bold, typefaceBold)
 
     fun isBannerVisible(): Boolean = bannerShowing && bannerContainer != null
 
     fun isStickyBannerActive(): Boolean = bannerShowing && bannerIsSticky && bannerContainer != null
+
+    fun visibleBannerVerticalRange(): IntRange? {
+        if (!isBannerVisible()) return null
+        val top = bannerScreenTopPx
+        val bottom = bannerScreenBottomPx
+        return if (bottom > top) top..bottom else null
+    }
+
+    private fun updateBannerScreenBounds(v: View) {
+        if (!bannerShowing || v.height <= 0) return
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        val top = if (loc[1] > 0) loc[1] else (bannerParams?.y ?: 0)
+        val bottom = top + v.height
+        if (bottom > top) {
+            bannerScreenTopPx = (top - dp(4)).coerceAtLeast(0)
+            bannerScreenBottomPx = bottom + dp(6)
+        }
+    }
 
     // Botao flutuante discreto (ON/PAUSA) e chip opcional de trava em corrida (modo simultaneo)
     // Ampulheta: em cima o icone do app (abre o app), embaixo o estado ON/PAUSA. Uma janela so: arrasta junto.
@@ -189,14 +373,17 @@ class OverlayManager(private val context: Context) {
 
     // Botao de Coracao (Favoritar na janela de avaliacao)
     private var heartBannerView: LinearLayout? = null
+    private var heartLearnTextView: TextView? = null
     private var heartMarkTextView: TextView? = null
     private var heartSaveCallback: (() -> Unit)? = null
+    private var heartLearnCallback: (() -> Unit)? = null
     private var heartMarkCallback: (() -> Unit)? = null
     private var heartUserActionCallback: (() -> Unit)? = null
     private var heartUserDismissedCallback: (() -> Unit)? = null
     private var heartAutoDismissedCallback: (() -> Unit)? = null
     private var heartTextView: TextView? = null
     private var heartActionCompleted: Boolean = false
+    private var heartLearnSaved: Boolean = false
     private val hideHeartRunnable = Runnable {
         val cb = heartAutoDismissedCallback
         removeHeartPromptViewInternal()
@@ -229,13 +416,22 @@ class OverlayManager(private val context: Context) {
 
         bannerShowing = true
         bannerIsSticky = model.stickyWhileOfferVisible
+        bannerIsOfferCard = !model.appSource.isNullOrBlank()
+        bannerShownAtMs = System.currentTimeMillis()
         mainHandler.post {
             mainHandler.removeCallbacks(hideBannerRunnable)
             var isNew = false
             val container = bannerContainer ?: createProfessionalCardView().also {
                 bannerContainer = it
                 isNew = true
-                val lp = createBannerLayoutParams()
+                // Mantem o botao ✓ alinhado ao slot do cabecalho se a largura/altura do card mudar
+                it.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                    updateBannerScreenBounds(v)
+                    if ((bottom - top) != (oldBottom - oldTop) && quickView != null) {
+                        v.post { repositionQuickView(v) }
+                    }
+                }
+                val lp = createBannerLayoutParams(model.anchorMode)
                 try {
                     windowManager.addView(it, lp)
                     bannerParams = lp
@@ -244,11 +440,24 @@ class OverlayManager(private val context: Context) {
                     bannerContainer = null
                     bannerShowing = false
                     bannerIsSticky = false
+                    bannerIsOfferCard = false
+                    bannerShownAtMs = 0L
                     return@post
                 }
             }
+            val isChecking = isCheckingModel(model)
+            val quickLabel = model.quickActionLabel
+            quickConfirmedStatus = null
+            if (quickLabel != null && onQuickAction != null) {
+                quickCallback = onQuickAction
+                hasActiveQuickSlot = true
+            } else {
+                removeQuickView()
+                hasActiveQuickSlot = false
+            }
+
             container.visibility = View.VISIBLE
-            bindRideCardViews(container, model)
+            bindRideCardViews(container, model, allowSweep = !isNew)
             // Card na tela: o botao flutuante some (volta quando o card sair)
             applyFloatingVisibility()
 
@@ -258,34 +467,22 @@ class OverlayManager(private val context: Context) {
                 model.autoHideMs
             }
 
-            // Botao discreto grudado embaixo do card (posicionado depois que o card mede a altura)
-            val quickLabel = model.quickActionLabel
-            if (quickLabel != null && onQuickAction != null) {
-                container.postDelayed({ showQuickButton(container, quickLabel, onQuickAction, effectiveHideMs) }, 120L)
+            if (hasActiveQuickSlot && !isChecking) {
+                container.postDelayed({ showQuickButton(container, effectiveHideMs) }, 60L)
             } else {
-                removeQuickView()
+                removeQuickWindowOnly()
             }
 
-            // ---- Animacao de entrada + barra de tempo restante ----
+            // ---- Animacao de entrada + barra de tempo restante / varredura pre-rota ----
             if (isNew) {
                 container.alpha = 0f
                 container.translationY = -dp(14).toFloat()
                 container.animate().alpha(1f).translationY(0f).setDuration(190L).start()
             }
-            cardProgressAnimator?.cancel()
-            cardProgress?.let { bar ->
-                bar.pivotX = 0f
-                bar.scaleX = 1f
-                if (!model.stickyWhileOfferVisible) {
-                    cardProgressAnimator = ObjectAnimator.ofFloat(bar, View.SCALE_X, 1f, 0f).apply {
-                        duration = model.autoHideMs
-                        interpolator = LinearInterpolator()
-                        start()
-                    }
-                }
-            }
+            startOrUpdateProgressBar(model, isChecking)
 
             mainHandler.postDelayed(hideBannerRunnable, effectiveHideMs)
+            container.post { updateBannerScreenBounds(container) }
         }
     }
 
@@ -317,28 +514,209 @@ class OverlayManager(private val context: Context) {
     }
 
     /**
-     * Atualiza os dados de texto/metricas de um card ja visivel SEM resetar o temporizador
-     * de fechamento nem reiniciar a barra de progresso ou piscar a animacao.
+     * Fecha qualquer card de oferta ativo (tanto maleavel "VOCE DECIDE" quanto automatico
+     * "RECUSANDO"/"ACEITANDO") assim que a oferta sai da tela, preservando avisos genericos
+     * sem appSource (ex.: alertas de Favorito) e cards recem-exibidos dentro de [minAgeMs].
      */
-    fun updateRideCardContent(model: RideCardModel) {
+    fun hideOfferBannerIfShowing(minAgeMs: Long = 0L): Boolean {
+        if (!bannerShowing || !bannerIsOfferCard) return false
+        if (minAgeMs > 0L && (System.currentTimeMillis() - bannerShownAtMs) < minAgeMs) return false
+        hideBanner()
+        return true
+    }
+
+    /**
+     * Atualiza os dados de texto/metricas de um card ja visivel SEM resetar o temporizador
+     * de fechamento (a menos que [resetAutoHideMs] seja informado); quando o estado/cor muda
+     * (ex.: Cinza -> Veredito) e [allowSweep] e true, dispara varredura lateral.
+     */
+    fun updateRideCardContent(
+        model: RideCardModel,
+        allowSweep: Boolean = true,
+        resetAutoHideMs: Long? = null
+    ) {
         if (!canRenderOverlay() || !bannerShowing) return
 
         mainHandler.post {
             val container = bannerContainer ?: return@post
             if (!bannerShowing || container.visibility != View.VISIBLE) return@post
-            bindRideCardViews(container, model)
+            val isChecking = isCheckingModel(model)
+            val prevChecking = cardProgressScanAnimator?.isRunning == true
+            if (!isChecking && quickConfirmedStatus == null && model.quickActionLabel != null && quickCallback != null) {
+                hasActiveQuickSlot = true
+            } else if (isChecking || model.quickActionLabel == null) {
+                hasActiveQuickSlot = false
+            }
+
+            bindRideCardViews(container, model, allowSweep = allowSweep)
+
+            if (resetAutoHideMs != null) {
+                bannerIsSticky = model.stickyWhileOfferVisible
+                val effectiveHideMs = if (model.stickyWhileOfferVisible) {
+                    maxOf(STICKY_WATCHDOG_MS, resetAutoHideMs)
+                } else {
+                    resetAutoHideMs
+                }
+                mainHandler.removeCallbacks(hideBannerRunnable)
+                mainHandler.postDelayed(hideBannerRunnable, effectiveHideMs)
+                startOrUpdateProgressBar(model.copy(autoHideMs = effectiveHideMs), isChecking)
+            } else if (isChecking != prevChecking) {
+                startOrUpdateProgressBar(model, isChecking)
+            }
+            if (!isChecking && hasActiveQuickSlot && quickConfirmedStatus == null) {
+                val hideMs = if (model.stickyWhileOfferVisible) maxOf(STICKY_WATCHDOG_MS, model.autoHideMs) else model.autoHideMs
+                container.post { showQuickButton(container, hideMs) }
+            } else if (isChecking || !hasActiveQuickSlot) {
+                removeQuickWindowOnly()
+            } else if (quickView != null) {
+                container.post { repositionQuickView(container) }
+            }
+
+            container.post { updateBannerScreenBounds(container) }
+        }
+    }
+
+    private fun isCheckingModel(model: RideCardModel): Boolean =
+        model.isCheckingRoute ||
+            CardPalette.isCheckingHex(model.zoneColorHex) ||
+            model.statusLabel.trim().startsWith("CONFERINDO", ignoreCase = true)
+
+    private fun startOrUpdateProgressBar(model: RideCardModel, isChecking: Boolean) {
+        cardProgressAnimator?.cancel()
+        cardProgressAnimator = null
+        cardProgressScanAnimator?.cancel()
+        cardProgressScanAnimator = null
+
+        val track = cardProgressTrack ?: return
+        val bar = cardProgress ?: return
+        if (isChecking) {
+            fun launchScan() {
+                if (!bannerShowing || bannerContainer == null) return
+                val trackW = track.width
+                if (trackW <= 0) return
+                val barW = (trackW * 0.44f).roundToInt().coerceAtLeast(dp(48))
+                val lp = bar.layoutParams
+                if (lp.width != barW) {
+                    lp.width = barW
+                    bar.layoutParams = lp
+                }
+                bar.pivotX = 0f
+                bar.scaleX = 1f
+                bar.translationX = -barW.toFloat()
+                cardProgressScanAnimator = ObjectAnimator.ofFloat(bar, View.TRANSLATION_X, -barW.toFloat(), trackW.toFloat()).apply {
+                    duration = 1100L
+                    repeatCount = ObjectAnimator.INFINITE
+                    repeatMode = ObjectAnimator.RESTART
+                    interpolator = AccelerateDecelerateInterpolator()
+                    start()
+                }
+            }
+            if (track.width > 0) {
+                launchScan()
+            } else {
+                track.post { launchScan() }
+            }
+            return
+        }
+
+        val lp = bar.layoutParams
+        if (lp.width != FrameLayout.LayoutParams.MATCH_PARENT) {
+            lp.width = FrameLayout.LayoutParams.MATCH_PARENT
+            bar.layoutParams = lp
+        }
+        bar.translationX = 0f
+        bar.pivotX = 0f
+        bar.scaleX = 1f
+        if (!model.stickyWhileOfferVisible) {
+            cardProgressAnimator = ObjectAnimator.ofFloat(bar, View.SCALE_X, 1f, 0f).apply {
+                duration = model.autoHideMs
+                interpolator = LinearInterpolator()
+                start()
+            }
         }
     }
 
     // ------------------------------------------------------------------
-    // Niveis de informacao por tamanho do card
+    // Niveis de informacao e layout responsivo por resolucao + 3 tamanhos
     // ------------------------------------------------------------------
 
-    private enum class CardLevel(val scale: Float) {
-        COMPACT(0.86f), // so decide: simbolo, valores e o motivo principal
-        NORMAL(1.0f),   // + metricas, combustivel/lucro, falhas do checklist e as 2 ruas
-        LARGE(1.18f)    // tudo, letras maiores, cada item do checklist e enderecos completos
+    private fun computeCardSpec(
+        cfg: com.ligeirinho.filtrocorridas.model.FilterConfig?,
+        anchorMode: CardLayoutMetrics.AnchorMode = CardLayoutMetrics.AnchorMode.BELOW_TOP_X
+    ): CardLayoutMetrics.Spec {
+        val dm = context.resources.displayMetrics
+        val density = dm.density.coerceAtLeast(1f)
+        val wDp = dm.widthPixels / density
+        val hDp = dm.heightPixels / density
+        val fontScale = context.resources.configuration.fontScale.takeIf { it > 0f } ?: 1f
+        return CardLayoutMetrics.compute(wDp, hDp, fontScale, cfg?.bannerScale, anchorMode)
     }
+
+    private fun setTextDp(tv: TextView, dpSize: Float) {
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, dpSize)
+    }
+
+    private fun measureTextPx(
+        text: CharSequence,
+        dpSize: Float,
+        tf: Typeface,
+        letterSpacing: Float = 0f,
+        tnum: Boolean = false
+    ): Float {
+        if (text.isEmpty()) return 0f
+        val paint = TextPaint().apply {
+            isAntiAlias = true
+            typeface = tf
+            textSize = dpSize * context.resources.displayMetrics.density
+            this.letterSpacing = letterSpacing
+            if (tnum) fontFeatureSettings = "tnum"
+        }
+        return Layout.getDesiredWidth(text, paint)
+    }
+
+    private fun applyStatusPillStyle(
+        pill: TextView,
+        label: String,
+        dpSize: Float,
+        bgColor: Int,
+        strokeColor: Int,
+        txtColor: Int,
+        padH: Int,
+        padV: Int
+    ) {
+        pill.text = label.uppercase()
+        setTextDp(pill, dpSize)
+        pill.setTextColor(txtColor)
+        pill.setPadding(padH, padV, padH, padV)
+        (pill.background as? GradientDrawable)?.apply {
+            setColor(bgColor)
+            setStroke(dp(1), strokeColor)
+        }
+    }
+
+    private fun compactStatusLabel(raw: String): String {
+        val t = raw.trim()
+        if (t.isBlank()) return ""
+        val up = t.uppercase()
+        return when {
+            up.startsWith("CONFERINDO") -> "CONFERINDO…"
+            up == "RECUSA OFF" -> "VOCÊ DECIDE"
+            up.contains("ROTA REAL PIOR") || up.contains("TRÂNSITO PIOR") || up.contains("TRANSITO PIOR") -> "VOCÊ DECIDE"
+            up.contains("ROTA SEM RESPOSTA") || up.contains("LIMITE DE ROTAS") ->
+                if (up.contains("NEGOCIA")) "VOCÊ NEGOCIA" else "VOCÊ DECIDE"
+            up.contains("DUVIDOSO") || up.contains("DUVIDOSA") || up.contains("LOCAL INCERTO") -> "CONFIRA"
+            up.contains("RECUSANDO CONFLITO") -> "CONFLITO"
+            up.contains("RECUSANDO (DÚVIDA)") || up.contains("RECUSANDO (DUVIDA)") || up.contains("RECUSANDO (INCERTA)") -> "RECUSANDO"
+            up.contains("SEM ÁREA DESENHADA") || up.contains("SEM AREA DESENHADA") -> "SEM ÁREA"
+            up.contains("PAUSADO") -> "PAUSADO"
+            up.contains("PREÇO BAIXOU") || up.contains("PRECO BAIXOU") -> "BAIXOU"
+            up.contains("IR P/ CASA") -> "IR P/ CASA"
+            up.contains("DUPLO ACEITE") -> "BLOQUEADO"
+            else -> t
+        }
+    }
+
+    private val duplicateMetricChipRegex = Regex("""(?i)^(nota\s|r\$\s?[\d.,]+/(h|km))""")
 
     private enum class Mark(val glyph: String, val priority: Int) {
         LOCK("■", 0),
@@ -372,53 +750,159 @@ class OverlayManager(private val context: Context) {
         return CardPalette.parseHex(hex)
     }
 
-    private fun bindRideCardViews(container: LinearLayout, model: RideCardModel) {
+    private fun bindRideCardViews(wrapper: FrameLayout, model: RideCardModel, allowSweep: Boolean) {
+        val contentLayout = cardContentLayout ?: return
         val cfg = runCatching { ConfigRepository(context).load() }.getOrNull()
-        val level = when (cfg?.bannerScale ?: 1) {
-            0 -> CardLevel.COMPACT
-            2 -> CardLevel.LARGE
-            else -> CardLevel.NORMAL
-        }
-        val sf = level.scale
-        val zoneColor = model.zoneColorHex?.takeIf { it.isNotBlank() }?.let { CardPalette.parseHex(it) }
-        val pal = CardPalette.build(zoneColor ?: userColorFor(model.decision, cfg), model.decision, isNightNow())
+        val spec = computeCardSpec(cfg, model.anchorMode)
+        val preset = spec.preset
+        val dm = context.resources.displayMetrics
+        val density = dm.density.coerceAtLeast(1f)
+        val innerWidthPx = spec.cardInnerWidthDp * density
 
-        // ---- Fundo, borda, barra lateral e barra de tempo ----
-        (container.background as? GradientDrawable)?.apply {
+        // Sincroniza largura/topo da janela do overlay com a resolucao, tamanho e ancora adaptativa
+        bannerParams?.let { lp ->
+            val wantedW = (spec.cardWidthDp * density).roundToInt()
+            val wantedY = dp(spec.topOffsetDp)
+            if (lp.width != wantedW || lp.y != wantedY) {
+                lp.width = wantedW
+                lp.y = wantedY
+                runCatching { windowManager.updateViewLayout(wrapper, lp) }
+            }
+        }
+
+        val night = isNightNow()
+        val isChecking = isCheckingModel(model)
+        val isWorseRoute = !isChecking && CardPalette.isWorseRouteHex(model.zoneColorHex)
+        val isNoTrafficResponse = !isChecking && CardPalette.isNoTrafficResponseHex(model.zoneColorHex)
+        val isPureReject = RideCardBuilder.isPureRejectionCard(model)
+        val rejectReasonSummary = if (isPureReject) RideCardBuilder.buildRejectReasonSummary(model) else null
+        val o1Signal = if (isWorseRoute) CardPalette.worseRouteBannerStyle(night) else null
+        val z3Footer = if (
+            !isChecking &&
+            !isWorseRoute &&
+            !isNoTrafficResponse &&
+            !isPureReject &&
+            model.decision == Decision.UNCERTAIN &&
+            !model.destinationZoneName.isNullOrBlank()
+        ) {
+            CardPalette.zoneFooterColors(model.destinationZoneColorHex, night)
+        } else {
+            null
+        }
+        val showZoneFooterZ3 = z3Footer != null
+        val destHexNorm = model.destinationZoneColorHex?.trim()?.uppercase().orEmpty()
+        val visualStyle = when {
+            isChecking -> "CHECKING"
+            isWorseRoute -> "WORSE_ROUTE:$destHexNorm"
+            isNoTrafficResponse -> "NO_TRAFFIC_RESPONSE"
+            showZoneFooterZ3 -> "UNCERTAIN_Z3:$destHexNorm"
+            else -> model.zoneColorHex?.trim()?.uppercase().orEmpty()
+        }
+        val visualKey = "${model.decision}:$visualStyle:$isChecking:$night"
+        val sweepSnapshot = if (
+            allowSweep &&
+            lastCardVisualKey != null &&
+            lastCardVisualKey != visualKey &&
+            contentLayout.width > 0 &&
+            contentLayout.height > 0
+        ) {
+            runCatching {
+                createBitmap(contentLayout.width, contentLayout.height).also { bmp ->
+                    contentLayout.draw(Canvas(bmp))
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        val pal = if (isWorseRoute) {
+            CardPalette.buildWorseRouteCardPalette(model.destinationZoneColorHex, night)
+        } else {
+            val zoneColor = model.zoneColorHex?.takeIf { it.isNotBlank() }?.let { CardPalette.parseHex(it) }
+            CardPalette.build(zoneColor ?: userColorFor(model.decision, cfg), model.decision, night, isChecking = isChecking)
+        }
+        currentQuickCheckLightBg = pal.isLightBg
+        currentQuickCheckSizeDp = spec.inlineCheckDp
+
+        // ---- Fundo, borda, tarja O1, barra lateral e barra de tempo ----
+        val cardStrokePx = if (isWorseRoute) dp(2) else dp(1)
+        val effectiveCardStroke = o1Signal?.border ?: pal.cardStroke
+        (contentLayout.background as? GradientDrawable)?.apply {
             orientation = GradientDrawable.Orientation.TOP_BOTTOM
             colors = intArrayOf(pal.bgTop, pal.bgBottom)
-            setStroke(dp(1), pal.cardStroke)
+            setStroke(cardStrokePx, effectiveCardStroke)
         }
-        cardAccentBar?.setBackgroundColor(pal.accent)
-        cardProgressTrack?.setBackgroundColor(pal.progressTrack)
-        cardProgress?.setBackgroundColor(pal.progressFill)
-
-        // ---- Cabecalho: simbolo da decisao + titulo + app + status ----
-        cardBadge?.apply {
-            text = CardPalette.glyph(model.decision)
-            textSize = 13f * sf
-            setTextColor(pal.glyphOnAccent)
-            val size = dp((24 * sf).toInt())
-            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
-                width = size
-                height = size
+        if (isWorseRoute && o1Signal != null) {
+            cardWorseRouteBanner?.apply {
+                visibility = View.VISIBLE
+                setBackgroundColor(o1Signal.bannerBg)
+                setPadding(dp(spec.padHDp), dp(5), dp(spec.padHDp), dp(5))
             }
-            (background as? GradientDrawable)?.setColor(pal.accent)
+            cardWorseRouteBannerDivider?.apply {
+                visibility = View.VISIBLE
+                setBackgroundColor(o1Signal.border)
+            }
+            val bannerHeadline = model.worseRouteBannerText?.takeIf { it.isNotBlank() } ?: model.title.uppercase()
+            cardWorseRouteBannerText?.apply {
+                text = "⚠ $bannerHeadline"
+                setTextColor(o1Signal.bannerText)
+                setTextDp(this, spec.alertDp.coerceIn(9.8f, 12.0f))
+            }
+            val bannerRightTag = if (model.statusLabel.contains("PAUSADO", ignoreCase = true)) "PAUSADO" else "VOCÊ DECIDE"
+            cardWorseRouteBannerTag?.apply {
+                text = bannerRightTag
+                setTextColor(o1Signal.tagText)
+                setTextDp(this, (spec.statusDp * 0.94f).coerceIn(8.2f, 10.2f))
+                (background as? GradientDrawable)?.setColor(o1Signal.tagBg)
+            }
+        } else {
+            cardWorseRouteBanner?.visibility = View.GONE
+            cardWorseRouteBannerDivider?.visibility = View.GONE
         }
-        cardTitle?.apply {
-            text = model.title
-            textSize = 15f * sf
-            setTextColor(pal.textPrimary)
-            maxWidth = (context.resources.displayMetrics.widthPixels * 0.46f).toInt()
+        cardAccentBar?.apply {
+            setBackgroundColor(pal.accent)
+            val barW = dp(spec.accentBarDp)
+            if (layoutParams.width != barW) {
+                layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { width = barW }
+            }
         }
+        cardProgressTrack?.apply {
+            setBackgroundColor(pal.progressTrack)
+            val wantedH = dp(if (isPureReject || isWorseRoute || showZoneFooterZ3) 4 else 3)
+            if (layoutParams.height != wantedH) {
+                layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { height = wantedH }
+            }
+        }
+        cardProgress?.setBackgroundColor(o1Signal?.progressFill ?: z3Footer?.stroke ?: pal.progressFill)
+
+        // ---- Cabecalho SEMPRE em 1 linha: [badge] [app] [titulo flexivel] [mic] [pilula de status] [slot ✓] ----
+        val badgeSizePx = dp(spec.badgeDp)
+        val badgeGapPx = dp(6)
+        cardBadge?.apply {
+            text = CardPalette.glyph(model.decision, isChecking = isChecking, zoneColorHex = model.zoneColorHex)
+            setTextDp(this, (spec.badgeDp * 0.56f).coerceIn(10f, 16f))
+            setTextColor(o1Signal?.glyphText ?: pal.glyphOnAccent)
+            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
+                width = badgeSizePx
+                height = badgeSizePx
+                marginEnd = badgeGapPx
+            }
+            (background as? GradientDrawable)?.setColor(o1Signal?.glyphBg ?: pal.accent)
+        }
+
         val app = model.appSource?.uppercase()
+        var appChipTotalPx = 0f
         cardAppChip?.apply {
             if (app.isNullOrBlank()) {
                 visibility = View.GONE
             } else {
                 visibility = View.VISIBLE
-                text = if (app == "UBER") "Uber" else app
-                textSize = 10f * sf
+                val label = if (app == "UBER") "Uber" else app
+                text = label
+                setTextDp(this, spec.chipDp)
+                val cPadH = dp(5)
+                val cPadV = dp(1)
+                setPadding(cPadH, cPadV, cPadH, cPadV)
                 val chipBg = background as? GradientDrawable
                 if (app == "UBER") {
                     chipBg?.setColor(Color.BLACK)
@@ -426,153 +910,572 @@ class OverlayManager(private val context: Context) {
                     setTextColor(Color.WHITE)
                 } else {
                     chipBg?.setColor("#FFD200".toColorInt())
-                    chipBg?.setStroke(0, Color.TRANSPARENT)
+                    if (pal.isLightBg) {
+                        chipBg?.setStroke(dp(1), 0x4809090B)
+                    } else {
+                        chipBg?.setStroke(0, Color.TRANSPARENT)
+                    }
                     setTextColor("#111111".toColorInt())
                 }
+                val cMarginEnd = dp(6)
+                layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
+                    marginStart = 0
+                    marginEnd = cMarginEnd
+                }
+                appChipTotalPx = measureTextPx(label, spec.chipDp, typefaceTextBold) + cPadH * 2 + cMarginEnd + dp(2)
             }
         }
-        cardStatusPill?.apply {
-            if (model.statusLabel.isBlank()) {
-                visibility = View.GONE
-            } else {
+
+        val micSizePx = dp(spec.voiceMicDp)
+        var micTotalPx = 0f
+        cardVoiceMic?.apply {
+            if (model.voiceListening) {
                 visibility = View.VISIBLE
-                text = model.statusLabel.uppercase()
-                textSize = 10f * sf
-                setTextColor(pal.accentText)
+                layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
+                    width = micSizePx
+                    height = micSizePx
+                    marginStart = dp(5)
+                }
+                setColorFilter(pal.pillText)
                 (background as? GradientDrawable)?.apply {
                     setColor(pal.pillBg)
                     setStroke(dp(1), pal.pillStroke)
                 }
+                if (cardVoiceMicAnimator?.isRunning != true) {
+                    cardVoiceMicAnimator?.cancel()
+                    cardVoiceMicAnimator = ObjectAnimator.ofFloat(this, View.ALPHA, 1f, 0.42f).apply {
+                        duration = 800L
+                        repeatMode = ObjectAnimator.REVERSE
+                        repeatCount = ObjectAnimator.INFINITE
+                        start()
+                    }
+                }
+                micTotalPx = (micSizePx + dp(5)).toFloat()
+            } else {
+                cardVoiceMicAnimator?.cancel()
+                cardVoiceMicAnimator = null
+                alpha = 1f
+                visibility = View.GONE
             }
         }
 
-        // ---- Valores: corrida (texto) e R$/h (acento), "R$" e "/h" pequenos ----
-        val heroSp = when (level) {
-            CardLevel.COMPACT -> 22f
-            CardLevel.NORMAL -> 28f
-            CardLevel.LARGE -> 28f * 1.18f
+        val showInlineSlot = hasActiveQuickSlot && !isChecking && quickConfirmedStatus == null
+        var inlineCheckTotalPx = 0f
+        cardInlineCheckSlot?.apply {
+            if (showInlineSlot) {
+                val slotPx = dp(spec.inlineCheckDp)
+                visibility = View.INVISIBLE
+                layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
+                    width = slotPx
+                    height = slotPx
+                    marginStart = dp(5)
+                }
+                inlineCheckTotalPx = (slotPx + dp(5)).toFloat()
+            } else {
+                visibility = View.GONE
+            }
         }
-        val hasPrice = !model.priceText.isNullOrBlank() || !model.hourlyText.isNullOrBlank()
+
+        val confirmedText = quickConfirmedStatus
+        val statusRaw = when {
+            confirmedText != null -> confirmedText
+            isWorseRoute && !model.destinationZoneName.isNullOrBlank() -> "→ ${model.destinationZoneName}"
+            isWorseRoute -> ""
+            else -> compactStatusLabel(model.statusLabel)
+        }
+        val effectiveTitle = when {
+            isWorseRoute && !model.destinationZoneName.isNullOrBlank() ->
+                if (confirmedText == null) "Destino" else "Destino · ${model.destinationZoneName}"
+            model.decision == Decision.UNCERTAIN && model.title == "Local incerto — confira" -> {
+                val pickup = model.structured?.pickup?.state == SlotState.WARN
+                val dropoff = model.structured?.dropoff?.state == SlotState.WARN
+                when {
+                    pickup && dropoff -> "Confira os locais"
+                    pickup -> "Confira o embarque"
+                    dropoff -> "Confira o destino"
+                    else -> model.title
+                }
+            }
+            else -> model.title
+        }
+        val sPadH = dp(6)
+        val sPadV = dp(3)
+        val fixedLeftPx = badgeSizePx + badgeGapPx + appChipTotalPx
+        val reservedForTitlePx = dp(86).toFloat()
+        val availPillPx = (innerWidthPx - fixedLeftPx - micTotalPx - inlineCheckTotalPx - reservedForTitlePx).coerceAtLeast(dp(64).toFloat())
+        val rawStatusPx = if (statusRaw.isBlank()) 0f else {
+            measureTextPx(statusRaw.uppercase(), spec.statusDp, typefaceTextBold, 0.04f) + sPadH * 2 + dp(4)
+        }
+        val fittedStatusDp = if (rawStatusPx > availPillPx && rawStatusPx > 0f) {
+            (spec.statusDp * (availPillPx / rawStatusPx)).coerceIn(7.8f, spec.statusDp)
+        } else {
+            spec.statusDp
+        }
+        val finalStatusPx = if (statusRaw.isBlank()) 0f else {
+            measureTextPx(statusRaw.uppercase(), fittedStatusDp, typefaceTextBold, 0.04f) + sPadH * 2 + dp(5)
+        }
+
+        cardStatusRowBelow?.visibility = View.GONE
+        if (statusRaw.isBlank()) {
+            cardStatusPill?.visibility = View.GONE
+        } else {
+            cardStatusPill?.let {
+                it.visibility = View.VISIBLE
+                val pBg = if (confirmedText != null) "#FF047857".toColorInt() else pal.pillBg
+                val pStroke = if (confirmedText != null) "#FF6EE7B7".toColorInt() else pal.pillStroke
+                val pTxt = if (confirmedText != null) Color.WHITE else pal.pillText
+                applyStatusPillStyle(it, statusRaw, fittedStatusDp, pBg, pStroke, pTxt, sPadH, sPadV)
+            }
+        }
+
+        val naturalTitlePx = measureTextPx(effectiveTitle, spec.titleDp, typefaceTextSemiBold)
+        cardTitle?.apply {
+            text = effectiveTitle
+            setTextColor(pal.textPrimary)
+            val availTitlePx = (innerWidthPx - fixedLeftPx - micTotalPx - finalStatusPx - inlineCheckTotalPx)
+                .coerceAtLeast(dp(72).toFloat())
+            val fittedTitleDp = if (naturalTitlePx > availTitlePx && naturalTitlePx > 0f) {
+                (spec.titleDp * (availTitlePx / naturalTitlePx)).coerceIn((spec.titleDp - 2.2f).coerceAtLeast(10.5f), spec.titleDp)
+            } else {
+                spec.titleDp
+            }
+            setTextDp(this, fittedTitleDp)
+            maxLines = 1
+        }
+
+        // ---- Valores: corrida (esq.) e R$/h (dir.), auto-ajustados para nunca cortar/sobrepor ----
+        val structured = model.structured
+        val effectivePriceText = (structured?.priceText ?: model.priceText).orEmpty()
+        val effectiveHourlyText = (structured?.hourlyText ?: model.hourlyText).orEmpty()
+        val hasPrice = effectivePriceText.isNotBlank() || effectiveHourlyText.isNotBlank()
         cardPriceRow?.visibility = if (hasPrice) View.VISIBLE else View.GONE
-        cardPrice?.apply {
-            text = moneySpan(model.priceText.orEmpty(), pal.textPrimary, pal.textSecondary)
-            textSize = heroSp
-        }
-        cardHourly?.apply {
-            text = moneySpan(model.hourlyText.orEmpty(), pal.accentText, pal.textSecondary)
-            textSize = heroSp
-        }
-
-        // ---- Checklist: problemas primeiro, acertos resumidos ----
-        val (rawChips, rawDetails) = splitChecklist(model.checklist)
-        val chips = rawChips.map { parseMark(it) }.sortedBy { it.mark.priority }
-        val details = rawDetails.map { parseMark(it) }
-
-        // ---- COMPACTO: uma unica linha com o motivo principal ----
-        cardReason?.apply {
-            if (level != CardLevel.COMPACT) {
-                visibility = View.GONE
+        if (hasPrice) {
+            val priceSpan = if (structured != null) {
+                heroPriceSpan(effectivePriceText, structured.priceState, pal)
             } else {
-                val problem = (chips + details)
-                    .filter { it.mark.priority <= Mark.ZONE.priority }
-                    .minByOrNull { it.mark.priority }
-                val item = problem ?: CheckItem(Mark.OK, "Tudo dentro dos critérios")
-                visibility = View.VISIBLE
-                text = buildChecksSpannable(listOf(item), "", pal)
-                textSize = 14f * sf
-                maxLines = 1
+                moneySpan(effectivePriceText, pal.textPrimary, pal.textSecondary)
+            }
+            val hourlySpan = if (structured != null) {
+                heroHourlySpan(effectiveHourlyText, structured.hourlyState, pal)
+            } else {
+                moneySpan(effectiveHourlyText, pal.accentText, pal.textSecondary)
+            }
+            val pricePx = measureTextPx(priceSpan, spec.heroDp, typefaceSemiBold, -0.01f, tnum = true)
+            val hourlyPx = measureTextPx(hourlySpan, spec.heroDp, typefaceSemiBold, -0.01f, tnum = true)
+            val heroDp = CardLayoutMetrics.fitPairFontDp(
+                baseDp = spec.heroDp,
+                minDp = 15f,
+                leftPxAtBase = pricePx,
+                rightPxAtBase = hourlyPx,
+                gapPx = dp(10).toFloat(),
+                innerWidthPx = innerWidthPx
+            )
+            cardPrice?.apply {
+                text = priceSpan
+                setTextDp(this, heroDp)
+                visibility = if (priceSpan.isEmpty()) View.GONE else View.VISIBLE
+            }
+            cardHourly?.apply {
+                text = hourlySpan
+                setTextDp(this, heroDp)
+                visibility = if (hourlySpan.isEmpty()) View.GONE else View.VISIBLE
             }
         }
 
-        // ---- Metricas secundarias (R$/km, km, nota, paradas) ----
-        cardMetrics?.apply {
-            if (level == CardLevel.COMPACT || model.secondaryMetrics.isEmpty()) {
-                visibility = View.GONE
-            } else {
+        // ---- Sub-meta condicional do Hero (ex.: "mín R$ 7,00" à esq. / "mín 40" à dir.) ----
+        val priceMeta = structured?.priceMeta?.takeIf { it.isNotBlank() }
+        val hourlyMeta = structured?.hourlyMeta?.takeIf { it.isNotBlank() }
+        val showHeroMeta = structured != null && (priceMeta != null || hourlyMeta != null)
+        cardHeroMetaRow?.visibility = if (showHeroMeta) View.VISIBLE else View.GONE
+        if (structured != null && (priceMeta != null || hourlyMeta != null)) {
+            cardPriceMeta?.apply {
+                text = priceMeta.orEmpty()
+                setTextDp(this, spec.heroMetaDp)
+                setTextColor(slotSemanticColor(structured.priceState, pal, pal.textSecondary))
                 visibility = View.VISIBLE
-                text = model.secondaryMetrics.joinToString("  ·  ")
-                textSize = 13f * sf
-                setTextColor(pal.textSecondary)
-                maxLines = if (level == CardLevel.LARGE) 2 else 1
+            }
+            cardHourlyMeta?.apply {
+                text = hourlyMeta.orEmpty()
+                setTextDp(this, spec.heroMetaDp)
+                setTextColor(slotSemanticColor(structured.hourlyState, pal, pal.textSecondary))
+                visibility = if (hourlyMeta != null) View.VISIBLE else View.GONE
             }
         }
 
-        // ---- Combustivel + Lucro (icone + rotulo discreto, valor colorido) ----
-        val hasFuel = level != CardLevel.COMPACT && (!model.fuelText.isNullOrBlank() || !model.profitText.isNullOrBlank())
+        // ---- Faixa "Motivo em Destaque" (Proposta A — somente em cards puros de recusa) ----
+        val rejectHeadline = rejectReasonSummary?.headline?.takeIf { it.isNotBlank() }
+        var displayedReason: String? = null
+        cardRejectReasonStrip?.apply {
+            if (isPureReject && rejectHeadline != null) {
+                visibility = View.VISIBLE
+                val available = innerWidthPx - paddingLeft - paddingRight
+                val full = buildRejectReasonSpannable(rejectHeadline, pal)
+                val fullWidth = measureTextPx(full, spec.alertDp, typefaceTextBold)
+                val useShort = fullWidth > available && rejectReasonSummary.shortHeadline != rejectHeadline
+                val line = if (useShort) buildRejectReasonSpannable(rejectReasonSummary.shortHeadline, pal) else full
+                text = line
+                contentDescription = rejectHeadline
+                val lineWidth = if (line === full) fullWidth else measureTextPx(line, spec.alertDp, typefaceTextBold)
+                val fitted = CardLayoutMetrics.fitSingleLineDp(spec.alertDp, 10f, lineWidth, available)
+                setTextDp(this, fitted)
+                if (lineWidth * fitted / spec.alertDp <= available) {
+                    displayedReason = if (useShort) rejectReasonSummary.shortHeadline else rejectHeadline
+                }
+                (background as? GradientDrawable)?.apply {
+                    setColor(pal.reasonBg)
+                    setStroke(dp(1), pal.reasonStroke)
+                }
+            } else {
+                visibility = View.GONE
+            }
+        }
+
+        // ---- Combustivel + Lucro: SEMPRE 1 linha (abrevia combustivel + ajusta fonte; nunca empilha em 2 linhas) ----
+        val hasFuel = spec.showFuelRow &&
+            (!model.fuelText.isNullOrBlank() || !model.profitText.isNullOrBlank())
         cardFuelRow?.visibility = if (hasFuel) View.VISIBLE else View.GONE
-        cardFuel?.apply {
-            // "R$ 1,20 de gasolina": valor em ambar, "de gasolina" discreto
+        if (hasFuel) {
             val fuelIcon = if (cfg?.fuelType == com.ligeirinho.filtrocorridas.model.FilterConfig.FUEL_ELETRICO) "⚡" else "⛽"
-            text = model.fuelText?.let {
-                SpannableStringBuilder("$fuelIcon ").append(splitValue(it, " de ", pal.warn, pal.textTertiary, valueFirst = true))
-            } ?: ""
-            textSize = 12.5f * sf
-        }
-        cardProfit?.apply {
-            // "Lucro R$ 17,70 · R$ 39/h líq.": rotulo discreto, valor verde (ou vermelho se prejuizo)
+            val rawFuel = model.fuelText?.takeIf { it.isNotBlank() }
+            var fuelSpan: CharSequence = rawFuel?.let { buildFuelSpan(it, fuelIcon, pal) } ?: ""
             val profitColor = if (model.profitPositive) pal.ok else pal.bad
-            text = model.profitText?.let {
+            val profitSpan: CharSequence = model.profitText?.takeIf { it.isNotBlank() }?.let {
                 SpannableStringBuilder("💰 ").append(splitValue(it, "Lucro ", profitColor, pal.textTertiary, valueFirst = false))
             } ?: ""
-            textSize = 12.5f * sf
-        }
 
-        // ---- Chips do checklist ----
-        val shownChips = when (level) {
-            CardLevel.COMPACT -> emptyList()
-            CardLevel.LARGE -> chips
-            CardLevel.NORMAL -> {
-                val problems = chips.filter { it.mark != Mark.OK }
-                // Embarque e destino (dentro/fora da zona) tambem contam: antes dava "5/5 ok" numa corrida recusada pela zona
-                val areaItems = details.filter { it.mark == Mark.OK || it.mark == Mark.BAD || it.mark == Mark.WARN }
-                val okCount = chips.count { it.mark == Mark.OK } + areaItems.count { it.mark == Mark.OK }
-                val total = chips.size + areaItems.size
-                // "3/5 ok": de quantos criterios a corrida passou (o numero fica vermelho quando falta algum)
-                if (okCount > 0) problems + CheckItem(Mark.OK, "$okCount/$total ok") else problems
+            val fuelGapPx = dp(8).toFloat()
+            var fuelPx = measureTextPx(fuelSpan, spec.fuelDp, typefaceMedium, tnum = true)
+            val profitPx = measureTextPx(profitSpan, spec.fuelDp, typefaceMedium, tnum = true)
+            if (rawFuel != null && fuelPx + profitPx + fuelGapPx > innerWidthPx) {
+                val compacted = compactFuelText(rawFuel)
+                if (compacted != rawFuel) {
+                    fuelSpan = buildFuelSpan(compacted, fuelIcon, pal)
+                    fuelPx = measureTextPx(fuelSpan, spec.fuelDp, typefaceMedium, tnum = true)
+                }
             }
-        }
-        cardChecks?.apply {
-            if (shownChips.isEmpty()) {
-                visibility = View.GONE
-            } else {
-                visibility = View.VISIBLE
-                text = buildChecksSpannable(shownChips, "     ", pal)
-                textSize = 12.5f * sf
-            }
-        }
+            val fuelFontDp = CardLayoutMetrics.fitPairFontDp(
+                baseDp = spec.fuelDp,
+                minDp = 8.5f,
+                leftPxAtBase = fuelPx,
+                rightPxAtBase = profitPx,
+                gapPx = fuelGapPx,
+                innerWidthPx = innerWidthPx
+            )
 
-        // ---- Linhas de detalhe (Embarque / Destino / avisos) ----
-        cardDetails?.let { box ->
-            box.removeAllViews()
-            if (level == CardLevel.COMPACT || details.isEmpty()) {
-                box.visibility = View.GONE
-            } else {
-                box.visibility = View.VISIBLE
-                val lines = if (level == CardLevel.LARGE) details else details.take(3)
-                lines.forEach { item ->
-                    box.addView(TextView(context).apply {
-                        text = buildChecksSpannable(listOf(item), "", pal)
-                        textSize = 13f * sf
-                        typeface = typefaceRegular
-                        maxLines = if (level == CardLevel.LARGE) 2 else 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        setPadding(0, dp(1), 0, dp(1))
-                    })
+            cardFuelRow?.orientation = LinearLayout.HORIZONTAL
+            cardFuel?.apply {
+                text = fuelSpan
+                setTextDp(this, fuelFontDp)
+                visibility = if (fuelSpan.isEmpty()) View.GONE else View.VISIBLE
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            cardProfit?.apply {
+                text = profitSpan
+                setTextDp(this, fuelFontDp)
+                visibility = if (profitSpan.isEmpty()) View.GONE else View.VISIBLE
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dp(8)
                 }
             }
         }
 
-        cardDivider?.apply {
-            setBackgroundColor(CardPalette.withAlpha(pal.textPrimary, 0x17))
-            visibility = if (level != CardLevel.COMPACT && (shownChips.isNotEmpty() || details.isNotEmpty())) {
-                View.VISIBLE
-            } else {
-                View.GONE
+        val showDivider: Boolean
+        if (structured != null) {
+            cardReason?.visibility = View.GONE
+            cardMetrics?.visibility = View.GONE
+            cardChecks?.visibility = View.GONE
+            cardDetails?.visibility = View.GONE
+
+            // ---- Faixa 3: Grade Fixa 4 Colunas (Col 0=R$/km, Col 1=Total/Paradas, Col 2=Emb km, Col 3=Nota ★) ----
+            cardMetricGrid?.visibility = View.VISIBLE
+            val gridGapPx = dp(3)
+            val cellPadHPx = dp(4)
+            val cellInnerPx = (((innerWidthPx - gridGapPx * 3f) / 4f) - cellPadHPx * 2f - dp(3))
+                .coerceAtLeast(dp(36).toFloat())
+            val slots = structured.gridSlots
+            val dimNonBadCells = isPureReject && slots.any { it.state == SlotState.BAD }
+            cardGridCells.forEachIndexed { idx, cell ->
+                val slot = slots.getOrNull(idx) ?: MetricSlot("—", "", SlotState.NEUTRAL)
+                cell.container.alpha = if (dimNonBadCells && (slot.state == SlotState.OK || slot.state == SlotState.NEUTRAL)) 0.90f else 1.0f
+                val (bgColor, strokeColor) = when (slot.state) {
+                    SlotState.BAD -> pal.cellBadBg to pal.cellBadStroke
+                    SlotState.WARN -> pal.cellWarnBg to pal.cellWarnStroke
+                    else -> pal.cellBg to pal.cellStroke
+                }
+                (cell.container.background as? GradientDrawable)?.apply {
+                    setColor(bgColor)
+                    setStroke(dp(1), strokeColor)
+                }
+                val valSpan = buildGridValueSpannable(slot, pal)
+                val valPx = measureTextPx(valSpan, spec.gridValueDp, typefaceSemiBold, tnum = true)
+                val fittedValDp = CardLayoutMetrics.fitSingleLineDp(spec.gridValueDp, 8.5f, valPx, cellInnerPx)
+                cell.valueTv.apply {
+                    text = valSpan
+                    setTextDp(this, fittedValDp)
+                    maxLines = 1
+                    ellipsize = null
+                }
+
+                val subTypeface = if (slot.state == SlotState.BAD || slot.state == SlotState.WARN) {
+                    typefaceTextMedium
+                } else {
+                    typefaceTextRegular
+                }
+                val subColor = when (slot.state) {
+                    SlotState.BAD -> pal.bad
+                    SlotState.WARN -> pal.warn
+                    else -> pal.textTertiary
+                }
+                val subText = CardLayoutMetrics.keepTogether(slot.sublabel)
+                val subPx = measureTextPx(subText, spec.gridSubDp, subTypeface)
+                val fittedSubDp = CardLayoutMetrics.fitSingleLineDp(spec.gridSubDp, 7.2f, subPx, cellInnerPx)
+                cell.subTv.apply {
+                    text = subText
+                    typeface = subTypeface
+                    setTextColor(subColor)
+                    setTextDp(this, fittedSubDp)
+                    maxLines = 1
+                    ellipsize = null
+                }
             }
+
+            // ---- Faixa 5 (Alerta especial) + Faixa 6 (Emb SEMPRE em cima, Dest SEMPRE embaixo) ----
+            if (spec.showAddressPair) {
+                cardCompactExtraRow?.visibility = View.GONE
+                val activeAlert = RideCardBuilder.remainingAlertsAfterReasonStrip(model, isChecking, rejectReasonSummary).firstOrNull()
+                cardAlertRow?.apply {
+                    if (activeAlert != null && activeAlert.text.isNotBlank()) {
+                        visibility = View.VISIBLE
+                        text = buildAlertSpannable(activeAlert, pal)
+                        setTextDp(this, spec.alertDp)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    } else {
+                        visibility = View.GONE
+                    }
+                }
+                val pickupSlot = structured.pickup
+                cardPickupRow?.apply {
+                    if (pickupSlot != null && pickupSlot.text.isNotBlank()) {
+                        visibility = View.VISIBLE
+                        text = buildAddressSpannable(RideCardBuilder.addressForDisplay(pickupSlot, displayedReason), pal)
+                        setTextDp(this, spec.detailDp)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    } else {
+                        visibility = View.GONE
+                    }
+                }
+                val dropoffSlot = structured.dropoff
+                val showDropoffInBody = !showZoneFooterZ3 && dropoffSlot != null && dropoffSlot.text.isNotBlank()
+                cardDropoffRow?.apply {
+                    if (showDropoffInBody) {
+                        visibility = View.VISIBLE
+                        text = buildAddressSpannable(RideCardBuilder.addressForDisplay(dropoffSlot, displayedReason), pal)
+                        setTextDp(this, spec.detailDp)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    } else {
+                        visibility = View.GONE
+                    }
+                }
+                val hasAlert = activeAlert != null && activeAlert.text.isNotBlank()
+                val hasPickup = pickupSlot != null && pickupSlot.text.isNotBlank()
+                showDivider = hasAlert || hasPickup || showDropoffInBody
+            } else {
+                // ---- COMPACTO: Grade Fixa 4 Colunas + 1 linha condicional se houver erro fora da grade ----
+                cardAlertRow?.visibility = View.GONE
+                cardPickupRow?.visibility = View.GONE
+                cardDropoffRow?.visibility = View.GONE
+                val extra = if (spec.showCompactExtraReason && !(isPureReject && rejectHeadline != null)) {
+                    (structured.compactExtraReason ?: RideCardBuilder.compactExtraReason(structured))
+                        ?.takeUnless { isChecking && RideCardBuilder.isRedundantCheckingNote(it.text) }
+                } else {
+                    null
+                }
+                cardCompactExtraRow?.apply {
+                    if (extra != null && extra.text.isNotBlank()) {
+                        visibility = View.VISIBLE
+                        text = buildAlertSpannable(extra, pal)
+                        setTextDp(this, spec.reasonDp)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    } else {
+                        visibility = View.GONE
+                    }
+                }
+                showDivider = false
+            }
+        } else {
+            // ---- Retrocompatibilidade (model.structured == null: avisos simples / Favoritos / Negocia abort) ----
+            cardMetricGrid?.visibility = View.GONE
+            cardGridCells.forEach { it.container.alpha = 1.0f }
+            cardAlertRow?.visibility = View.GONE
+            cardPickupRow?.visibility = View.GONE
+            cardDropoffRow?.visibility = View.GONE
+            cardCompactExtraRow?.visibility = View.GONE
+
+            val (rawChips, rawDetails) = splitChecklist(model.checklist)
+            val chips = rawChips.map { parseMark(it) }.sortedBy { it.mark.priority }
+            val details = rawDetails.map { parseMark(it) }
+
+            cardReason?.apply {
+                if (preset != CardLayoutMetrics.SizePreset.COMPACT) {
+                    visibility = View.GONE
+                } else {
+                    val problem = (chips + details)
+                        .filter { it.mark.priority <= Mark.INFO.priority }
+                        .minByOrNull { it.mark.priority }
+                    val item = problem ?: details.firstOrNull() ?: CheckItem(Mark.OK, "Tudo dentro dos critérios")
+                    visibility = View.VISIBLE
+                    text = buildChecksSpannable(listOf(item), "", pal)
+                    setTextDp(this, spec.reasonDp)
+                    maxLines = spec.reasonMaxLines
+                }
+            }
+
+            cardMetrics?.apply {
+                if (preset == CardLayoutMetrics.SizePreset.COMPACT || model.secondaryMetrics.isEmpty()) {
+                    visibility = View.GONE
+                } else {
+                    visibility = View.VISIBLE
+                    text = model.secondaryMetrics.joinToString("  ·  ") { CardLayoutMetrics.keepTogether(it) }
+                    setTextDp(this, spec.metricsDp)
+                    setTextColor(pal.textSecondary)
+                    maxLines = 1
+                }
+            }
+
+            val shownChips = when (preset) {
+                CardLayoutMetrics.SizePreset.COMPACT -> emptyList()
+                CardLayoutMetrics.SizePreset.LARGE -> chips.filterNot {
+                    it.mark == Mark.OK && duplicateMetricChipRegex.containsMatchIn(it.text.trim())
+                }
+                CardLayoutMetrics.SizePreset.NORMAL -> {
+                    val problems = chips.filter { it.mark != Mark.OK }
+                    val areaItems = details.filter { it.mark == Mark.OK || it.mark == Mark.BAD || it.mark == Mark.WARN }
+                    val okCount = chips.count { it.mark == Mark.OK } + areaItems.count { it.mark == Mark.OK }
+                    val total = chips.size + areaItems.size
+                    if (okCount > 0) problems + CheckItem(Mark.OK, "$okCount/$total ok") else problems
+                }
+            }
+            cardChecks?.apply {
+                if (shownChips.isEmpty()) {
+                    visibility = View.GONE
+                } else {
+                    visibility = View.VISIBLE
+                    text = buildChecksSpannable(shownChips, "   ", pal, keepItemsIntact = true)
+                    setTextDp(this, spec.checksDp)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+            }
+
+            val cleanDetails = details.filterNot { item ->
+                RideCardBuilder.isRedundantCheckingNote(item.text)
+            }.map { item ->
+                val compactTxt = item.text
+                    .replace("Embarque:", "Emb:")
+                    .replace("Destino:", "Dest:")
+                item.copy(text = compactTxt)
+            }
+            // Preserva a ordem natural (nunca inverte Dest: acima de Emb:!)
+            val filteredDetails = when (preset) {
+                CardLayoutMetrics.SizePreset.COMPACT -> emptyList()
+                CardLayoutMetrics.SizePreset.NORMAL -> {
+                    val urgent = cleanDetails.filter { it.mark == Mark.BAD || it.mark == Mark.WARN || it.mark == Mark.LOCK }
+                    (if (urgent.isNotEmpty()) urgent else cleanDetails).take(spec.maxDetailLines.coerceAtLeast(1))
+                }
+                CardLayoutMetrics.SizePreset.LARGE -> cleanDetails.take(spec.maxDetailLines)
+            }
+            cardDetails?.let { box ->
+                box.removeAllViews()
+                if (filteredDetails.isEmpty()) {
+                    box.visibility = View.GONE
+                } else {
+                    box.visibility = View.VISIBLE
+                    filteredDetails.forEach { item ->
+                        box.addView(TextView(context).apply {
+                            text = buildChecksSpannable(listOf(item), "", pal)
+                            setTextDp(this, spec.detailDp)
+                            typeface = typefaceTextRegular
+                            maxLines = spec.detailMaxLinesPerRow
+                            ellipsize = TextUtils.TruncateAt.END
+                            setLineSpacing(dp(1).toFloat(), 1f)
+                            setPadding(0, dp(1), 0, dp(1))
+                        })
+                    }
+                }
+            }
+            showDivider = preset != CardLayoutMetrics.SizePreset.COMPACT && (shownChips.isNotEmpty() || filteredDetails.isNotEmpty())
         }
 
-        val padH = dp((14 * sf).toInt())
-        cardBody?.setPadding(padH, dp((11 * sf).toInt()), padH, dp((10 * sf).toInt()))
+        cardDivider?.apply {
+            setBackgroundColor(pal.divider)
+            visibility = if (showDivider) View.VISIBLE else View.GONE
+        }
+
+        // ---- Rodape bicolor Z3 (Local Incerto A3 com regiao de destino conhecida) ----
+        if (z3Footer != null) {
+            cardZoneFooterTopBorder?.apply {
+                visibility = View.VISIBLE
+                setBackgroundColor(z3Footer.stroke)
+            }
+            cardZoneFooterBand?.apply {
+                visibility = View.VISIBLE
+                setBackgroundColor(z3Footer.bg)
+                setPadding(dp(spec.padHDp), dp(6), dp(spec.padHDp), dp(7))
+            }
+            cardZoneFooterTitle?.apply {
+                text = "➔ DESTINO · ${model.destinationZoneName!!.uppercase()}"
+                setTextColor(z3Footer.titleText)
+                setTextDp(this, spec.alertDp.coerceIn(9.8f, 12.0f))
+            }
+            cardZoneFooterColorPill?.apply {
+                text = z3Footer.colorLabel.uppercase()
+                setTextColor(z3Footer.titleText)
+                setTextDp(this, (spec.statusDp * 0.90f).coerceIn(8.0f, 10.0f))
+                (background as? GradientDrawable)?.apply {
+                    setColor(Color.TRANSPARENT)
+                    setStroke(dp(1), z3Footer.stroke)
+                }
+            }
+            val footerAddrText = structured?.dropoff?.text?.trim()?.takeIf { it.isNotBlank() && spec.showAddressPair }
+            cardZoneFooterAddr?.apply {
+                if (footerAddrText != null) {
+                    visibility = View.VISIBLE
+                    text = footerAddrText
+                    setTextColor(z3Footer.addressText)
+                    setTextDp(this, spec.detailDp)
+                } else {
+                    visibility = View.GONE
+                }
+            }
+        } else {
+            cardZoneFooterTopBorder?.visibility = View.GONE
+            cardZoneFooterBand?.visibility = View.GONE
+        }
+
+        cardBody?.setPadding(dp(spec.padHDp), dp(spec.padTopDp), dp(spec.padHDp), dp(spec.padBottomDp))
+
+        if (sweepSnapshot != null) {
+            val sweepAccent = o1Signal?.border ?: z3Footer?.stroke ?: pal.accent
+            cardSweepOverlay?.startSweep(sweepSnapshot, sweepAccent, 420L)
+        } else if (allowSweep) {
+            cardSweepOverlay?.clear()
+        }
+        lastCardVisualKey = visualKey
+        if (quickView != null) {
+            wrapper.post { repositionQuickView(wrapper) }
+        }
     }
 
     fun showStatus(decision: Decision, message: String, autoHideMs: Long = 4500L) {
@@ -588,49 +1491,55 @@ class OverlayManager(private val context: Context) {
     }
 
     // ------------------------------------------------------------------
-    // Botao rapido grudado no card
+    // Botao ✓ rapido embutido no cabecalho (+0 dp fora do card)
     // ------------------------------------------------------------------
 
-    private fun showQuickButton(card: View, label: String, onTap: () -> Unit, autoHideMs: Long, attempt: Int = 0) {
-        if (!bannerShowing || bannerContainer !== card) return
-        if (card.height <= 0) {
-            // Card ainda nao mediu a altura (primeiro desenho): tenta de novo logo depois
-            if (attempt < 5) card.postDelayed({ showQuickButton(card, label, onTap, autoHideMs, attempt + 1) }, 100L)
+    private fun slotCenterOnScreen(wrapper: View, slot: View): Pair<Int, Int>? {
+        if (wrapper.width <= 0 || slot.width <= 0 || slot.height <= 0 || slot.visibility != View.INVISIBLE) return null
+        var xInWrapper = 0
+        var yInWrapper = 0
+        var cur: View? = slot
+        while (cur != null && cur !== wrapper) {
+            xInWrapper += cur.left
+            yInWrapper += cur.top
+            cur = cur.parent as? View
+        }
+        val screenW = context.resources.displayMetrics.widthPixels
+        val cardLeft = ((screenW - wrapper.width) / 2).coerceAtLeast(0)
+        val cardTopY = bannerParams?.y ?: dp(54)
+        return (cardLeft + xInWrapper + slot.width / 2) to (cardTopY + yInWrapper + slot.height / 2)
+    }
+
+    private fun showQuickButton(card: View, autoHideMs: Long, attempt: Int = 0) {
+        if (!bannerShowing || bannerContainer !== card || !hasActiveQuickSlot || quickConfirmedStatus != null) return
+        val slot = cardInlineCheckSlot
+        if (slot == null || card.height <= 0 || slot.width <= 0 || slot.visibility != View.INVISIBLE) {
+            if (attempt < 6) card.postDelayed({ showQuickButton(card, autoHideMs, attempt + 1) }, 60L)
             return
         }
-        quickCallback = onTap
-        val screenW = context.resources.displayMetrics.widthPixels
-        val sideMargin = ((screenW - card.width) / 2).coerceAtLeast(0)
-        val y = (bannerParams?.y ?: dp(72)) + card.height + dp(6)
-        // Botao "✓" (validar a corrida): redondo e verde. Texto longo continua como pilula.
-        val isCheck = label.trim().length <= 2
-        val view = quickView ?: TextView(context).apply {
-            typeface = if (isCheck) typefaceBold else typefaceMedium
-            textSize = if (isCheck) 24f else 13f
-            gravity = Gravity.CENTER
-            setTextColor(if (isCheck) Color.WHITE else "#DFFBEA".toColorInt())
-            if (isCheck) {
-                setPadding(0, 0, 0, 0)
-                minWidth = dp(52)
-                minHeight = dp(52)
+        val center = slotCenterOnScreen(card, slot) ?: return
+        val circlePx = dp(currentQuickCheckSizeDp).coerceAtLeast(dp(26))
+        val touchPx = maxOf(circlePx, dp(38))
+        val targetX = (center.first - touchPx / 2).coerceAtLeast(0)
+        val targetY = (center.second - touchPx / 2).coerceAtLeast(0)
+
+        val view = quickView ?: FrameLayout(context).apply {
+            val circle = TextView(context).apply {
+                text = "✓"
+                typeface = typefaceBold
+                setTextDp(this, 15f)
+                gravity = Gravity.CENTER
                 includeFontPadding = false
-            } else {
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-                minHeight = dp(36)
-            }
-            background = GradientDrawable().apply {
-                if (isCheck) {
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor("#F206C167".toColorInt())
-                    setStroke(dp(3), "#E6FFFFFF".toColorInt())
-                } else {
-                    cornerRadius = dp(18).toFloat()
-                    setColor("#E6111111".toColorInt())
-                    setStroke(dp(1), "#A606C167".toColorInt())
+                    setColor("#FF047857".toColorInt())
+                    setStroke(dp(2), if (currentQuickCheckLightBg) "#FF09090B".toColorInt() else "#F2FFFFFF".toColorInt())
                 }
+                elevation = dp(4).toFloat()
             }
-            elevation = dp(8).toFloat()
-            contentDescription = if (isCheck) "Validar esta corrida: se ela tocar de novo, o app aceita" else label
+            addView(circle, FrameLayout.LayoutParams(circlePx, circlePx, Gravity.CENTER))
+            contentDescription = "Validar esta corrida: se ela tocar de novo, o app aceita"
             setOnClickListener {
                 performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                 val cb = quickCallback
@@ -639,15 +1548,15 @@ class OverlayManager(private val context: Context) {
             }
         }.also { v ->
             val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                touchPx,
+                touchPx,
                 overlayWindowType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = sideMargin + dp(6)
-                this.y = y
+                x = targetX
+                y = targetY
             }
             try {
                 windowManager.addView(v, lp)
@@ -658,10 +1567,24 @@ class OverlayManager(private val context: Context) {
                 return
             }
         }
-        view.text = label
+        (view.getChildAt(0) as? TextView)?.let { circle ->
+            (circle.background as? GradientDrawable)?.setStroke(
+                dp(2),
+                if (currentQuickCheckLightBg) "#FF09090B".toColorInt() else "#F2FFFFFF".toColorInt()
+            )
+            val clp = circle.layoutParams
+            if (clp.width != circlePx || clp.height != circlePx) {
+                clp.width = circlePx
+                clp.height = circlePx
+                circle.layoutParams = clp
+            }
+        }
         quickParams?.let { lp ->
-            if (lp.y != y) {
-                lp.y = y
+            if (lp.x != targetX || lp.y != targetY || lp.width != touchPx || lp.height != touchPx) {
+                lp.x = targetX
+                lp.y = targetY
+                lp.width = touchPx
+                lp.height = touchPx
                 runCatching { windowManager.updateViewLayout(view, lp) }
             }
         }
@@ -670,38 +1593,61 @@ class OverlayManager(private val context: Context) {
         mainHandler.postDelayed(removeQuickRunnable, autoHideMs + 1500L)
     }
 
-    /** Troca o texto do botao rapido (ex.: "✓ Vou aceitar se tocar de novo") e some logo depois. */
-    fun confirmQuickAction(text: String, hideAfterMs: Long = 2200L) {
+    /** Troca o status do cabecalho para "✓ ACEITO SE TOCAR" sem abrir pílula fora do card. */
+    fun confirmQuickAction(text: String, @Suppress("UNUSED_PARAMETER") hideAfterMs: Long = 2200L) {
         mainHandler.post {
-            val v = quickView ?: return@post
-            v.text = text
-            if (text.trim().length > 2) {
-                // O "✓" redondo vira uma pilula com a confirmacao ("✓ Validada...")
-                v.textSize = 13f
-                v.typeface = typefaceMedium
-                v.setPadding(dp(14), dp(8), dp(14), dp(8))
-                v.minWidth = 0
-                v.minHeight = dp(36)
-                v.background = GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
-                    setColor("#F2111111".toColorInt())
-                    setStroke(dp(2), "#FF06C167".toColorInt())
-                }
-                v.setTextColor("#DFFBEA".toColorInt())
+            removeQuickView()
+            val statusTxt = if (text.contains("Aceita", ignoreCase = true) && !text.contains("tocar", ignoreCase = true)) {
+                "✓ ACEITA"
             } else {
-                (v.background as? GradientDrawable)?.setStroke(dp(3), "#FFFFFFFF".toColorInt())
+                "✓ ACEITO SE TOCAR"
             }
-            mainHandler.removeCallbacks(removeQuickRunnable)
-            mainHandler.postDelayed(removeQuickRunnable, hideAfterMs)
+            quickConfirmedStatus = statusTxt
+            hasActiveQuickSlot = false
+            cardInlineCheckSlot?.visibility = View.GONE
+            val cfg = runCatching { ConfigRepository(context).load() }.getOrNull()
+            val spec = computeCardSpec(cfg)
+            cardStatusPill?.let { pill ->
+                pill.visibility = View.VISIBLE
+                applyStatusPillStyle(
+                    pill = pill,
+                    label = statusTxt,
+                    dpSize = spec.statusDp,
+                    bgColor = "#FF047857".toColorInt(),
+                    strokeColor = "#FF6EE7B7".toColorInt(),
+                    txtColor = Color.WHITE,
+                    padH = dp(6),
+                    padV = dp(2)
+                )
+            }
         }
     }
 
-    private fun removeQuickView() {
+    private fun repositionQuickView(card: View) {
+        val v = quickView ?: return
+        val lp = quickParams ?: return
+        val slot = cardInlineCheckSlot ?: return
+        if (!bannerShowing || bannerContainer !== card || card.height <= 0) return
+        val center = slotCenterOnScreen(card, slot) ?: return
+        val newX = (center.first - lp.width / 2).coerceAtLeast(0)
+        val newY = (center.second - lp.height / 2).coerceAtLeast(0)
+        if (lp.x != newX || lp.y != newY) {
+            lp.x = newX
+            lp.y = newY
+            runCatching { windowManager.updateViewLayout(v, lp) }
+        }
+    }
+
+    private fun removeQuickWindowOnly() {
         mainHandler.removeCallbacks(removeQuickRunnable)
-        quickCallback = null
         quickView?.let { v -> runCatching { windowManager.removeView(v) } }
         quickView = null
         quickParams = null
+    }
+
+    private fun removeQuickView() {
+        removeQuickWindowOnly()
+        quickCallback = null
     }
 
     /**
@@ -725,32 +1671,69 @@ class OverlayManager(private val context: Context) {
     fun hideBanner() {
         bannerShowing = false
         bannerIsSticky = false
+        bannerIsOfferCard = false
+        bannerShownAtMs = 0L
+        bannerScreenTopPx = 0
+        bannerScreenBottomPx = 0
         mainHandler.post {
             removeQuickView()
             mainHandler.removeCallbacks(hideBannerRunnable)
             cardProgressAnimator?.cancel()
             cardProgressAnimator = null
+            cardProgressScanAnimator?.cancel()
+            cardProgressScanAnimator = null
+            cardVoiceMicAnimator?.cancel()
+            cardVoiceMicAnimator = null
+            cardSweepOverlay?.clear()
+            lastCardVisualKey = null
+            hasActiveQuickSlot = false
+            quickConfirmedStatus = null
             bannerContainer?.let { view ->
                 try {
                     windowManager.removeView(view)
                 } catch (_: Exception) {}
             }
             bannerContainer = null
+            cardContentLayout = null
+            cardSweepOverlay = null
+            cardWorseRouteBanner = null
+            cardWorseRouteBannerText = null
+            cardWorseRouteBannerTag = null
+            cardWorseRouteBannerDivider = null
+            cardZoneFooterTopBorder = null
+            cardZoneFooterBand = null
+            cardZoneFooterTitle = null
+            cardZoneFooterColorPill = null
+            cardZoneFooterAddr = null
             bannerParams = null
             cardAccentBar = null
             cardBadge = null
             cardAppChip = null
             cardTitle = null
+            cardVoiceMic = null
             cardStatusPill = null
+            cardInlineCheckSlot = null
+            cardStatusRowBelow = null
+            cardStatusPillBelow = null
             cardPriceRow = null
             cardPrice = null
             cardHourly = null
+            cardHeroMetaRow = null
+            cardPriceMeta = null
+            cardHourlyMeta = null
+            cardRejectReasonStrip = null
+            cardMetricGrid = null
+            cardGridCells = emptyList()
             cardReason = null
             cardMetrics = null
             cardFuelRow = null
             cardFuel = null
             cardProfit = null
             cardDivider = null
+            cardAlertRow = null
+            cardPickupRow = null
+            cardDropoffRow = null
+            cardCompactExtraRow = null
             cardChecks = null
             cardDetails = null
             cardBody = null
@@ -818,7 +1801,12 @@ class OverlayManager(private val context: Context) {
      */
     private val okRatioRegex = Regex("""(\d+)/(\d+) ok""")
 
-    private fun buildChecksSpannable(items: List<CheckItem>, separator: String, pal: CardPalette.Colors): CharSequence {
+    private fun buildChecksSpannable(
+        items: List<CheckItem>,
+        separator: String,
+        pal: CardPalette.Colors,
+        keepItemsIntact: Boolean = false
+    ): CharSequence {
         val sb = SpannableStringBuilder()
         items.forEachIndexed { idx, item ->
             if (idx > 0) sb.append(separator)
@@ -828,9 +1816,9 @@ class OverlayManager(private val context: Context) {
                 sb.append(item.mark.glyph)
                 sb.setSpan(ForegroundColorSpan(iconColor), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 sb.setSpan(android.text.style.TypefaceSpan(typefaceSemiBold), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.append("  ")
+                sb.append(if (keepItemsIntact) "\u00A0" else "  ")
             }
-            val body = item.text
+            val body = if (keepItemsIntact) CardLayoutMetrics.keepTogether(item.text) else item.text
             val textColor = if (item.mark == Mark.BAD) pal.badText else pal.textPrimary
             val ratio = if (item.mark == Mark.OK) okRatioRegex.matchEntire(body) else null
             if (ratio != null) {
@@ -859,6 +1847,182 @@ class OverlayManager(private val context: Context) {
                 sb.setSpan(ForegroundColorSpan(textColor), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
+        return sb
+    }
+
+    private fun slotSemanticColor(state: SlotState, pal: CardPalette.Colors, fallback: Int): Int = when (state) {
+        SlotState.OK -> pal.ok
+        SlotState.BAD -> pal.bad
+        SlotState.WARN -> pal.warn
+        SlotState.INFO -> pal.info
+        SlotState.NEUTRAL -> fallback
+    }
+
+    private fun heroPriceSpan(raw: String, state: SlotState, pal: CardPalette.Colors): CharSequence {
+        val text = raw.trim()
+        if (text.isEmpty()) return ""
+        val (glyph, color) = when (state) {
+            SlotState.BAD -> "✕ " to pal.bad
+            SlotState.WARN -> "⚠ " to pal.warn
+            else -> "" to pal.textPrimary
+        }
+        val sb = SpannableStringBuilder()
+        if (glyph.isNotEmpty()) {
+            val s = sb.length
+            sb.append(glyph)
+            sb.setSpan(RelativeSizeSpan(0.75f), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(ForegroundColorSpan(color), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(android.text.style.TypefaceSpan(typefaceSemiBold), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        sb.append(moneySpan(text, color, pal.textSecondary))
+        return sb
+    }
+
+    private fun heroHourlySpan(raw: String, state: SlotState, pal: CardPalette.Colors): CharSequence {
+        val text = raw.trim()
+        if (text.isEmpty()) return ""
+        val (glyph, color) = when (state) {
+            SlotState.OK -> "✓ " to pal.ok
+            SlotState.BAD -> "✕ " to pal.bad
+            SlotState.WARN -> "⚠ " to pal.warn
+            else -> "" to pal.accentText
+        }
+        val sb = SpannableStringBuilder()
+        if (glyph.isNotEmpty()) {
+            val s = sb.length
+            sb.append(glyph)
+            sb.setSpan(RelativeSizeSpan(0.75f), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(ForegroundColorSpan(color), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(android.text.style.TypefaceSpan(typefaceSemiBold), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        sb.append(moneySpan(text, color, pal.textSecondary))
+        return sb
+    }
+
+    private fun buildGridValueSpannable(slot: MetricSlot, pal: CardPalette.Colors): CharSequence {
+        val glyph = RideCardBuilder.glyphFor(slot.state)
+        val glyphColor = slotSemanticColor(slot.state, pal, pal.textPrimary)
+        val sb = SpannableStringBuilder()
+        if (glyph.isNotEmpty()) {
+            val s = sb.length
+            sb.append(glyph)
+            sb.setSpan(ForegroundColorSpan(glyphColor), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append("\u00A0")
+        }
+        val vs = sb.length
+        sb.append(CardLayoutMetrics.keepTogether(slot.value))
+        sb.setSpan(ForegroundColorSpan(pal.textPrimary), vs, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
+    }
+
+    private fun buildRejectReasonSpannable(headline: String, pal: CardPalette.Colors): CharSequence {
+        val sb = SpannableStringBuilder()
+        sb.append("✕")
+        sb.setSpan(ForegroundColorSpan(pal.bad), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(android.text.style.TypefaceSpan(typefaceBold), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.append("  ")
+        val ts = sb.length
+        sb.append(headline.trim())
+        sb.setSpan(ForegroundColorSpan(pal.reasonText), ts, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
+    }
+
+    private fun buildAlertSpannable(alert: AlertSlot, pal: CardPalette.Colors): CharSequence {
+        val sb = SpannableStringBuilder()
+        val glyph = alert.glyph?.takeIf { it.isNotBlank() } ?: RideCardBuilder.glyphFor(alert.state)
+        val glyphColor = slotSemanticColor(alert.state, pal, pal.textSecondary)
+        if (glyph.isNotEmpty()) {
+            val s = sb.length
+            sb.append(glyph)
+            sb.setSpan(ForegroundColorSpan(glyphColor), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(android.text.style.TypefaceSpan(typefaceSemiBold), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append("  ")
+        }
+        val body = alert.text.trim()
+        val textColor = if (alert.state == SlotState.BAD) pal.badText else pal.textPrimary
+        val colon = body.indexOf(':')
+        if (colon in 1..18) {
+            val s = sb.length
+            sb.append(body.substring(0, colon + 1))
+            sb.setSpan(ForegroundColorSpan(pal.textTertiary), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val s2 = sb.length
+            sb.append(body.substring(colon + 1))
+            sb.setSpan(ForegroundColorSpan(textColor), s2, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        } else {
+            val s = sb.length
+            sb.append(body)
+            sb.setSpan(ForegroundColorSpan(textColor), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return sb
+    }
+
+    private fun buildAddressSpannable(slot: AddressSlot, pal: CardPalette.Colors): CharSequence {
+        val sb = SpannableStringBuilder()
+        val glyph = when (slot.state) {
+            SlotState.OK -> "✓"
+            SlotState.BAD -> "✕"
+            SlotState.WARN -> "⚠"
+            SlotState.INFO -> "⇄"
+            SlotState.NEUTRAL -> "📍"
+        }
+        val glyphColor = when (slot.state) {
+            SlotState.OK -> pal.ok
+            SlotState.BAD -> pal.bad
+            SlotState.WARN -> pal.warn
+            SlotState.INFO -> pal.info
+            SlotState.NEUTRAL -> pal.textTertiary
+        }
+        val gs = sb.length
+        sb.append(glyph)
+        sb.setSpan(ForegroundColorSpan(glyphColor), gs, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(android.text.style.TypefaceSpan(typefaceSemiBold), gs, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.append("  ")
+        val ls = sb.length
+        sb.append(when (slot.label) {
+            "Emb" -> "Embarque"
+            "Dest" -> "Destino"
+            else -> slot.label
+        })
+        sb.setSpan(android.text.style.TypefaceSpan(typefaceTextBold), ls, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(ForegroundColorSpan(glyphColor), ls, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.append(" ·")
+        val ts = sb.length
+        sb.append(" ${slot.text.trim()}")
+        val textColor = if (slot.state == SlotState.BAD) pal.badText else pal.textPrimary
+        sb.setSpan(ForegroundColorSpan(textColor), ts, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
+    }
+
+    private fun compactFuelText(raw: String): String = raw
+        .replace(" de gasolina", " gas.", ignoreCase = true)
+        .replace(" de etanol", " etan.", ignoreCase = true)
+        .replace(" de energia", " elét.", ignoreCase = true)
+        .replace(" de diesel", " dies.", ignoreCase = true)
+        .replace(" de GNV", " GNV", ignoreCase = true)
+
+    private fun buildFuelSpan(rawFuel: String, fuelIcon: String, pal: CardPalette.Colors): CharSequence {
+        val sb = SpannableStringBuilder("$fuelIcon ")
+        val deIdx = rawFuel.indexOf(" de ")
+        if (deIdx >= 0) {
+            return sb.append(splitValue(rawFuel, " de ", pal.warn, pal.textTertiary, valueFirst = true))
+        }
+        val splitIdx = if (rawFuel.startsWith("R$ ")) {
+            rawFuel.indexOf(' ', startIndex = 3)
+        } else {
+            rawFuel.indexOf(' ')
+        }
+        if (splitIdx in 1 until rawFuel.length) {
+            val vs = sb.length
+            sb.append(rawFuel.substring(0, splitIdx))
+            sb.setSpan(ForegroundColorSpan(pal.warn), vs, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val ls = sb.length
+            sb.append(rawFuel.substring(splitIdx))
+            sb.setSpan(ForegroundColorSpan(pal.textTertiary), ls, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            return sb
+        }
+        val vs = sb.length
+        sb.append(rawFuel)
+        sb.setSpan(ForegroundColorSpan(pal.warn), vs, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return sb
     }
 
@@ -1113,7 +2277,7 @@ class OverlayManager(private val context: Context) {
     private fun createRideLockChip(): TextView {
         return TextView(context).apply {
             textSize = 12f
-            typeface = typefaceMedium
+            typeface = typefaceTextMedium
             setTextColor("#FDE68A".toColorInt())
             minHeight = dp(40)
             gravity = Gravity.CENTER_VERTICAL
@@ -1167,14 +2331,18 @@ class OverlayManager(private val context: Context) {
         onMarkProblem: (() -> Unit)? = null,
         onUserAction: (() -> Unit)? = null,
         onUserDismissed: (() -> Unit)? = null,
-        onAutoDismissed: (() -> Unit)? = null
+        onAutoDismissed: (() -> Unit)? = null,
+        learnPromptLabel: String? = null,
+        onSaveLearnedPlace: (() -> Unit)? = null
     ) {
         if (!canRenderOverlay()) return
 
         val showAction = {
             mainHandler.removeCallbacks(hideHeartRunnable)
             heartActionCompleted = false
+            heartLearnSaved = false
             heartSaveCallback = onSaveFavorite
+            heartLearnCallback = onSaveLearnedPlace
             heartMarkCallback = onMarkProblem
             heartUserActionCallback = onUserAction
             heartUserDismissedCallback = onUserDismissed
@@ -1197,6 +2365,14 @@ class OverlayManager(private val context: Context) {
                     "❤️ Favoritar Passageiro/Horário (Toque p/ salvar)"
                 }
                 heartTextView?.text = context.getString(R.string.card_coracao_texto, title, rideSummary)
+                heartLearnTextView?.apply {
+                    if (!learnPromptLabel.isNullOrBlank() && onSaveLearnedPlace != null) {
+                        text = learnPromptLabel
+                        visibility = View.VISIBLE
+                    } else {
+                        visibility = View.GONE
+                    }
+                }
                 heartMarkTextView?.apply {
                     text = context.getString(R.string.card_algo_deu_errado_agora_toque)
                     visibility = if (onMarkProblem != null) View.VISIBLE else View.GONE
@@ -1243,13 +2419,16 @@ class OverlayManager(private val context: Context) {
         }
         heartBannerView = null
         heartTextView = null
+        heartLearnTextView = null
         heartMarkTextView = null
         heartSaveCallback = null
+        heartLearnCallback = null
         heartMarkCallback = null
         heartUserActionCallback = null
         heartUserDismissedCallback = null
         heartAutoDismissedCallback = null
         heartActionCompleted = false
+        heartLearnSaved = false
     }
 
     fun hideAll() {
@@ -1258,19 +2437,33 @@ class OverlayManager(private val context: Context) {
         hideHeartPrompt()
     }
 
-    private fun createProfessionalCardView(): LinearLayout {
+    private fun createProfessionalCardView(): FrameLayout {
+        val outerBg = GradientDrawable().apply {
+            cornerRadius = dp(20).toFloat()
+            setColor(Color.TRANSPARENT)
+        }
+        val wrapper = FrameLayout(context).apply {
+            background = outerBg
+            elevation = dp(12).toFloat()
+            clipToOutline = true
+        }
+
         val bg = GradientDrawable().apply {
             cornerRadius = dp(20).toFloat()
-            setColor("#F2201F1D".toColorInt())
+            setColor("#FF201F1D".toColorInt())
             setStroke(dp(1), "#5957DB9D".toColorInt())
         }
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = bg
-            elevation = dp(12).toFloat()
             clipToOutline = true
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
         }
+        cardContentLayout = root
 
         val middleRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1281,13 +2474,13 @@ class OverlayManager(private val context: Context) {
         }
 
         val accentBar = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(4), LinearLayout.LayoutParams.MATCH_PARENT)
+            layoutParams = LinearLayout.LayoutParams(dp(6), LinearLayout.LayoutParams.MATCH_PARENT)
         }
         cardAccentBar = accentBar
 
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(11), dp(14), dp(10))
+            setPadding(dp(13), dp(8), dp(13), dp(7))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         cardBody = body
@@ -1297,7 +2490,7 @@ class OverlayManager(private val context: Context) {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(topDp) }
 
-        // Linha 1: simbolo + titulo + chip do app + (espaco) + pilula de status
+        // Linha 1: [simbolo] [chip do app] [titulo flexivel] [mic] [pilula de status] [slot ✓]
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1308,56 +2501,97 @@ class OverlayManager(private val context: Context) {
             typeface = Typeface.DEFAULT_BOLD
             includeFontPadding = false
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(6) }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+        val appChip = TextView(context).apply {
+            typeface = typefaceTextBold
+            maxLines = 1
+            includeFontPadding = false
+            setPadding(dp(5), dp(1), dp(5), dp(1))
+            background = GradientDrawable().apply { cornerRadius = dp(5).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) }
+        }
         val titleView = TextView(context).apply {
-            typeface = typefaceSemiBold
+            typeface = typefaceTextSemiBold
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        }
+        val voiceMic = android.widget.ImageView(context).apply {
+            setImageResource(R.drawable.v7_ic_mic)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(5) }
+            visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val statusPill = TextView(context).apply {
+            typeface = typefaceTextBold
+            letterSpacing = 0.04f
+            maxLines = 1
+            includeFontPadding = false
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = GradientDrawable().apply { cornerRadius = dp(99).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(5) }
+        }
+        val inlineSlot = View(context).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(5) }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val statusRowBelow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            layoutParams = rowParams(3)
+        }
+        val statusPillBelow = TextView(context).apply {
+            typeface = typefaceTextBold
+            letterSpacing = 0.04f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = GradientDrawable().apply { cornerRadius = dp(99).toFloat() }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        val appChip = TextView(context).apply {
-            typeface = typefaceBold
-            setPadding(dp(6), dp(1), dp(6), dp(1))
-            background = GradientDrawable().apply { cornerRadius = dp(5).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(8) }
-        }
-        val spacer = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-        }
-        val statusPill = TextView(context).apply {
-            typeface = typefaceBold
-            letterSpacing = 0.04f
-            maxLines = 1
-            setPadding(dp(8), dp(2), dp(8), dp(2))
-            background = GradientDrawable().apply { cornerRadius = dp(99).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(8) }
-        }
+        statusRowBelow.addView(statusPillBelow)
+
         cardBadge = badge
         cardTitle = titleView
         cardAppChip = appChip
+        cardVoiceMic = voiceMic
         cardStatusPill = statusPill
+        cardInlineCheckSlot = inlineSlot
+        cardStatusRowBelow = statusRowBelow
+        cardStatusPillBelow = statusPillBelow
         headerRow.addView(badge)
-        headerRow.addView(titleView)
         headerRow.addView(appChip)
-        headerRow.addView(spacer)
+        headerRow.addView(titleView)
+        headerRow.addView(voiceMic)
         headerRow.addView(statusPill)
+        headerRow.addView(inlineSlot)
 
         // Linha 2: valor da corrida (esquerda) + R$/h (direita), alinhados pela base
         val priceRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             isBaselineAligned = true
-            layoutParams = rowParams(6)
+            layoutParams = rowParams(4)
         }
         val priceView = TextView(context).apply {
             typeface = typefaceSemiBold
@@ -1374,6 +2608,10 @@ class OverlayManager(private val context: Context) {
             includeFontPadding = false
             maxLines = 1
             gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
         }
         cardPriceRow = priceRow
         cardPrice = priceView
@@ -1381,28 +2619,125 @@ class OverlayManager(private val context: Context) {
         priceRow.addView(priceView)
         priceRow.addView(hourlyView)
 
-        // Linha 3 (so no Compacto): o motivo principal em uma linha
-        val reasonView = TextView(context).apply {
-            typeface = typefaceRegular
+        // Sub-linha condicional do Hero (limites/avisos do Preco e do R$/h)
+        val heroMetaRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            layoutParams = rowParams(1)
+        }
+        val priceMetaView = TextView(context).apply {
+            typeface = typefaceTextMedium
+            includeFontPadding = false
+            maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            layoutParams = rowParams(6)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val hourlyMetaView = TextView(context).apply {
+            typeface = typefaceTextMedium
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        }
+        cardHeroMetaRow = heroMetaRow
+        cardPriceMeta = priceMetaView
+        cardHourlyMeta = hourlyMetaView
+        heroMetaRow.addView(priceMetaView)
+        heroMetaRow.addView(hourlyMetaView)
+
+        // Faixa "Motivo em Destaque" (Proposta A — visivel somente no card de recusa)
+        val rejectReasonStrip = TextView(context).apply {
+            typeface = typefaceTextBold
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat() }
+            visibility = View.GONE
+            layoutParams = rowParams(4)
+        }
+        cardRejectReasonStrip = rejectReasonStrip
+
+        // Faixa 3: Grade Fixa 4 Colunas (R$/km | Total/Paradas | Emb km | Nota ★)
+        val metricGrid = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+            visibility = View.GONE
+            layoutParams = rowParams(4)
+        }
+        val cells = (0 until 4).map { idx ->
+            val cellBox = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(4), dp(3), dp(4), dp(3))
+                background = GradientDrawable().apply { cornerRadius = dp(8).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    if (idx < 3) marginEnd = dp(3)
+                }
+            }
+            val valTv = TextView(context).apply {
+                typeface = typefaceSemiBold
+                fontFeatureSettings = "tnum"
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = null
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            val subTv = TextView(context).apply {
+                typeface = typefaceTextRegular
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = null
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(1) }
+            }
+            cellBox.addView(valTv)
+            cellBox.addView(subTv)
+            metricGrid.addView(cellBox)
+            GridCellViews(cellBox, valTv, subTv)
+        }
+        cardMetricGrid = metricGrid
+        cardGridCells = cells
+
+        // Linha 3 (legado Compacto): o motivo principal em 1 linha
+        val reasonView = TextView(context).apply {
+            typeface = typefaceTextRegular
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = rowParams(4)
         }
         cardReason = reasonView
 
-        // Linha 3: metricas secundarias
+        // Linha 3 (legado): metricas secundarias
         val metricsView = TextView(context).apply {
             typeface = typefaceRegular
             fontFeatureSettings = "tnum"
             ellipsize = TextUtils.TruncateAt.END
-            layoutParams = rowParams(6)
+            layoutParams = rowParams(4)
         }
         cardMetrics = metricsView
 
-        // Linha 4: combustivel (esq.) + lucro (dir.)
+        // Faixa 4: combustivel (esq.) + lucro (dir.) — sempre 1 linha
         val fuelRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = rowParams(4)
+            layoutParams = rowParams(3)
         }
         val fuelView = TextView(context).apply {
             typeface = typefaceMedium
@@ -1415,6 +2750,7 @@ class OverlayManager(private val context: Context) {
             typeface = typefaceMedium
             fontFeatureSettings = "tnum"
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.END
         }
         cardFuelRow = fuelRow
@@ -1423,40 +2759,85 @@ class OverlayManager(private val context: Context) {
         fuelRow.addView(fuelView)
         fuelRow.addView(profitView)
 
-        // Divisor + chips do checklist + linhas de detalhe
+        // Divisor + Faixa 5 (Alerta dedicado) + Faixa 6 (Emb em cima, Dest embaixo) + Compacto extra + Legado
         val divider = View(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(1)
-            ).apply { topMargin = dp(8); bottomMargin = dp(6) }
+            ).apply { topMargin = dp(3); bottomMargin = dp(3) }
+        }
+        val alertRow = TextView(context).apply {
+            typeface = typefaceTextMedium
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(1), 0, dp(1))
+            visibility = View.GONE
+            layoutParams = rowParams(0)
+        }
+        val pickupRow = TextView(context).apply {
+            typeface = typefaceTextRegular
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(1), 0, dp(1))
+            visibility = View.GONE
+            layoutParams = rowParams(0)
+        }
+        val dropoffRow = TextView(context).apply {
+            typeface = typefaceTextRegular
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(1), 0, dp(1))
+            visibility = View.GONE
+            layoutParams = rowParams(0)
+        }
+        val compactExtraRow = TextView(context).apply {
+            typeface = typefaceTextRegular
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(1), 0, 0)
+            visibility = View.GONE
+            layoutParams = rowParams(3)
         }
         val checksView = TextView(context).apply {
-            typeface = typefaceRegular
-            setLineSpacing(dp(2).toFloat(), 1f)
-            setPadding(0, 0, 0, dp(3))
+            typeface = typefaceTextRegular
+            setLineSpacing(dp(1).toFloat(), 1f)
+            setPadding(0, 0, 0, dp(2))
         }
         val detailsBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = rowParams(2)
+            layoutParams = rowParams(1)
         }
         cardDivider = divider
+        cardAlertRow = alertRow
+        cardPickupRow = pickupRow
+        cardDropoffRow = dropoffRow
+        cardCompactExtraRow = compactExtraRow
         cardChecks = checksView
         cardDetails = detailsBox
 
         body.addView(headerRow)
+        body.addView(statusRowBelow)
+        body.addView(rejectReasonStrip)
         body.addView(priceRow)
+        body.addView(heroMetaRow)
+        body.addView(metricGrid)
         body.addView(reasonView)
         body.addView(metricsView)
         body.addView(fuelRow)
         body.addView(divider)
+        body.addView(alertRow)
+        body.addView(pickupRow)
+        body.addView(dropoffRow)
+        body.addView(compactExtraRow)
         body.addView(checksView)
         body.addView(detailsBox)
 
         middleRow.addView(accentBar)
         middleRow.addView(body)
 
-        // Barra de tempo restante: trilho discreto + preenchimento na cor da decisao
+        // Barra de tempo restante / varredura pre-rota: trilho discreto + preenchimento na cor da decisao
         val progressFrame = FrameLayout(context).apply {
+            clipChildren = true
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3))
         }
         val track = View(context).apply {
@@ -1467,12 +2848,131 @@ class OverlayManager(private val context: Context) {
         }
         progressFrame.addView(track)
         progressFrame.addView(progress)
-        cardProgressTrack = track
+        cardProgressTrack = progressFrame
         cardProgress = progress
 
+        // Tarja superior O1 (Sinal Obra: Preto + Amarelo) — visivel somente em Trajeto Real Pior
+        val worseRouteBanner = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val worseRouteBannerText = TextView(context).apply {
+            typeface = typefaceTextBold
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val worseRouteBannerTag = TextView(context).apply {
+            typeface = typefaceTextBold
+            letterSpacing = 0.04f
+            maxLines = 1
+            includeFontPadding = false
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            background = GradientDrawable().apply { cornerRadius = dp(99).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
+        }
+        worseRouteBanner.addView(worseRouteBannerText)
+        worseRouteBanner.addView(worseRouteBannerTag)
+        val worseRouteBannerDivider = View(context).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
+        }
+        cardWorseRouteBanner = worseRouteBanner
+        cardWorseRouteBannerText = worseRouteBannerText
+        cardWorseRouteBannerTag = worseRouteBannerTag
+        cardWorseRouteBannerDivider = worseRouteBannerDivider
+
+        // Rodape bicolor Z3 (Local Incerto A3 com regiao de destino conhecida)
+        val zoneFooterTopBorder = View(context).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
+        }
+        val zoneFooterBand = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(6), dp(12), dp(7))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val zoneFooterHeaderRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val zoneFooterTitle = TextView(context).apply {
+            typeface = typefaceTextBold
+            letterSpacing = 0.03f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val zoneFooterColorPill = TextView(context).apply {
+            typeface = typefaceTextBold
+            maxLines = 1
+            includeFontPadding = false
+            setPadding(dp(5), dp(1), dp(5), dp(1))
+            background = GradientDrawable().apply { cornerRadius = dp(4).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
+        }
+        val zoneFooterAddr = TextView(context).apply {
+            typeface = typefaceTextSemiBold
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
+        }
+        zoneFooterHeaderRow.addView(zoneFooterTitle)
+        zoneFooterHeaderRow.addView(zoneFooterColorPill)
+        zoneFooterBand.addView(zoneFooterHeaderRow)
+        zoneFooterBand.addView(zoneFooterAddr)
+        cardZoneFooterTopBorder = zoneFooterTopBorder
+        cardZoneFooterBand = zoneFooterBand
+        cardZoneFooterTitle = zoneFooterTitle
+        cardZoneFooterColorPill = zoneFooterColorPill
+        cardZoneFooterAddr = zoneFooterAddr
+
+        root.addView(worseRouteBanner)
+        root.addView(worseRouteBannerDivider)
         root.addView(middleRow)
+        root.addView(zoneFooterTopBorder)
+        root.addView(zoneFooterBand)
         root.addView(progressFrame)
-        return root
+
+        val sweep = CardSweepOverlayView(context, root).apply {
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        cardSweepOverlay = sweep
+
+        wrapper.addView(root)
+        wrapper.addView(sweep)
+        return wrapper
     }
 
     /**
@@ -1492,7 +2992,7 @@ class OverlayManager(private val context: Context) {
             minHeight = fdp(44)
             setTextColor(Color.WHITE)
             textSize = 14f * floatingScale
-            typeface = typefaceBold
+            typeface = typefaceTextBold
             letterSpacing = 0.04f
             background = ringedPillBackground("#F2111111".toColorInt(), "#B8FFFFFF".toColorInt(), 24)
             setPadding(fdp(10), 0, fdp(10), 0)
@@ -1603,6 +3103,8 @@ class OverlayManager(private val context: Context) {
     }
 
     private fun createHeartPromptView(): LinearLayout {
+        val spec = computeCardSpec(null)
+        val promptDp = (13.2f * spec.textScale).coerceIn(11.5f, 15.0f)
         val bg = GradientDrawable().apply {
             cornerRadius = dp(18).toFloat()
             setColor("#F522211F".toColorInt())
@@ -1612,8 +3114,10 @@ class OverlayManager(private val context: Context) {
         // Dois botoes separados + fechar (X): evita tocar em Favoritar por engano ao tentar marcar bug na moto
         val txt = TextView(context).apply {
             setTextColor("#FCE4EC".toColorInt())
-            textSize = 13.5f
-            typeface = typefaceSemiBold
+            setTextDp(this, promptDp)
+            typeface = typefaceTextSemiBold
+            maxLines = 4
+            ellipsize = TextUtils.TruncateAt.END
             setLineSpacing(dp(2).toFloat(), 1f)
             minHeight = dp(44)
             gravity = Gravity.CENTER_VERTICAL
@@ -1645,7 +3149,7 @@ class OverlayManager(private val context: Context) {
             text = "✕"
             contentDescription = "Fechar aviso"
             setTextColor("#E0DBD3".toColorInt())
-            textSize = 15f
+            setTextDp(this, 15f)
             typeface = typefaceBold
             gravity = Gravity.CENTER
             minWidth = dp(44)
@@ -1678,11 +3182,42 @@ class OverlayManager(private val context: Context) {
             addView(closeBtn)
         }
 
+        val learnView = TextView(context).apply {
+            setTextColor("#B2F5EA".toColorInt())
+            setTextDp(this, promptDp)
+            typeface = typefaceTextSemiBold
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            minHeight = dp(44)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor("#2E14B8A6".toColorInt())
+                setStroke(dp(1), "#6614B8A6".toColorInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+            setOnClickListener {
+                if (heartLearnSaved) return@setOnClickListener
+                heartLearnSaved = true
+                performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                heartLearnCallback?.invoke()
+                text = "✓ Local exato salvo no seu mapa!"
+            }
+        }
+        heartLearnTextView = learnView
+
         val markView = TextView(context).apply {
             text = context.getString(R.string.card_algo_deu_errado_agora_toque_2)
             setTextColor("#FFE0B2".toColorInt())
-            textSize = 13.5f
-            typeface = typefaceSemiBold
+            setTextDp(this, promptDp)
+            typeface = typefaceTextSemiBold
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
             minHeight = dp(44)
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -1715,23 +3250,38 @@ class OverlayManager(private val context: Context) {
             background = bg
             elevation = dp(12).toFloat()
             addView(topRow)
+            addView(learnView)
             addView(markView)
         }
     }
 
-    private fun createBannerLayoutParams(): WindowManager.LayoutParams {
-        val maxCardWidth = (context.resources.displayMetrics.widthPixels * 0.94f).toInt()
+    private fun createBannerLayoutParams(
+        anchorMode: CardLayoutMetrics.AnchorMode = CardLayoutMetrics.AnchorMode.BELOW_TOP_X
+    ): WindowManager.LayoutParams {
+        val cfg = runCatching { ConfigRepository(context).load() }.getOrNull()
+        val spec = computeCardSpec(cfg, anchorMode)
+        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val maxCardWidth = (spec.cardWidthDp * density).roundToInt()
+        // Android 17 (API 37) força alpha=0.80 em TYPE_APPLICATION_OVERLAY (type=2038) com FLAG_NOT_TOUCHABLE.
+        // No servico real usamos TYPE_ACCESSIBILITY_OVERLAY (mantem passthrough de toque p/ 99/Uber);
+        // no preview (MainActivity / Simulador), omitimos FLAG_NOT_TOUCHABLE para garantir 100% opacidade.
+        val flags = if (context is AccessibilityService) {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        }
         return WindowManager.LayoutParams(
             maxCardWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            flags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(72)
+            y = dp(spec.topOffsetDp)
         }
     }
 
@@ -1750,7 +3300,9 @@ class OverlayManager(private val context: Context) {
     }
 
     private fun createHeartLayoutParams(): WindowManager.LayoutParams {
-        val cardWidth = (context.resources.displayMetrics.widthPixels * 0.92f).toInt()
+        val spec = computeCardSpec(null)
+        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val cardWidth = (spec.cardWidthDp * density).roundToInt()
         return WindowManager.LayoutParams(
             cardWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1759,7 +3311,7 @@ class OverlayManager(private val context: Context) {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(150)
+            y = dp(spec.topOffsetDp + 64)
         }
     }
 

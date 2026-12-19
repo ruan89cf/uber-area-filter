@@ -6,78 +6,78 @@
     <!-- Escala do Material com a Inter -->
     <style name="TextAppearance.Filtro.M3.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="fontFamily">@font/comfortaa_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
     <style name="TextAppearance.Filtro.M3.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="fontFamily">@font/comfortaa_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:letterSpacing">-0.015</item>
     </style>
     <style name="TextAppearance.Filtro.M3.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="fontFamily">@font/comfortaa_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:letterSpacing">-0.01</item>
     </style>
     <style name="TextAppearance.Filtro.M3.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_bold</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="fontFamily">@font/comfortaa_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:letterSpacing">-0.01</item>
     </style>
     <style name="TextAppearance.Filtro.M3.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_semibold</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/comfortaa_semibold</item>
+        <item name="android:fontFamily">@font/comfortaa_semibold</item>
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="TextAppearance.Filtro.M3.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_semibold</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/comfortaa_semibold</item>
+        <item name="android:fontFamily">@font/comfortaa_semibold</item>
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="TextAppearance.Filtro.M3.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
-        <item name="fontFamily">@font/inter</item>
-        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/comfortaa</item>
+        <item name="android:fontFamily">@font/comfortaa</item>
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="TextAppearance.Filtro.M3.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
-        <item name="fontFamily">@font/inter</item>
-        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/comfortaa</item>
+        <item name="android:fontFamily">@font/comfortaa</item>
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="TextAppearance.Filtro.M3.BodySmall" parent="TextAppearance.Material3.BodySmall">
-        <item name="fontFamily">@font/inter</item>
-        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/comfortaa</item>
+        <item name="android:fontFamily">@font/comfortaa</item>
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="TextAppearance.Filtro.M3.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_semibold</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/comfortaa_semibold</item>
+        <item name="android:fontFamily">@font/comfortaa_semibold</item>
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="TextAppearance.Filtro.M3.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_semibold</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/comfortaa_semibold</item>
+        <item name="android:fontFamily">@font/comfortaa_semibold</item>
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="TextAppearance.Filtro.M3.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_semibold</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/comfortaa_semibold</item>
+        <item name="android:fontFamily">@font/comfortaa_semibold</item>
         <item name="android:letterSpacing">0</item>
     </style>
 
     <!-- Titulo grande do topo de cada tela -->
     <style name="TextAppearance.Filtro.PageTitle" parent="TextAppearance.Material3.HeadlineMedium">
         <item name="android:textStyle">bold</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">24sp</item>
         <item name="android:letterSpacing">-0.02</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
@@ -85,7 +85,7 @@
 
     <style name="TextAppearance.Filtro.Headline" parent="TextAppearance.Material3.HeadlineSmall">
         <item name="android:textStyle">bold</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">23sp</item>
         <item name="android:letterSpacing">-0.015</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
@@ -94,7 +94,7 @@
     <!-- Titulo de secao -->
     <style name="TextAppearance.Filtro.SectionTitle" parent="TextAppearance.Material3.TitleMedium">
         <item name="android:textStyle">bold</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">17sp</item>
         <item name="android:letterSpacing">-0.01</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
@@ -102,14 +102,14 @@
 
     <style name="TextAppearance.Filtro.ItemTitle" parent="TextAppearance.Material3.TitleMedium">
         <item name="android:textStyle">bold</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="android:fontFamily">@font/comfortaa_semibold</item>
         <item name="android:textSize">16sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
 
     <style name="TextAppearance.Filtro.Body" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:fontFamily">@font/comfortaa</item>
         <item name="android:textSize">14.5sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:lineSpacingExtra">3dp</item>
@@ -117,7 +117,7 @@
     </style>
 
     <style name="TextAppearance.Filtro.Caption" parent="TextAppearance.Material3.BodySmall">
-        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:fontFamily">@font/comfortaa_medium</item>
         <item name="android:textSize">13.5sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:lineSpacingExtra">2dp</item>
@@ -126,7 +126,7 @@
 
     <!-- Nome de cada opcao -->
     <style name="TextAppearance.Filtro.SwitchLabel" parent="TextAppearance.Material3.BodyLarge">
-        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:fontFamily">@font/comfortaa_medium</item>
         <item name="android:textSize">15sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
@@ -143,8 +143,8 @@
 
     <style name="TextAppearance.Filtro.Button" parent="TextAppearance.Material3.LabelLarge">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_semibold</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/comfortaa_semibold</item>
+        <item name="android:fontFamily">@font/comfortaa_semibold</item>
         <item name="android:textSize">15sp</item>
         <item name="android:letterSpacing">0</item>
     </style>
@@ -263,7 +263,7 @@
 
     <!-- Frase curta no topo do cartao: o que a secao resolve -->
     <style name="Widget.Filtro.CardIntro" parent="">
-        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:fontFamily">@font/comfortaa_medium</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginBottom">6dp</item>
@@ -288,7 +288,7 @@
         <item name="android:paddingStart">24dp</item>
         <item name="android:paddingEnd">24dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Filtro.Button</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">15sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="shapeAppearance">@style/ShapeAppearance.Filtro.Full</item>
@@ -304,7 +304,7 @@
         <item name="android:paddingStart">20dp</item>
         <item name="android:paddingEnd">20dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Filtro.Button</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">14.5sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textColor">@color/fi_btn_tonal_text</item>
@@ -320,7 +320,7 @@
         <item name="android:paddingStart">18dp</item>
         <item name="android:paddingEnd">18dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Filtro.Button</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">14.5sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
@@ -333,7 +333,7 @@
     <style name="Widget.Filtro.Button.Text" parent="Widget.Material3.Button.TextButton">
         <item name="android:minHeight">44dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Filtro.Button</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">14.5sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="shapeAppearance">@style/ShapeAppearance.Filtro.Full</item>
@@ -344,7 +344,7 @@
         <item name="android:insetTop">2dp</item>
         <item name="android:insetBottom">2dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Filtro.Button</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">14.5sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textColor">#FFFFFF</item>
@@ -359,7 +359,7 @@
         <item name="android:paddingStart">8dp</item>
         <item name="android:paddingEnd">8dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Filtro.Button</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textColor">@color/fi_segment_text</item>
@@ -377,7 +377,7 @@
         <item name="android:paddingStart">14dp</item>
         <item name="android:paddingEnd">16dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Filtro.Button</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">13.5sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textColor">@color/fi_btn_tonal_text</item>
@@ -412,7 +412,7 @@
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Filtro.Button</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:textSize">14sp</item>
         <item name="iconSize">18dp</item>
         <item name="shapeAppearance">@style/ShapeAppearance.Filtro.Full</item>
@@ -425,7 +425,7 @@
         <item name="android:layout_weight">1</item>
         <item name="android:gravity">center</item>
         <item name="android:textSize">14sp</item>
-        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:fontFamily">@font/comfortaa_bold</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
@@ -441,7 +441,7 @@
 
     <!-- Linha de opcao do painel: texto a esquerda, chave a direita -->
     <style name="Widget.Filtro.Switch" parent="Widget.Filtro.Switch.Base">
-        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:fontFamily">@font/comfortaa_medium</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:minHeight">54dp</item>
@@ -453,7 +453,7 @@
     </style>
 
     <style name="Widget.Filtro.Radio" parent="Widget.Material3.CompoundButton.RadioButton">
-        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:fontFamily">@font/comfortaa_medium</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:minHeight">48dp</item>
@@ -495,8 +495,8 @@
 
     <style name="TextAppearance.Filtro.NavLabel" parent="TextAppearance.Material3.LabelLarge">
         <item name="android:textStyle">bold</item>
-        <item name="fontFamily">@font/inter_semibold</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/comfortaa_semibold</item>
+        <item name="android:fontFamily">@font/comfortaa_semibold</item>
         <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0</item>
     </style>
@@ -547,7 +547,7 @@
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
         <item name="android:textAppearance">@style/TextAppearance.Filtro.NavLabel</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="android:fontFamily">@font/comfortaa_semibold</item>
         <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textColor">?attr/colorOnSecondaryContainer</item>
@@ -591,6 +591,16 @@
         <item name="cornerSizeTopRight">28dp</item>
         <item name="cornerSizeBottomLeft">0dp</item>
         <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+    <!-- Folhas do V7: fundo transparente; o conteudo desenha o cartao com cantos de 26dp (V7Sheet) -->
+    <style name="ThemeOverlay.Filtro.V7Sheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Filtro.V7Sheet</item>
+        <item name="android:navigationBarColor">@color/v7_card</item>
+    </style>
+    <style name="Widget.Filtro.V7Sheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">@android:color/transparent</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Filtro.Sheet</item>
     </style>
 
     <style name="ThemeOverlay.Filtro.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">

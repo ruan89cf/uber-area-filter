@@ -9,9 +9,12 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.ligeirinho.filtrocorridas.account.AccountGate
 import com.ligeirinho.filtrocorridas.account.AccountStore
+import com.ligeirinho.filtrocorridas.account.ReferralApi
+import com.ligeirinho.filtrocorridas.account.ReferralPrefs
 import com.ligeirinho.filtrocorridas.account.SyncManager
 import com.ligeirinho.filtrocorridas.account.UpdateManager
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import com.ligeirinho.filtrocorridas.util.suspendRunCatching
 import androidx.core.net.toUri
 import androidx.core.content.edit
@@ -64,17 +67,71 @@ object AccountDialogs {
         runCatching { activity.startActivity(market) }.onFailure { runCatching { activity.startActivity(web) } }
     }
 
+    /** Monta a mensagem de compartilhamento com link oficial da Play Store + codigo de indicacao. */
+    fun buildReferralShareMessage(packageName: String, code: String?, playShareUrl: String? = null): String {
+        val clean = ReferralPrefs.sanitizeCode(code)
+        val link = playShareUrl?.takeIf { it.isNotBlank() && it.contains("play.google.com") }
+            ?: ReferralPrefs.buildPlayShareUrl(packageName, clean)
+        return if (clean.isNotEmpty()) {
+            "Ligeirinho: $link\n\nCódigo: $clean — ganhe +3 dias extras no teste!"
+        } else {
+            "Ligeirinho: $link"
+        }
+    }
+
+    /** Compartilha link de indicacao (por WhatsApp ou menu geral do Android). */
+    fun shareReferralText(
+        activity: AppCompatActivity,
+        codeOverride: String? = null,
+        playUrlOverride: String? = null,
+        preferWhatsApp: Boolean = false
+    ) {
+        val cachedCode = codeOverride?.takeIf { it.isNotBlank() } ?: ReferralPrefs.cachedMyCode(activity)
+        val cachedUrl = playUrlOverride?.takeIf { it.isNotBlank() } ?: ReferralPrefs.cachedPlayShareUrl(activity)
+        if (!cachedCode.isNullOrBlank() || !AccountGate.hasSession(activity)) {
+            launchShareText(activity, buildReferralShareMessage(activity.packageName, cachedCode, cachedUrl), preferWhatsApp)
+            return
+        }
+        activity.lifecycleScope.launch {
+            val fetched = withTimeoutOrNull(3_000L) {
+                suspendRunCatching { ReferralApi.fetchReferralMe(activity) }.getOrNull()?.data
+            }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            val code = fetched?.code ?: ReferralPrefs.cachedMyCode(activity)
+            val url = fetched?.playShareUrl ?: ReferralPrefs.cachedPlayShareUrl(activity)
+            launchShareText(activity, buildReferralShareMessage(activity.packageName, code, url), preferWhatsApp)
+        }
+    }
+
+    private fun launchShareText(activity: AppCompatActivity, text: String, preferWhatsApp: Boolean) {
+        val base = android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, text)
+        if (preferWhatsApp) {
+            val wa = android.content.Intent(base).setPackage("com.whatsapp")
+            val waBiz = android.content.Intent(base).setPackage("com.whatsapp.w4b")
+            val opened = runCatching { activity.startActivity(wa); true }.getOrDefault(false) ||
+                runCatching { activity.startActivity(waBiz); true }.getOrDefault(false)
+            if (opened) return
+        }
+        runCatching {
+            activity.startActivity(android.content.Intent.createChooser(base, "Indicar o Ligeirinho"))
+        }
+    }
+
     fun shareAppFile(activity: AppCompatActivity) {
-        // Versao da loja: manda o link da Google Play, nao o arquivo
+        // Versao da loja: manda o link oficial da Google Play com referrer + codigo de indicacao
         if (com.ligeirinho.filtrocorridas.BuildConfig.IS_PLAY) {
-            val link = "https://play.google.com/store/apps/details?id=${activity.packageName}"
-            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(android.content.Intent.EXTRA_TEXT, "Ligeirinho: $link")
-            runCatching { activity.startActivity(android.content.Intent.createChooser(send, "Indicar o app")) }
+            shareReferralText(activity)
             return
         }
         toast(activity, "Preparando o arquivo…")
         activity.lifecycleScope.launch {
+            val cachedCode = ReferralPrefs.cachedMyCode(activity) ?: if (AccountGate.hasSession(activity)) {
+                withTimeoutOrNull(2_500L) {
+                    suspendRunCatching { ReferralApi.fetchReferralMe(activity) }.getOrNull()?.data?.code
+                }
+            } else null
             val file = suspendRunCatching {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val dir = java.io.File(activity.cacheDir, "compartilhar").apply { mkdirs() }
@@ -88,15 +145,21 @@ object AccountDialogs {
                 toast(activity, "Não consegui preparar o arquivo")
                 return@launch
             }
+            val cleanCode = ReferralPrefs.sanitizeCode(cachedCode)
+            val playLink = ReferralPrefs.cachedPlayShareUrl(activity)
+                ?: ReferralPrefs.buildPlayShareUrl(activity.packageName, cleanCode)
+            val shareMsg = if (cleanCode.isNotEmpty()) {
+                "Ligeirinho ${com.ligeirinho.filtrocorridas.BuildConfig.VERSION_NAME}: abra este arquivo e permita instalar " +
+                    "(ou baixe na Google Play: $playLink).\n\nCódigo: $cleanCode — ganhe +3 dias extras no teste!"
+            } else {
+                "Ligeirinho ${com.ligeirinho.filtrocorridas.BuildConfig.VERSION_NAME}: abra este arquivo e permita instalar. " +
+                    "Depois crie sua conta no app."
+            }
             val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.arquivos", file)
             val send = android.content.Intent(android.content.Intent.ACTION_SEND)
                 .setType("application/vnd.android.package-archive")
                 .putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                .putExtra(
-                    android.content.Intent.EXTRA_TEXT,
-                    "Ligeirinho ${com.ligeirinho.filtrocorridas.BuildConfig.VERSION_NAME}: abra este arquivo e permita instalar. " +
-                        "Depois crie sua conta no app."
-                )
+                .putExtra(android.content.Intent.EXTRA_TEXT, shareMsg)
                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             runCatching {
                 activity.startActivity(android.content.Intent.createChooser(send, "Enviar o Ligeirinho"))

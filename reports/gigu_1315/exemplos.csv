@@ -1,0 +1,9 @@
+origem,valor_brl,distancia_km,minutos,brl_km,brl_h,nota,paradas_exibidas
+demo_uber,20.21,11.7,23,1.73,52.72,4.92,1
+demo_uber,14.72,3.4,9,4.33,98.13,4.87,0
+demo_uber,24.57,11.8,32,2.08,46.07,4.97,0
+demo_uber,12.19,7.4,20,1.65,36.57,4.90,2
+demo_uber,24.19,9,34,2.69,42.69,4.93,0
+demo_uber,30.58,12.3,40,2.49,45.87,4.56,0
+demo_uber,42.11,25.7,52,1.64,48.59,4.87,0
+demo_uber,16.13,9,23,1.79,42.08,4.86,0

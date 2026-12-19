@@ -1,6 +1,80 @@
 # Design visual
 
+## V9 (30/11/2026): Ajustes em Hub com Meu perfil no topo
+
+- **Ajustes** (`ui/V7Ajustes.kt`, aprovada no esboço `design/prototipo_v9_ajustes.html` — Opção 1): substitui as 4 sub-abas
+  horizontais por um Hub limpo com o cartão do **Meu perfil** em destaque logo no topo (avatar, nome, e-mail, selo do plano
+  com borda de alerta se vencer/acabar, faixa com veículo + último sync real de `SyncManager.lastSyncAt` e "Ver perfil").
+- **Categorias com resumos ao vivo:**
+  - *Filtro e corridas:* **Propostas**, **Combustível e consumo** (separado do antigo paredão de Motor) e **Apps e automático**
+    (Apps de corrida, 99 e Uber juntos e Ações automáticas).
+  - *Visual e card:* chave direta de **Modo escuro** (1 toque) e **Botão flutuante e card**.
+  - *App e suporte:* **Assistente de permissões** (com badge quando falta ajuste), **Novidades**, **Voltar à configuração padrão**
+    e **Diagnóstico** (em sub-tela separada).
+- **Navegação:** cada categoria abre sub-tela com botão `← Ajustes`; o botão/gesto Voltar do Android e tocar de novo na aba
+  Ajustes voltam ao Hub (`V7Render.kt`, `SectionTabsLayout.kt`). Os atalhos de Operar continuam entrando direto em Propostas
+  e Apps e automático.
+
+## V8 (30/11/2026): Zonas refeitas, "99 e Uber juntos" explicado e configuração padrão
+
+- **Zonas** (`ui/V7Zonas.kt`, aprovada no esboço `design/prototipo_v8_zonas.html`): mapa de verdade no topo
+  (`V7ZoneMapView` em `ui/V7ZoneMap.kt`: ladrilhos do OpenStreetMap, os mesmos do editor, guardados 14 dias em
+  `cacheDir/mapa_osm`; à noite o mapa escurece por filtro de cor; com as zonas desligadas fica cinza). Em cima do mapa:
+  a região (abre a folha de regiões: trocar, nova, renomear/excluir, enviar e receber), "Ir p/ Casa" e "Desenhar".
+  O ponto azul (GPS) só entra no quadro se estiver a até ~18 km das áreas. Embaixo: o estado em uma frase com a chave
+  "Usar zonas", a lista das áreas (formato e cor de cada uma; tocar na lista ou no mapa abre ver de perto, editar no
+  mapa, renomear, usar como Casa e a cor no card), "Como o app decide" em três faixas com as cores do card (verde dentro,
+  roxo de uma área para outra com Recusar / Você decide / Aceitar sozinho, vermelho fora com "Regra fixa"), Segurança e
+  Ruas (cada lista numa folha). Apagar área fica no editor do mapa, que recalcula as ruas da zona.
+- **Regras de zona não mudaram**: as três escolhas do roxo são as duas chaves de antes ("Permitir corridas entre zonas"
+  e "Aceitar sozinho entre zonas"), acionadas pelas chaves antigas, com a mesma validação.
+- **99 e Uber juntos** (`ui/V7Juntos.kt`): a pergunta "Você está numa corrida de um app e toca uma no outro. O que o
+  Ligeirinho faz?" com três opções (Mostrar, mas não aceitar sozinho · Recusar tudo até você ficar livre · Não travar),
+  o encaixe como exceção e um exemplo com o limite de agora. Comportamento igual ao de antes.
+- **Configuração padrão** (`ui/V7Padrao.kt`): as propostas de moto de fábrica são as do app do dono (Fluxo Rápido,
+  Equilibrado, Seletivo e Noite Segura, tiradas do registro do celular dele em 30/11/2026), moto 47 km/L e gasolina
+  R$ 6,49. Na primeira vez o app oferece essa configuração (no lugar de "moto ou carro?"); em Ajustes › Sistema dá para
+  voltar a ela (propostas, ações automáticas e trava 99/Uber; zonas, ruas, combustível, segurança e aparência ficam).
+- **Planos**: a tela mostra só os dois mensais, Profissional e Essencial, um embaixo do outro. Quem já tem Diário ou
+  Trimestral continua vendo o nome do plano; o servidor ainda aceita esses dois para as versões antigas do app.
+
+## Visual V7 (30/11/2026): telas principais iguais ao protótipo
+
+Referência: `design/prototipo_v7_ligeirinho.html` (abrir no navegador). O app segue esse arquivo, de dia e de noite.
+
+- **Como está montado:** as quatro abas (Operar, Zonas, Ganhos, Ajustes) são desenhadas por código em `ui/V7Operar.kt`,
+  `V7Zonas.kt`, `V7Ganhos.kt` e `V7Ajustes.kt`, sempre a partir do que está salvo (`renderV7()` em `V7Render.kt`).
+  As seções antigas do `activity_main.xml` continuam no layout, escondidas (tag `legacy`), e guardam as regras de sempre:
+  a chave nova (`V7Switch`) espelha a chave antiga e chama `performClick()` nela; o número digitado no teclado
+  (`v7Keypad`) vai para o campo antigo e salva com `saveConfigFromUi`. Validação, avisos e salvamento são os mesmos.
+- **Peças:** `V7Kit.kt` (cores, textos, cartões, linhas, botões, selos, segmentos, folha de baixo `V7Sheet` e aviso
+  `V7Toast` com "Desfazer"), `V7Sheets.kt` (teclado, confirmar, veículo, editor de proposta, regiões, ruas, cores,
+  corrida), `V7MapViews.kt` (radar e mapa das zonas) e `V7Switch.kt`.
+- **Cores:** `values/colors_v7.xml` e `values-night/colors_v7.xml` (tokens `v7_*`, com os nomes do CSS do protótipo).
+  Azul principal #2563EB de dia e #60A5FA à noite.
+- **Fonte (30/11/2026, pedido do dono):** Comfortaa, a fonte redonda das imagens de referência, em todos os textos
+  (tema, estilos, `UiPolish.Fonts` e `V7.font`). Números (R$, km, %, horas, teclado) na Inter: no kit V7 é o
+  `tnum = true` (`V7.numFont`), igual à classe `.tnum` do protótipo; nas páginas internas, os seletores de número.
+  O card flutuante continua na Inter (`OverlayManager`). Os pesos vão até 700 (o máximo da Comfortaa), e o protótipo
+  segue a mesma regra. A Comfortaa é um arquivo variável e os pesos funcionam pelos `comfortaa_*.xml` (medido: o 700
+  pinta 25% mais que o 400). Ela só engrossa menos que a Inter, então, para conferir o negrito, amplie a captura.
+- **Acentos das maiúsculas:** na Comfortaa, Á/É/Ã/Ô sobem até 1,06 da altura da letra, e a fonte reserva só 0,88.
+  Com `includeFontPadding = false` o Android corta o acento ("ÁREA" vira "AREA"). O texto do kit (`V7Text`) põe
+  sozinho a folga que falta em cima quando há uma dessas letras. Texto novo com `includeFontPadding = false` precisa
+  do mesmo cuidado.
+- **Ícones:** `res/drawable/v7_ic_*.xml`, gerados dos caminhos SVG do protótipo.
+- **Barra de abas:** fixa embaixo (`navDock`), ícone + nome; a aba aberta em azul sobre fundo claro (`SectionTabsLayout`).
+- **Perfil:** a tela "Meu perfil" (`AccountActivity`, tela ACCOUNT) está no mesmo visual, com os avisos da conta
+  (licença renovando com "Tentar novamente", teste já usado, recado do servidor). Entrar, planos, atualização e a
+  apresentação inicial não estão no protótipo e ficaram como estavam.
+- **Regra que mudou junto (escolha do dono, 30/11/2026):** Aceitar sozinho, Recusar sozinho, Área de risco (99) e
+  Endereço incerto valem para todas as propostas (Ajustes > Motor e Zonas > Segurança). Trocar de proposta não mexe
+  nelas (`ModePreset.applyTo`/`syncFrom`; teste `DriverPresetsTest.trocarDePropostaNaoMexeNasChavesGeraisDoMotor`).
+- **Card flutuante e botão flutuante:** não mudaram.
+
 ## Polimento de 28/11/2026 (telas do app)
+
+Nas telas principais, este visual foi trocado pelo V7 (acima). Continua valendo para o que o V7 não redesenhou.
 
 Mesmo conceito das telas de referência que o dono mandou: leve, claro e com fonte redonda.
 O card flutuante em cima da 99/Uber e o botão flutuante **não mudaram** (seção "Leitura em menos de 1 segundo", abaixo).

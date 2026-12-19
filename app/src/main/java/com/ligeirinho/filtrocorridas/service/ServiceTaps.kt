@@ -22,41 +22,52 @@ internal suspend fun UberAccessibilityService.executeSurgicalReject(
     parsed: ParsedRideOffer,
     config: FilterConfig,
     appTag: String,
-    now: Long
-) {
+    now: Long,
+    skipPreTapDelay: Boolean = false,
+    onWillTap: (() -> Unit)? = null
+): Boolean {
     dualCoordinator.forgetCandidateOffer(parsed.appSource)
     lastActionAt = now
     lastActionAtByApp[parsed.appSource] = now
-    if (config.humanDelayEnabled) {
-        delay(Random.nextLong(240L, 420L))
-    } else if (parsed.appSource == "UBER") {
-        // Aguarda 240ms para o BottomSheet da Uber terminar a animacao de subida antes do input tap
-        delay(240L)
+    pendingRejectFingerprint = parsed.fingerprint
+    try {
+        if (!skipPreTapDelay) {
+            if (config.humanDelayEnabled) {
+                delay(Random.nextLong(240L, 420L))
+            } else if (parsed.appSource == "UBER") {
+                // Aguarda 240ms para o BottomSheet da Uber terminar a animacao de subida antes do input tap
+                delay(240L)
+            }
+        }
+        if (!isOfferAppStillSafeToTap(config, parsed.appSource, parsed.rejectTapPoint)) {
+            log("Auto-recusa $appTag cancelada: janela mudou durante o atraso (protecao contra toque errado)")
+            return false
+        }
+        val attempts = if (parsed.fingerprint == lastRejectOfferFingerprint &&
+            now - lastRejectOfferAt < 10_000L
+        ) {
+            lastRejectOfferAttempts + 1
+        } else {
+            lastRejectOfferFingerprint = parsed.fingerprint
+            1
+        }
+        lastRejectOfferAttempts = attempts
+        lastRejectOfferAt = now
+        if (parsed.appSource == "UBER" && attempts > 2) {
+            return false
+        }
+        if (parsed.appSource != "UBER" && attempts > 3) {
+            return false
+        }
+        onWillTap?.invoke()
+        val (clicked, tappedPt) = performSinglePrecisionReject(parsed, attempt = attempts)
+        val targets = parsed.rejectTapTargets.ifEmpty { listOfNotNull(parsed.rejectTapPoint) }
+        val pt = tappedPt ?: (if (targets.isNotEmpty()) targets[(attempts - 1) % targets.size] else parsed.rejectTapPoint)
+        log("Auto-recusa cirurgica $appTag #$attempts disparada em (${pt?.first?.toInt()}x${pt?.second?.toInt()}, alvos=${targets.size}, sucesso=$clicked)")
+        return clicked
+    } finally {
+        if (pendingRejectFingerprint == parsed.fingerprint) pendingRejectFingerprint = ""
     }
-    if (!isOfferAppStillSafeToTap(config, parsed.appSource, parsed.rejectTapPoint)) {
-        log("Auto-recusa $appTag cancelada: janela mudou durante o atraso (protecao contra toque errado)")
-        return
-    }
-    val attempts = if (parsed.fingerprint == lastRejectOfferFingerprint &&
-        now - lastRejectOfferAt < 10_000L
-    ) {
-        lastRejectOfferAttempts + 1
-    } else {
-        lastRejectOfferFingerprint = parsed.fingerprint
-        1
-    }
-    lastRejectOfferAttempts = attempts
-    lastRejectOfferAt = now
-    if (parsed.appSource == "UBER" && attempts > 2) {
-        return
-    }
-    if (parsed.appSource != "UBER" && attempts > 3) {
-        return
-    }
-    val (clicked, tappedPt) = performSinglePrecisionReject(parsed, attempt = attempts)
-    val targets = parsed.rejectTapTargets.ifEmpty { listOfNotNull(parsed.rejectTapPoint) }
-    val pt = tappedPt ?: (if (targets.isNotEmpty()) targets[(attempts - 1) % targets.size] else parsed.rejectTapPoint)
-    log("Auto-recusa cirurgica $appTag #$attempts disparada em (${pt?.first?.toInt()}x${pt?.second?.toInt()}, alvos=${targets.size}, sucesso=$clicked)")
 }
 
 internal fun UberAccessibilityService.isOfferAppStillSafeToTap(
@@ -116,7 +127,8 @@ internal suspend fun UberAccessibilityService.performSinglePrecisionReject(parse
             return dispatchTap(tx, ty) to (tx to ty)
         }
         parsed.rejectNode?.let { n ->
-            if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            val ok = runCatching { n.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+            if (ok) {
                 return true to target
             }
         }
@@ -142,7 +154,7 @@ internal suspend fun UberAccessibilityService.performSinglePrecisionReject(parse
     }
     parsed.rejectNode?.let { n ->
         val rect = Rect()
-        n.getBoundsInScreen(rect)
+        runCatching { n.getBoundsInScreen(rect) }
         if (!rect.isEmpty) {
             val pt = rect.exactCenterX() to rect.exactCenterY()
             clearHeadsUpOver(pt.first, pt.second)
@@ -159,7 +171,7 @@ internal suspend fun UberAccessibilityService.performAcceptForOffer(parsed: Pars
         }
         parsed.acceptNode?.let { n ->
             val rect = Rect()
-            n.getBoundsInScreen(rect)
+            runCatching { n.getBoundsInScreen(rect) }
             if (!rect.isEmpty) {
                 return performUberTap(rect.exactCenterX(), rect.exactCenterY())
             }
@@ -195,11 +207,11 @@ internal fun UberAccessibilityService.performNodeOrTap(
     tapPoint: Pair<Float, Float>?
 ): Boolean {
     node?.let { n ->
-        if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+        if (runCatching { n.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
             return true
         }
         val rect = Rect()
-        n.getBoundsInScreen(rect)
+        runCatching { n.getBoundsInScreen(rect) }
         if (!rect.isEmpty) {
             return dispatchTap(rect.exactCenterX(), rect.exactCenterY())
         }
@@ -216,25 +228,32 @@ internal fun UberAccessibilityService.performNodeOrTap(
  */
 internal suspend fun UberAccessibilityService.clearHeadsUpOver(x: Float, y: Float): Boolean {
     val wins = runCatching { windows }.getOrNull() ?: return false
+    val dm = resources.displayMetrics
+    val maxX = (dm.widthPixels - 1).coerceAtLeast(1).toFloat()
+    val maxY = (dm.heightPixels - 1).coerceAtLeast(1).toFloat()
     val r = Rect()
     for (w in wins) {
         if (w.type != AccessibilityWindowInfo.TYPE_SYSTEM) continue
-        w.getBoundsInScreen(r)
+        runCatching { w.getBoundsInScreen(r) }
         // a barra de status (ate ~130 px) nao conta; a notificacao e bem mais alta
         if (r.height() < 150 || !r.contains(x.toInt(), y.toInt())) continue
         val pkg = runCatching { w.root?.packageName?.toString() }.getOrNull().orEmpty().lowercase()
         if (!pkg.contains("systemui")) continue
-        val cx = r.exactCenterX()
+        val cx = r.exactCenterX().coerceIn(1f, maxX)
+        val cyStart = r.exactCenterY().coerceIn(1f, maxY)
+        val cyEnd = (r.top - 20).toFloat().coerceIn(1f, maxY)
         val path = Path().apply {
-            moveTo(cx, r.exactCenterY())
-            lineTo(cx, (r.top - 20).coerceAtLeast(1).toFloat())
+            moveTo(cx, cyStart)
+            lineTo(cx, cyEnd)
         }
         overlayManager.markAutomatedTapInProgress(950L)
-        val ok = dispatchGesture(
-            GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 180L)).build(),
-            null,
-            null
-        )
+        val ok = runCatching {
+            dispatchGesture(
+                GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 180L)).build(),
+                null,
+                null
+            )
+        }.logFailure("acao:notificacao", "Arrastar notificação acima do toque").getOrDefault(false)
         log("[RECUSA] Notificação do Android cobrindo o toque (${r.left},${r.top}-${r.right},${r.bottom}): arrastei para cima antes de tocar (ok=$ok)")
         delay(380L)
         return ok
@@ -243,22 +262,28 @@ internal suspend fun UberAccessibilityService.clearHeadsUpOver(x: Float, y: Floa
 }
 
 internal fun UberAccessibilityService.dispatchTap(x: Float, y: Float): Boolean {
+    if (!x.isFinite() || !y.isFinite()) return false
+    val dm = resources.displayMetrics
+    val cx = x.coerceIn(1f, (dm.widthPixels - 1).coerceAtLeast(1).toFloat())
+    val cy = y.coerceIn(1f, (dm.heightPixels - 1).coerceAtLeast(1).toFloat())
     overlayManager.markAutomatedTapInProgress(950L)
     // Toque 100% estatico (ponto unico sem lineTo) para compatibilidade com Jetpack Compose
     val path = Path().apply {
-        moveTo(x, y)
+        moveTo(cx, cy)
     }
     val gesture = GestureDescription.Builder()
         .addStroke(GestureDescription.StrokeDescription(path, 0L, 100L))
         .build()
     val callback = object : GestureResultCallback() {
         override fun onCompleted(gestureDescription: GestureDescription?) {
-            log("✔ Toque entregue em (${x.toInt()}x${y.toInt()})")
+            log("✔ Toque entregue em (${cx.toInt()}x${cy.toInt()})")
         }
 
         override fun onCancelled(gestureDescription: GestureDescription?) {
-            log("⚠️ Gesto cancelado pelo Android em (${x.toInt()}x${y.toInt()})")
+            log("⚠️ Gesto cancelado pelo Android em (${cx.toInt()}x${cy.toInt()})")
         }
     }
-    return dispatchGesture(gesture, callback, null)
+    return runCatching { dispatchGesture(gesture, callback, null) }
+        .logFailure("acao:toque", "Disparar gesto de toque na tela")
+        .getOrDefault(false)
 }

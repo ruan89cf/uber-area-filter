@@ -31,10 +31,11 @@ data class AreaVerdict(
 }
 
 /**
- * NUMBER = o numero do card; NEIGHBOR = numero vizinho na mesma rua (o exato nao foi achado);
- * STREET = so a rua; AREA = bairro/ponto de referencia.
+ * NUMBER = o numero de porta do card; POI = ponto de referencia/estabelecimento/estacao/passarela (regra geral:
+ * disco de 100 m dentro da borda externa do bloco); NEIGHBOR = numero vizinho na mesma rua; STREET = so a rua;
+ * AREA = bairro/ponto generico.
  */
-enum class FixPrecision { NUMBER, NEIGHBOR, STREET, AREA }
+enum class FixPrecision { NUMBER, POI, NEIGHBOR, STREET, AREA }
 
 /** Caixa que uma rua inteira ocupa no mapa. */
 data class GeoBox(val south: Double, val west: Double, val north: Double, val east: Double)
@@ -51,10 +52,14 @@ data class GeoFix(
      * Quando true (ex.: bairro divergente validado so por proximidade <= 2,5 km do bairro do card,
      * sem prova de distancia do GPS/corrida): serve SOMENTE para recusar (OUTSIDE), NUNCA para aceitar sozinho.
      */
-    val rejectOnly: Boolean = false
+    val rejectOnly: Boolean = false,
+    /** true quando a coordenada do numero exato veio da base oficial de portas do IBGE (CNEFE NV_GEO 1-2). */
+    val fromCnefe: Boolean = false,
+    /** true quando a coordenada exata foi confirmada e salva pelo proprio motorista (GPS <= 30 m). */
+    val fromUserLearned: Boolean = false
 )
 
-/** Resultado da busca de endereco/local da AWS (pelo servidor). */
+/** Resultado da busca de endereco/local da AWS/IBGE (pelo servidor). */
 data class RemoteGeoHit(
     val lat: Double,
     val lng: Double,
@@ -68,23 +73,47 @@ data class RemoteGeoHit(
     /** So para placeType "Street": caixa que a rua inteira ocupa. */
     val bbox: GeoBox? = null,
     /** Nome do local/estabelecimento/estacao BRT retornado pela AWS (Places v2 Title). */
-    val title: String? = null
+    val title: String? = null,
+    /** Origem do ponto no servidor ("cnefe", "osm-poi", "aws", etc.). */
+    val source: String? = null
 )
 
 /** Embarque: posicao do motorista + distancia que a 99/Uber mostrou ate o embarque. */
-data class PickupHint(val lat: Double, val lng: Double, val accuracyMeters: Double, val km: Double) {
+data class PickupHint(
+    val lat: Double,
+    val lng: Double,
+    val accuracyMeters: Double,
+    val km: Double,
+    val ageMs: Long = 0L
+) {
+    /** Limite fisico superior: linha reta NUNCA pode ser maior que a rota (desconta deslocamento pela idade do GPS). */
+    fun withinUpperBound(pLat: Double, pLng: Double): Boolean {
+        val d = AreaEvaluator.haversineKm(lat, lng, pLat, pLng) * 1000.0
+        val r = km * 1000.0
+        val motionSlackM = (ageMs.coerceAtLeast(0L) / 1000.0) * 18.0
+        return d <= r * 1.05 + accuracyMeters + motionSlackM + 150.0
+    }
+
+    /** Para ruas (placeType == Street com bbox): mede ate o ponto MAIS PROXIMO da caixa, nao o ponto medio. */
+    fun withinUpperBoundBox(box: GeoBox): Boolean {
+        val cLat = lat.coerceIn(box.south, box.north)
+        val cLng = lng.coerceIn(box.west, box.east)
+        return withinUpperBound(cLat, cLng)
+    }
+
     /** O ponto achado no mapa fica na distancia certa do motorista? (linha reta <= rota; rota <= ~3x linha reta) */
     fun consistentWith(pLat: Double, pLng: Double): Boolean {
         val d = AreaEvaluator.haversineKm(lat, lng, pLat, pLng) * 1000.0
         val r = km * 1000.0
-        return d <= r * 1.05 + accuracyMeters + 150.0 && d >= r * 0.3 - 250.0
+        val motionSlackM = (ageMs.coerceAtLeast(0L) / 1000.0) * 18.0
+        return d <= r * 1.05 + accuracyMeters + motionSlackM + 150.0 && d >= r * 0.3 - 250.0
     }
 
     companion object {
         fun from(fix: DriverFix?, pickupKm: Double?): PickupHint? {
             if (fix == null || pickupKm == null || pickupKm <= 0.0) return null
             if (fix.ageMs > LocationRules.DRIVER_MAX_AGE_MS || fix.accuracyMeters > LocationRules.DRIVER_MAX_ACCURACY_M) return null
-            return PickupHint(fix.lat, fix.lng, fix.accuracyMeters, pickupKm)
+            return PickupHint(fix.lat, fix.lng, fix.accuracyMeters, pickupKm, fix.ageMs.coerceAtLeast(0L))
         }
     }
 }
@@ -100,7 +129,23 @@ data class DropoffHint(
     val pickupMarginM: Double,
     val km: Double
 ) {
+    /** Limite fisico superior: linha reta emb -> dest nunca pode exceder o km da corrida no card + folgas. */
+    fun withinUpperBound(dLat: Double, dLng: Double): Boolean {
+        val d = AreaEvaluator.haversineKm(pickupLat, pickupLng, dLat, dLng) * 1000.0
+        val r = km * 1000.0
+        return d <= r * 1.05 + pickupMarginM + 150.0
+    }
+
+    /** Para ruas (placeType == Street com bbox): mede ate o ponto MAIS PROXIMO da caixa, nao o ponto medio. */
+    fun withinUpperBoundBox(box: GeoBox): Boolean {
+        val cLat = pickupLat.coerceIn(box.south, box.north)
+        val cLng = pickupLng.coerceIn(box.west, box.east)
+        return withinUpperBound(cLat, cLng)
+    }
+
+    /** Prova positiva para superar bairro divergente: exige ancora precisa (<= MAX_ANCHOR_MARGIN_M). */
     fun consistentWith(dLat: Double, dLng: Double): Boolean {
+        if (pickupMarginM > MAX_ANCHOR_MARGIN_M) return false
         val d = AreaEvaluator.haversineKm(pickupLat, pickupLng, dLat, dLng) * 1000.0
         val r = km * 1000.0
         return d <= r * 1.05 + pickupMarginM + 150.0 && d >= r * 0.30 - pickupMarginM - 250.0
@@ -108,10 +153,17 @@ data class DropoffHint(
 
     companion object {
         const val MAX_ANCHOR_MARGIN_M = 450.0
+        const val MAX_UPPER_BOUND_ANCHOR_M = 6000.0
 
-        fun from(pickupAnchor: Pair<Double, Double>?, pickupMarginM: Double, dropoffKm: Double?): DropoffHint? {
+        fun from(
+            pickupAnchor: Pair<Double, Double>?,
+            pickupMarginM: Double,
+            dropoffKm: Double?,
+            allowWideUpperBoundOnly: Boolean = false
+        ): DropoffHint? {
             if (pickupAnchor == null || dropoffKm == null || dropoffKm <= 0.0) return null
-            if (pickupMarginM > MAX_ANCHOR_MARGIN_M) return null
+            val limit = if (allowWideUpperBoundOnly) MAX_UPPER_BOUND_ANCHOR_M else MAX_ANCHOR_MARGIN_M
+            if (pickupMarginM > limit) return null
             return DropoffHint(pickupAnchor.first, pickupAnchor.second, pickupMarginM.coerceAtLeast(0.0), dropoffKm)
         }
     }
@@ -122,7 +174,11 @@ enum class StreetKnowledge { INTERNAL, TRUSTED, TOUCHES, NOT_IN_ZONE, UNKNOWN }
 data class StreetEvidence(
     val knowledge: StreetKnowledge,
     val zone: MapZone? = null,
-    val matchedName: String? = null
+    val matchedName: String? = null,
+    /** TOUCHES porque o mesmo nome aparece em mais de um bloco de zonas e o mapa nao disse qual (item 0). */
+    val sameNameElsewhere: Boolean = false,
+    /** Via larga (motorway/trunk dos tiles): nunca interna; nº exige porta exata do IBGE ou GPS. */
+    val isWideRoad: Boolean = false
 )
 
 /** Posicao atual do motorista (GPS do aparelho). */
@@ -137,6 +193,7 @@ object LocationRules {
 
     const val BLOCKED_BUFFER_M = 25.0
     const val NUMBER_MIN_DEPTH_M = 40.0
+    const val POI_MIN_DEPTH_M = 100.0
     const val NUMBER_OUTSIDE_DEPTH_M = -40.0
     const val PLACE_MIN_DEPTH_M = 250.0
     const val PLACE_OUTSIDE_DEPTH_M = -250.0
@@ -154,18 +211,24 @@ object LocationRules {
         allowedZones: List<MapZone>,
         blockedZones: List<MapZone>,
         driverEvidence: AreaVerdict? = null,
-        homonymSuspected: Boolean = false
+        homonymSuspected: Boolean = false,
+        remoteAttempted: Boolean = true,
+        distanceVetoed: Boolean = false
     ): AreaVerdict {
-        val label = (parts.streetRaw ?: parts.poi ?: parts.bairroRaw ?: parts.raw).take(32)
+        val label = (parts.streetRaw ?: parts.poi ?: parts.bairroRaw ?: parts.raw).take(48).trimEnd(',', '-', ' ')
 
-        val topPrecision = fixes.minByOrNull { it.precision.ordinal }?.precision
-        val topFixes = fixes.filter { it.precision == topPrecision }
+        val rawTopPrecision = fixes.minByOrNull { it.precision.ordinal }?.precision
+        val rawTopFixes = fixes.filter { it.precision == rawTopPrecision }
 
-        // 1. Zona proibida vence tudo
-        for (f in topFixes) {
+        // 1. Zona proibida vence tudo (considera todos os fixes, inclusive rejectOnly)
+        for (f in rawTopFixes) {
+            val extraMargin = when (f.precision) {
+                FixPrecision.POI -> POI_MIN_DEPTH_M
+                else -> f.marginM
+            }
             for (b in blockedZones) {
-                // Numero vizinho: a margem dele tambem vale contra a Zona Proibida
-                if (GeoMath.depthMeters(f.lat, f.lng, b) >= -(BLOCKED_BUFFER_M + f.marginM)) {
+                // POI: disco inteiro de 100 m + 25 m (125 m); numero vizinho: folga + 25 m
+                if (GeoMath.depthMeters(f.lat, f.lng, b) >= -(BLOCKED_BUFFER_M + extraMargin)) {
                     return AreaVerdict(
                         AreaVerdictKind.OUTSIDE,
                         "Zona Proibida (${b.name})",
@@ -174,6 +237,16 @@ object LocationRules {
                 }
             }
         }
+
+        // Fix rejectOnly (bairro divergente) serve SOMENTE para recusar se cair FORA da zona;
+        // nunca pode envenenar/rebaixar um fix ja validado no bairro certo (rejectOnly=false) quando ambos estao dentro!
+        val verifiedFixes = fixes.filter { !it.rejectOnly }
+        val anyRejectOnlyOutside = allowedZones.isNotEmpty() && fixes.any { f ->
+            f.rejectOnly && GeoMath.outerBlockDepthMeters(f.lat, f.lng, allowedZones) < 0.0
+        }
+        val effectiveFixes = if (verifiedFixes.isNotEmpty() && !anyRejectOnlyOutside) verifiedFixes else fixes
+        val topPrecision = effectiveFixes.minByOrNull { it.precision.ordinal }?.precision
+        val topFixes = effectiveFixes.filter { it.precision == topPrecision }
 
         if (allowedZones.isEmpty()) {
             // Sem zona verde: vale a lista manual de ruas e/ou so as zonas proibidas
@@ -191,10 +264,22 @@ object LocationRules {
         }
 
         fun depthOf(f: GeoFix): Pair<MapZone, Double> =
-            GeoMath.bestZoneDepth(f.lat, f.lng, allowedZones) ?: (allowedZones.first() to Double.NEGATIVE_INFINITY)
+            GeoMath.effectiveZoneDepth(f.lat, f.lng, allowedZones) ?: (allowedZones.first() to Double.NEGATIVE_INFINITY)
+
+        // 1b. Ponto exato confirmado e salvo pelo proprio motorista (GPS <= 30 m no embarque/destino):
+        // ja passou pela Zona Proibida no passo 1 acima; agora respeita exatamente o desenho atual das zonas verdes.
+        val learnedFix = topFixes.firstOrNull { it.fromUserLearned && !it.rejectOnly }
+        if (learnedFix != null) {
+            val (zone, depth) = depthOf(learnedFix)
+            return if (depth >= 0.0) {
+                AreaVerdict(AreaVerdictKind.INSIDE, "$label (local salvo)", zone.id, zone.name)
+            } else {
+                AreaVerdict(AreaVerdictKind.OUTSIDE, "$label (${outsideBy(depth)} fora da área · local salvo)")
+            }
+        }
 
         val streetZone = street.zone
-        val streetIsSafe = street.knowledge == StreetKnowledge.INTERNAL || street.knowledge == StreetKnowledge.TRUSTED
+        val streetIsSafe = !street.isWideRoad && (street.knowledge == StreetKnowledge.INTERNAL || street.knowledge == StreetKnowledge.TRUSTED)
 
         // 2. Evidencia pelo GPS do motorista (so para EMBARQUE; calculada fora daqui)
         if (driverEvidence != null) {
@@ -209,8 +294,8 @@ object LocationRules {
                     // na zona ao lado: se o mapa ou a lista de ruas identificar a zona exata, usa ela!
                     val mappedZone = topFixes
                         .takeIf {
-                            topPrecision == FixPrecision.NUMBER || topPrecision == FixPrecision.NEIGHBOR ||
-                                topPrecision == FixPrecision.STREET
+                            topPrecision == FixPrecision.NUMBER || topPrecision == FixPrecision.POI ||
+                                topPrecision == FixPrecision.NEIGHBOR || topPrecision == FixPrecision.STREET
                         }
                         ?.firstOrNull()
                         ?.let { depthOf(it) }
@@ -234,8 +319,59 @@ object LocationRules {
             val primary = depths.first()
             val minD = depths.minOf { it.second }
             val maxD = depths.maxOf { it.second }
+            val outerPrimary = GeoMath.outerBlockDepthMeters(topFixes.first().lat, topFixes.first().lng, allowedZones)
             val fmt = String.format(PT_BR, "%.0f m", primary.second)
             val canAccept = topFixes.none { it.rejectOnly }
+
+            // Via larga (motorway/trunk dos tiles): com numero, so aprova com porta exata do IBGE (CNEFE)
+            // >= 40 m da borda externa do bloco (ou pelo GPS no passo 2). Ponto fora continua recusa.
+            if (street.isWideRoad) {
+                val cnefeFixes = topFixes.filter { it.fromCnefe && !it.rejectOnly }
+                if (cnefeFixes.isNotEmpty()) {
+                    val cDepths = cnefeFixes.map { depthOf(it) }
+                    val cPrimary = cDepths.first()
+                    val cMaxD = cDepths.maxOf { it.second }
+                    val cOuter = GeoMath.outerBlockDepthMeters(cnefeFixes.first().lat, cnefeFixes.first().lng, allowedZones)
+                    val allCnefeDeep = cnefeFixes.all {
+                        GeoMath.unionDepthAtLeast(it.lat, it.lng, allowedZones, NUMBER_MIN_DEPTH_M)
+                    }
+                    if (allCnefeDeep) {
+                        return AreaVerdict(AreaVerdictKind.INSIDE, label, cPrimary.first.id, cPrimary.first.name)
+                    }
+                    if (cMaxD < 0.0) {
+                        return AreaVerdict(AreaVerdictKind.OUTSIDE, "$label (${outsideBy(cMaxD)} fora da área)")
+                    }
+                    val absFmt = String.format(PT_BR, "%.0f m", kotlin.math.abs(cOuter))
+                    return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (via larga na divisa: $absFmt por dentro)")
+                }
+                // Porta exata nao existe no IBGE, mas ha numero VIZINHO oficial do IBGE na mesma pista (par/impar)
+                // concordando com o pino do numero (ex.: Av. Brasil 5455 x vizinho IBGE 5493) e ambos >= 40 m dentro:
+                val cnefeNeighbors = fixes.filter { it.precision == FixPrecision.NEIGHBOR && it.fromCnefe && !it.rejectOnly }
+                if (canAccept && cnefeNeighbors.isNotEmpty()) {
+                    val numAndNeighAgree = topFixes.all { tf ->
+                        GeoMath.unionDepthAtLeast(tf.lat, tf.lng, allowedZones, NUMBER_MIN_DEPTH_M) &&
+                            cnefeNeighbors.any { nf ->
+                                GeoMath.unionDepthAtLeast(nf.lat, nf.lng, allowedZones, NUMBER_MIN_DEPTH_M) &&
+                                    AreaEvaluator.haversineKm(tf.lat, tf.lng, nf.lat, nf.lng) * 1000.0 <= maxOf(150.0, nf.marginM)
+                            }
+                    }
+                    if (numAndNeighAgree) {
+                        return AreaVerdict(AreaVerdictKind.INSIDE, label, primary.first.id, primary.first.name)
+                    }
+                }
+                if (maxD < 0.0) {
+                    return AreaVerdict(AreaVerdictKind.OUTSIDE, "$label (${outsideBy(maxD)} fora da área)")
+                }
+                // A porta do IBGE so-para-recusar (bairro diverge) sai de topFixes quando ha outro ponto validado:
+                // olha a lista inteira para o texto nao dizer "sem porta exata" com a porta existindo (Av. Brasil 6505)
+                val hasBlockedCnefe = topFixes.any { it.fromCnefe } || fixes.any { it.fromCnefe && it.rejectOnly }
+                val wideMsg = when {
+                    hasBlockedCnefe && distanceVetoed -> "$label (o mapa não bate com a distância do card)"
+                    hasBlockedCnefe -> "$label (via larga: bairro diverge na porta do IBGE)"
+                    else -> "$label (via larga: sem porta exata do IBGE)"
+                }
+                return AreaVerdict(AreaVerdictKind.UNCERTAIN, wideMsg)
+            }
 
             val allDeepInside = canAccept && topFixes.all {
                 GeoMath.unionDepthAtLeast(it.lat, it.lng, allowedZones, NUMBER_MIN_DEPTH_M)
@@ -254,26 +390,81 @@ object LocationRules {
                 }
             }
             if (!canAccept) {
-                return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (bairro diverge: você decide)")
+                val msg = if (distanceVetoed) "$label (o mapa não bate com a distância do card)" else "$label (bairro diverge: você decide)"
+                return AreaVerdict(AreaVerdictKind.UNCERTAIN, msg)
             }
             if (primary.second >= 0.0 && minD > NUMBER_OUTSIDE_DEPTH_M && streetIsSafe) {
                 val z = streetZone ?: primary.first
                 return AreaVerdict(AreaVerdictKind.INSIDE, label, z.id, z.name)
             }
-            // Profundidade positiva = dentro da zona; negativa = fora (antes aparecia "-28 m", confuso)
-            val side = if (primary.second >= 0.0) "por dentro" else "por fora"
-            val absFmt = String.format(PT_BR, "%.0f m", kotlin.math.abs(primary.second))
-            return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (na divisa: $absFmt $side)")
+            // Profundidade positiva = dentro da zona (ate a borda externa do bloco); negativa = fora
+            val shown = if (outerPrimary >= 0.0) outerPrimary else primary.second
+            val side = if (shown >= 0.0) "por dentro" else "por fora"
+            val absFmt = String.format(PT_BR, "%.0f m", kotlin.math.abs(shown))
+            val gap = gapNote(topFixes.first().lat, topFixes.first().lng, allowedZones)
+            return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (na divisa: $absFmt $side$gap)")
+        }
+
+        // 3a. Ponto de referencia / POI (regra geral, sem lista de palavras: disco de 100 m ate a borda externa do bloco;
+        //     ponto fora da linha continua recusa automatica; Zona Proibida ja verificada a 125 m no passo 1).
+        if (topPrecision == FixPrecision.POI) {
+            val depths = topFixes.map { depthOf(it) }
+            val primary = depths.first()
+            val maxD = depths.maxOf { it.second }
+            val canAccept = topFixes.none { it.rejectOnly }
+            val allDeepInside = canAccept && topFixes.all {
+                GeoMath.unionDepthAtLeast(it.lat, it.lng, allowedZones, POI_MIN_DEPTH_M)
+            }
+            if (allDeepInside) {
+                return AreaVerdict(AreaVerdictKind.INSIDE, label, primary.first.id, primary.first.name)
+            }
+            if (maxD < 0.0) {
+                // Barreira viaria/ferroviaria (Passarela, BRT, Estacao de Trem) cujo pino unico cai no canteiro central
+                // ou pista contraria a <= 45 m da borda (ex.: Passarela 9 a 8-30 m da Av. Brasil): nao recusa no escuro,
+                // envia para UNCERTAIN para a conferencia obrigatoria de rota + sonda paralela de 65 m decidir o lado real.
+                // (Zona Proibida ja foi bloqueada com margem de 125 m no passo 1 acima.)
+                if (TrafficCheck.isBarrierAddress(parts.raw) && maxD >= -45.0) {
+                    return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (na divisa da via: ${outsideBy(maxD)} fora)")
+                }
+                return AreaVerdict(AreaVerdictKind.OUTSIDE, "$label (${outsideBy(maxD)} fora da área)")
+            }
+            if (!canAccept) {
+                val msg = if (distanceVetoed) "$label (o mapa não bate com a distância do card)" else "$label (bairro diverge: você decide)"
+                return AreaVerdict(AreaVerdictKind.UNCERTAIN, msg)
+            }
+            // Texto com o lado certo (antes "local a X m da borda" usava abs() e escondia o ponto que estava fora)
+            val minD = depths.minOf { it.second }
+            if (minD < 0.0) {
+                val inFmt = String.format(PT_BR, "%.0f m", maxD)
+                return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (pontos divergem: um $inFmt por dentro, outro ${outsideBy(minD)} fora)")
+            }
+            val firstFix = topFixes.first()
+            val outerM = GeoMath.outerBlockDepthMeters(firstFix.lat, firstFix.lng, allowedZones)
+            val shown = if (outerM >= 0.0) outerM else primary.second
+            val side = if (shown >= 0.0) "por dentro" else "fora"
+            val absFmt = String.format(PT_BR, "%.0f m", kotlin.math.abs(shown))
+            val gap = gapNote(firstFix.lat, firstFix.lng, allowedZones)
+            return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (local a $absFmt $side da borda$gap)")
         }
 
         // 3b. Numero VIZINHO (dono, 20/11/2026): o 12 nao foi achado, mas o 10 da mesma rua foi. Numeros proximos
         //     ficam perto um do outro, entao o ponto do vizinho vale com folga (marginM, no minimo 100 m):
         //     dentro so se o vizinho estiver a 40 m + folga para dentro; vizinho fora da linha = fora.
+        //     Em via larga, exige porta vizinha oficial do IBGE (CNEFE) na mesma pista (par/impar) e com folga.
         if (topPrecision == FixPrecision.NEIGHBOR) {
             val primary = depthOf(topFixes.first())
             val maxD = topFixes.maxOf { depthOf(it).second }
             val canAccept = topFixes.none { it.rejectOnly }
-            val allDeep = canAccept && topFixes.all {
+            if (street.isWideRoad) {
+                val cnefeNeighbors = topFixes.filter { it.fromCnefe && !it.rejectOnly }
+                if (canAccept && cnefeNeighbors.isNotEmpty() && cnefeNeighbors.all {
+                    GeoMath.unionDepthAtLeast(it.lat, it.lng, allowedZones, NUMBER_MIN_DEPTH_M + it.marginM)
+                }) {
+                    val cPrimary = depthOf(cnefeNeighbors.first())
+                    return AreaVerdict(AreaVerdictKind.INSIDE, label, cPrimary.first.id, cPrimary.first.name)
+                }
+            }
+            val allDeep = !street.isWideRoad && canAccept && topFixes.all {
                 GeoMath.unionDepthAtLeast(it.lat, it.lng, allowedZones, NUMBER_MIN_DEPTH_M + it.marginM)
             }
             if (allDeep) {
@@ -287,7 +478,12 @@ object LocationRules {
                 }
             }
             if (!canAccept) {
-                return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (bairro diverge: você decide)")
+                val msg = if (distanceVetoed) "$label (o mapa não bate com a distância do card)" else "$label (bairro diverge: você decide)"
+                return AreaVerdict(AreaVerdictKind.UNCERTAIN, msg)
+            }
+            if (street.isWideRoad) {
+                val wideMsg = if (fixes.any { it.fromCnefe && it.rejectOnly }) "via larga: bairro diverge na porta do IBGE" else "via larga: sem porta exata do IBGE"
+                return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label ($wideMsg)")
             }
             if (!streetIsSafe) {
                 return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (nº vizinho perto da divisa)")
@@ -297,8 +493,9 @@ object LocationRules {
 
         // 4a. Rua curta (ou trecho da rua no bairro) INTEIRA dentro ou INTEIRA fora da zona:
         //     a AWS/IBGE informa a caixa (bbox) que aquele trecho ocupa. Se toda a caixa cabe na zona
-        //     com folga -> INSIDE; se toda a caixa fica fora com folga -> OUTSIDE.
+        //     com folga -> INSIDE; se toda a caixa fica fora com folga -> OUTSIDE. Via larga nunca usa bbox.
         if (topPrecision == FixPrecision.STREET &&
+            !street.isWideRoad &&
             (street.knowledge == StreetKnowledge.TOUCHES ||
                 street.knowledge == StreetKnowledge.NOT_IN_ZONE ||
                 street.knowledge == StreetKnowledge.UNKNOWN)
@@ -318,33 +515,45 @@ object LocationRules {
             }
         }
 
-        // 4. Sem coordenada do numero: decide pela rua
+        // 4. Sem coordenada do numero: decide pela rua (se todos os pontos foram vetados por distancia fisica -> incerto!)
+        if (topFixes.isEmpty() && distanceVetoed) {
+            return AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (o mapa não bate com a distância do card)")
+        }
+        val numLabel = parts.numberRangeRaw ?: parts.number
         return when (street.knowledge) {
             StreetKnowledge.INTERNAL, StreetKnowledge.TRUSTED -> {
-                val streetConfirmed = topPrecision == FixPrecision.STREET || topPrecision == FixPrecision.NEIGHBOR
-                val farAway = streetConfirmed &&
-                    topFixes.isNotEmpty() &&
-                    topFixes.all { depthOf(it).second < STREET_CONTRADICTION_M }
-                // Sem confirmacao da rua no bairro do card E sinal de homonimo
-                // (mesma rua achada em outro bairro longe da area, ou bairro do card longe da area)
-                val homonym = !streetConfirmed && homonymSuspected
-                if (farAway || homonym) {
-                    AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (rua homônima?)")
+                if (street.isWideRoad) {
+                    AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (via larga sem porta do IBGE)")
                 } else {
-                    val z = streetZone ?: allowedZones.first()
-                    val tag = if (street.knowledge == StreetKnowledge.TRUSTED) " ★" else ""
-                    AreaVerdict(AreaVerdictKind.INSIDE, "${street.matchedName ?: label}$tag", z.id, z.name)
+                    val streetConfirmed = topPrecision == FixPrecision.STREET || topPrecision == FixPrecision.NEIGHBOR
+                    val farAway = streetConfirmed &&
+                        topFixes.isNotEmpty() &&
+                        topFixes.all { depthOf(it).second < STREET_CONTRADICTION_M }
+                    // Sem confirmacao da rua no bairro do card E sinal de homonimo
+                    // (mesma rua achada em outro bairro longe da area, ou bairro do card longe da area)
+                    val homonym = !streetConfirmed && homonymSuspected
+                    if (farAway || homonym) {
+                        AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (rua homônima?)")
+                    } else {
+                        val z = streetZone ?: allowedZones.first()
+                        val tag = if (street.knowledge == StreetKnowledge.TRUSTED) " ★" else ""
+                        AreaVerdict(AreaVerdictKind.INSIDE, "${street.matchedName ?: label}$tag", z.id, z.name)
+                    }
                 }
             }
 
             StreetKnowledge.TOUCHES -> {
-                if (topPrecision == FixPrecision.STREET && topFixes.isNotEmpty() &&
+                if (!street.isWideRoad && topPrecision == FixPrecision.STREET && topFixes.isNotEmpty() &&
                     topFixes.all { depthOf(it).second <= STREET_FAR_OUTSIDE_M }
                 ) {
                     // O trecho dessa rua no bairro informado fica longe da zona
                     AreaVerdict(AreaVerdictKind.OUTSIDE, "$label (trecho fora da área)")
                 } else if (parts.hasNumber) {
-                    AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (nº ${parts.number} não achado no mapa)")
+                    AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (nº $numLabel não achado no mapa)")
+                } else if (street.isWideRoad) {
+                    AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (via larga sem nº)")
+                } else if (street.sameNameElsewhere) {
+                    AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (mesmo nome em outra zona, sem nº)")
                 } else {
                     AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (rua de divisa sem nº)")
                 }
@@ -355,7 +564,7 @@ object LocationRules {
                     topFixes.any { GeoMath.unionDepthAtLeast(it.lat, it.lng, allowedZones, NUMBER_MIN_DEPTH_M) }
                 if (mapSaysInside) {
                     AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (fora da lista de ruas)")
-                } else if (topFixes.isEmpty()) {
+                } else if (topFixes.isEmpty() && remoteAttempted) {
                     // Nem o mapa do celular nem o da AWS acharam: continua fora (tolerancia zero)
                     AreaVerdict(AreaVerdictKind.OUTSIDE, "$label (fora da área: não achada no mapa)")
                 } else {
@@ -392,6 +601,9 @@ object LocationRules {
             parts.poi != null -> when {
                 topFixes.all { GeoMath.unionDepthAtLeast(it.lat, it.lng, allowedZones, PLACE_MIN_DEPTH_M) } ->
                     AreaVerdict(AreaVerdictKind.INSIDE, label, primary.first.id, primary.first.name)
+                // Barreira viaria/ferroviaria (Passarela, BRT, Estacao) a <= 45 m da borda no mapa local -> UNCERTAIN (confere rota)
+                maxD < 0.0 && TrafficCheck.isBarrierAddress(parts.raw) && maxD >= -45.0 ->
+                    AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (na divisa da via: ${outsideBy(maxD)} fora)")
                 // Fora da linha (qualquer distancia) = fora da area (regra do dono, 20/11/2026)
                 maxD < 0.0 -> AreaVerdict(AreaVerdictKind.OUTSIDE, "$label (${outsideBy(maxD)} fora da área)")
                 else -> AreaVerdict(AreaVerdictKind.UNCERTAIN, "$label (local perto da divisa)")
@@ -421,7 +633,7 @@ object LocationRules {
         if (allowedZones.isEmpty()) return null
 
         val radius = pickupDistanceKm * 1000.0 * 1.5 + driver.accuracyMeters + 100.0
-        val best = GeoMath.bestZoneDepth(driver.lat, driver.lng, allowedZones) ?: return null
+        val best = GeoMath.effectiveZoneDepth(driver.lat, driver.lng, allowedZones) ?: return null
         val blockedNear = blockedZones.any { GeoMath.depthMeters(driver.lat, driver.lng, it) >= -radius }
 
         if (!blockedNear && GeoMath.unionDepthAtLeast(driver.lat, driver.lng, allowedZones, radius)) {
@@ -457,7 +669,7 @@ object LocationRules {
             val lat = box.south + (box.north - box.south) * i / steps
             for (j in 0..steps) {
                 val lng = box.west + (box.east - box.west) * j / steps
-                val d = GeoMath.bestZoneDepth(lat, lng, allowedZones)?.second ?: Double.NEGATIVE_INFINITY
+                val d = GeoMath.outerBlockDepthMeters(lat, lng, allowedZones)
                 if (d > -50.0) return false
             }
         }
@@ -488,6 +700,15 @@ object LocationRules {
         return true
     }
 
+    /**
+     * Ponto FORA do desenho que a fresta entre zonas (3.43, ate 45 m) conta como dentro: o texto avisa quanto esta fora,
+     * para o log nao dizer so "por dentro" (ex.: Passarela de Olaria, 12,9 m fora -> "38 m por dentro"). Muda so o texto.
+     */
+    internal fun gapNote(lat: Double, lng: Double, zones: List<MapZone>): String {
+        val drawn = GeoMath.bestZoneDepth(lat, lng, zones)?.second ?: return ""
+        return if (drawn < 0.0) "; fresta: ${outsideBy(drawn)} fora do desenho" else ""
+    }
+
     /** Profundidade negativa (metros fora) -> "350 m" / "1,8 km": quanto falta para voltar a area. */
     internal fun outsideBy(depthMeters: Double): String {
         val m = kotlin.math.abs(depthMeters)
@@ -505,7 +726,7 @@ object LocationRules {
  */
 object GeoCandidateRules {
 
-    fun classify(c: GeoCandidate, parts: AddressParts, restrictToRj: Boolean = true): FixPrecision? {
+    fun classify(c: GeoCandidate, parts: AddressParts, restrictToRj: Boolean = true, isWideRoad: Boolean = false): FixPrecision? {
         // Estado: exige RJ apenas quando as zonas desenhadas ficam no RJ
         if (restrictToRj) {
             c.adminArea?.let { st ->
@@ -524,7 +745,7 @@ object GeoCandidateRules {
         val geoLine: String? = c.addressLine
         val bairroStatus: Boolean? = when {
             cardBairro == null -> null
-            geoBairro != null -> AddressParser.bairroCompatible(cardBairro, geoBairro)
+            geoBairro != null -> AddressParser.bairroCompatible(cardBairro, geoBairro, cardTruncated = parts.bairroTruncated)
             geoLine != null -> if (AddressParser.normalizeLoose(geoLine).contains(cardBairro)) true else null
             else -> null
         }
@@ -533,12 +754,21 @@ object GeoCandidateRules {
         val cardStreet = parts.street ?: return FixPrecision.AREA
 
         val geoStreet = c.thoroughfare?.let { AddressParser.streetKeyOf(it) } ?: return null
-        // "Avenida Raul Soares" (99) e "Rua Raul Soares" (mapa) sao a mesma rua (dono, 20/11/2026)
-        if (!AddressParser.looseMatch(geoStreet, cardStreet) && !AddressParser.sameCoreAnyType(geoStreet, cardStreet)) return null
+        // "Avenida Raul Soares" (99) e "Rua Raul Soares" (mapa) sao a mesma rua (dono, 20/11/2026),
+        // mas em VIA LARGA (motorway/trunk, ex.: Avenida Brasil) nunca aceita tipo diferente ("Rua Brasil 7" != "Av. Brasil 8")!
+        val streetMatches = AddressParser.looseMatch(geoStreet, cardStreet) ||
+            (!isWideRoad && AddressParser.sameCoreAnyType(geoStreet, cardStreet)) ||
+            (isWideRoad && (geoStreet.type == null || cardStreet.type == null) && AddressParser.sameCoreAnyType(geoStreet, cardStreet))
+        if (!streetMatches) return null
 
         val number = parts.number ?: return FixPrecision.STREET
         if (parts.numberRangeSpan > 0) {
-            return if (rangeMarginM(parts, c.subThoroughfare ?: c.featureName) != null) FixPrecision.NEIGHBOR else FixPrecision.STREET
+            val geoNum = c.subThoroughfare ?: c.featureName
+            if (parts.numberRangeSpan <= 6) {
+                val gap = numberGap(number, geoNum)
+                if (gap != null && gap <= parts.numberRangeSpan) return FixPrecision.NUMBER
+            }
+            return if (rangeMarginM(parts, geoNum) != null) FixPrecision.NEIGHBOR else FixPrecision.STREET
         }
         if (numberMatches(number, c.subThoroughfare ?: c.featureName) || numberGap(number, c.subThoroughfare) == 0) {
             return FixPrecision.NUMBER
@@ -569,9 +799,13 @@ object GeoCandidateRules {
     /**
      * Folga (m) para usar o ponto de um numero vizinho: no Brasil o numero costuma ser a distancia em metros
      * do inicio da rua; usamos 2 m por numero de diferenca, nunca menos de 100 m. null = nao e vizinho.
+     * Em via larga dividida (ex.: Av. Brasil), exige mesma paridade (impar x par = pista contraria).
      */
-    fun neighborMarginM(cardNumber: String, geoNumber: String?): Double? {
-        val gap = numberGap(cardNumber, geoNumber) ?: return null
+    fun neighborMarginM(cardNumber: String, geoNumber: String?, requireSameParity: Boolean = false): Double? {
+        val a = Regex("""\d+""").find(cardNumber)?.value?.toIntOrNull() ?: return null
+        val b = geoNumber?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() } ?: return null
+        if (requireSameParity && (a % 2 != b % 2)) return null
+        val gap = kotlin.math.abs(a - b)
         if (gap == 0 || gap > MAX_NEIGHBOR_GAP) return null
         return maxOf(NEIGHBOR_MIN_MARGIN_M, 2.0 * gap)
     }
@@ -614,38 +848,82 @@ object GeoCandidateRules {
         restrictToRj: Boolean = true,
         pickupHint: PickupHint? = null,
         dropoffHint: DropoffHint? = null,
-        bairroCenters: List<Pair<Double, Double>> = emptyList()
+        bairroCenters: List<Pair<Double, Double>> = emptyList(),
+        localRefFixes: List<GeoFix> = emptyList(),
+        isWideRoad: Boolean = false
     ): List<GeoFix> {
         if (hits.isEmpty()) return emptyList()
         if (!parts.hasStreet && !parts.poi.isNullOrBlank()) {
             return classifyRemotePoiBatch(hits, parts, restrictToRj, pickupHint, dropoffHint, bairroCenters)
         }
-        val sameStreet = hits.filter { remoteMatchesStreetAndRegion(it, parts, restrictToRj) }
+        val sameStreet = hits.filter { remoteMatchesStreetAndRegion(it, parts, restrictToRj, isWideRoad = isWideRoad) }
         if (sameStreet.isEmpty()) return emptyList()
 
-        // Candidatos que batem na prova de distancia (embarque ou destino): so podem aceitar se forem coerentes entre si
-        val pickupMatches = if (pickupHint != null) sameStreet.filter { pickupHint.consistentWith(it.lat, it.lng) } else emptyList()
-        val dropoffMatches = if (dropoffHint != null) sameStreet.filter { dropoffHint.consistentWith(it.lat, it.lng) } else emptyList()
-        val pickupCoherent = pickupMatches.isNotEmpty() && isCoherentCluster(pickupMatches)
-        val dropoffCoherent = dropoffMatches.isNotEmpty() && isCoherentCluster(dropoffMatches)
+        val precisions = sameStreet.mapNotNull { h -> remotePrecisionOf(h, parts, isWideRoad = isWideRoad)?.let { h to it } }
+        if (precisions.isEmpty()) return emptyList()
+
+        // Candidatos que batem na prova de distancia (embarque ou destino): avalia coerencia dentro da
+        // MELHOR precisao disponivel (NUMBER nao pode ser envenenado por NEIGHBOR/STREET > 300 m, ex.: Av. Brasil 6505).
+        val pickupAll = if (pickupHint != null) precisions.filter { pickupHint.consistentWith(it.first.lat, it.first.lng) } else emptyList()
+        val pickupBestPrec = pickupAll.minByOrNull { it.second.first.ordinal }?.second?.first
+        val pickupBestHits = if (pickupBestPrec != null) pickupAll.filter { it.second.first == pickupBestPrec }.map { it.first } else emptyList()
+        val pickupCoherent = pickupBestHits.isNotEmpty() && isCoherentCluster(pickupBestHits)
+
+        val dropoffAll = if (dropoffHint != null) precisions.filter { dropoffHint.consistentWith(it.first.lat, it.first.lng) } else emptyList()
+        val dropoffBestPrec = dropoffAll.minByOrNull { it.second.first.ordinal }?.second?.first
+        val dropoffBestHits = if (dropoffBestPrec != null) dropoffAll.filter { it.second.first == dropoffBestPrec }.map { it.first } else emptyList()
+        val dropoffCoherent = dropoffBestHits.isNotEmpty() && isCoherentCluster(dropoffBestHits)
+
+        // Sem bairro no card (ex.: "Av. Brasil, 5085" em corrida ativa, sem pickupHint):
+        // se o IBGE/AWS achou um unico numero exato coerente E o Geocoder local tambem convergiu <= 300 m, confirma!
+        val exactNumberHits = precisions.filter { it.second.first == FixPrecision.NUMBER }.map { it.first }
+        val exactNumberCoherent = exactNumberHits.isNotEmpty() && isCoherentCluster(exactNumberHits)
+
+        val normPoiPadded = parts.poi?.let { " ${AddressParser.normalizeLoose(it)} " }
+        fun poiExplicitlyMentionsHitDistrict(h: RemoteGeoHit): Boolean {
+            if (parts.bairro != null || normPoiPadded == null) return false
+            return listOfNotNull(h.district, h.subDistrict).any { d ->
+                val dn = AddressParser.normalizeLoose(d)
+                dn.length >= 4 && normPoiPadded.contains(" $dn ")
+            }
+        }
+        val districtMatchedStreet = sameStreet.filter { poiExplicitlyMentionsHitDistrict(it) }
+        val poiDistrictStreetCoherent = districtMatchedStreet.isNotEmpty() && isCoherentCluster(districtMatchedStreet)
 
         val out = mutableListOf<GeoFix>()
-        for (h in sameStreet) {
-            val bairroOk = remoteBairroStatus(h, parts)
-            val pickupOk = pickupCoherent && pickupHint?.consistentWith(h.lat, h.lng) == true
-            val dropoffOk = dropoffCoherent && dropoffHint?.consistentWith(h.lat, h.lng) == true
+        for ((h, precPair) in precisions) {
+            val (prec, margin) = precPair
+            val bairroOk = remoteBairroStatus(h, parts) ?: if (poiDistrictStreetCoherent && poiExplicitlyMentionsHitDistrict(h)) true else null
+            // B.4: limite fisico superior da distancia do card nunca pode aprovar um ponto longe demais.
+            // Para placeType=="Street" com bbox, mede ate o ponto mais proximo da caixa (nao o ponto medio da avenida).
+            // Se o bairro explicito do card bate (ex.: destino real fora da area), mantem apenas rejectOnly=true.
+            val bbox = h.bbox
+            val useBox = h.placeType.equals("Street", ignoreCase = true) && bbox != null
+            val violatesDistance = (pickupHint != null && !(if (useBox) pickupHint.withinUpperBoundBox(bbox) else pickupHint.withinUpperBound(h.lat, h.lng))) ||
+                (dropoffHint != null && !(if (useBox) dropoffHint.withinUpperBoundBox(bbox) else dropoffHint.withinUpperBound(h.lat, h.lng)))
+            if (violatesDistance && bairroOk != true) continue
+
+            val pickupOk = pickupCoherent && prec == pickupBestPrec && pickupHint?.consistentWith(h.lat, h.lng) == true
+            val dropoffOk = dropoffCoherent && prec == dropoffBestPrec && dropoffHint?.consistentWith(h.lat, h.lng) == true
+            val localNumberAgrees = parts.bairro == null && prec == FixPrecision.NUMBER && exactNumberCoherent &&
+                localRefFixes.any { lf ->
+                    !lf.rejectOnly &&
+                        (lf.precision == FixPrecision.NUMBER || lf.precision == FixPrecision.NEIGHBOR) &&
+                        AreaEvaluator.haversineKm(lf.lat, lf.lng, h.lat, h.lng) * 1000.0 <= COHERENT_CANDIDATE_SPREAD_M
+                }
             val bairroNearOk = bairroCenters.any { (bLat, bLng) ->
                 AreaEvaluator.haversineKm(bLat, bLng, h.lat, h.lng) * 1000.0 <= BAIRRO_PROXIMITY_REJECT_ONLY_M
             }
 
             val rejectOnly = when {
+                violatesDistance -> true
                 bairroOk == true -> false
                 pickupOk || dropoffOk -> false
+                localNumberAgrees -> false
                 bairroNearOk -> true
                 else -> continue
             }
 
-            val (prec, margin) = remotePrecisionOf(h, parts) ?: continue
             // Proximidade do bairro sem numero nao serve nem para recusar se for so centro da rua
             if (rejectOnly && prec == FixPrecision.STREET) continue
             val extent = if (prec == FixPrecision.STREET && !rejectOnly) {
@@ -653,14 +931,46 @@ object GeoCandidateRules {
             } else {
                 null
             }
-            out.add(GeoFix(h.lat, h.lng, prec, marginM = margin, extent = extent, rejectOnly = rejectOnly))
+            val isCnefe = (prec == FixPrecision.NUMBER || prec == FixPrecision.NEIGHBOR) &&
+                h.source.equals("cnefe", ignoreCase = true)
+            out.add(GeoFix(h.lat, h.lng, prec, marginM = margin, extent = extent, rejectOnly = rejectOnly, fromCnefe = isCnefe))
         }
         return out
     }
 
+    /**
+     * B.4: true somente quando algum hit que REALMENTE casou com a rua/POI do card foi descartado
+     * por exceder o limite fisico superior da distancia mostrada no card (evita falso veto de POIs aleatorios).
+     */
+    fun anyMatchedDistanceVeto(
+        hits: List<RemoteGeoHit>,
+        parts: AddressParts,
+        restrictToRj: Boolean,
+        pickupHint: PickupHint?,
+        dropoffHint: DropoffHint?,
+        isPoi: Boolean,
+        isWideRoad: Boolean = false
+    ): Boolean {
+        if (hits.isEmpty() || (pickupHint == null && dropoffHint == null)) return false
+        return hits.any { h ->
+            val matched = if (isPoi) {
+                remoteMatchesPoiAndRegion(h, parts, restrictToRj) ||
+                    (parts.hasStreet && remoteMatchesStreetAndRegion(h, parts, restrictToRj, isWideRoad = isWideRoad))
+            } else {
+                remoteMatchesStreetAndRegion(h, parts, restrictToRj, isWideRoad = isWideRoad)
+            }
+            if (!matched) return@any false
+            val bbox = h.bbox
+            val useBox = !isPoi && h.placeType.equals("Street", ignoreCase = true) && bbox != null
+            (pickupHint != null && !(if (useBox) pickupHint.withinUpperBoundBox(bbox) else pickupHint.withinUpperBound(h.lat, h.lng))) ||
+                (dropoffHint != null && !(if (useBox) dropoffHint.withinUpperBoundBox(bbox) else dropoffHint.withinUpperBound(h.lat, h.lng)))
+        }
+    }
+
     private val poiStopWords = setOf(
         "de", "da", "do", "dos", "das", "em", "na", "no", "e",
-        "estacao", "parada", "terminal", "brt", "ponto", "entrada", "saida", "acesso",
+        "estacao", "parada", "terminal", "brt", "trem", "metro", "onibus", "ponto", "final", "pf",
+        "taxi", "sentido", "entrada", "saida", "acesso",
         "shopping", "hospital", "clinica", "supermercado", "mercado", "atacadista",
         "escola", "colegio", "igreja", "praca", "parque", "clube", "posto", "loja"
     )
@@ -674,7 +984,7 @@ object GeoCandidateRules {
         AddressParser.normalizeLoose(text)
             .split(' ')
             .map { digitWords[it] ?: it }
-            .filter { it.length >= 2 && it !in poiStopWords }
+            .filter { (it.length >= 2 || it.all { ch -> ch.isDigit() }) && it !in poiStopWords }
             .toSet()
 
     private fun remoteMatchesRegionAndCity(h: RemoteGeoHit, parts: AddressParts, restrictToRj: Boolean): Boolean {
@@ -687,6 +997,11 @@ object GeoCandidateRules {
         if (parts.city != null && h.locality != null && AddressParser.bairroCompatible(parts.city, h.locality) == false) return false
         return true
     }
+
+    private val genericOnlyPoiTokens = setOf(
+        "municipal", "estadual", "federal", "familia", "geral", "central", "regional",
+        "centro", "unidade", "educacional", "publico", "comunitario"
+    )
 
     private fun remoteMatchesPoiAndRegion(h: RemoteGeoHit, parts: AddressParts, restrictToRj: Boolean): Boolean {
         if (!remoteMatchesRegionAndCity(h, parts, restrictToRj)) return false
@@ -724,17 +1039,44 @@ object GeoCandidateRules {
         // Match exato curto (ex.: "C&A" == "C&A")
         if (normCard == normTitle) return true
 
-        // Match direto sem espacos (ex.: "norteshopping" vs "norte shopping")
-        val compactCard = normCard.replace(" ", "")
-        val compactTitle = normTitle.replace(" ", "")
-        if (compactCard.length >= 5 && (compactTitle.contains(compactCard) || compactCard.contains(compactTitle))) {
-            return true
-        }
-
-        // Compara tokens relevantes (ignorando palavras genericas como "brt", "estacao", "shopping")
         val cardTokens = poiCoreTokens(cardPoi)
         val titleTokens = poiCoreTokens(title)
         if (cardTokens.isEmpty() || titleTokens.isEmpty()) return false
+
+        // Se o titulo retornado pela AWS for SOMENTE o nome do bairro (ex.: "Ramos" para "Estação de BRT Piscinão de Ramos"),
+        // rejeita ANTES do match compacto quando o POI do card tem outra palavra propria ("piscinao") — evita contaminar o cluster!
+        // Excecao: quando o segmento principal do POI antes da virgula casa EXATAMENTE com o titulo da estacao
+        // (ex.: "Estacão de Trem Penha Circular, Salviano Valente" -> head="Penha Circular" == title="Penha Circular").
+        val cardHeadTokens = if (cardPoi.contains(',')) poiCoreTokens(cardPoi.substringBefore(',')) else cardTokens
+        val exactHeadMatch = cardHeadTokens.isNotEmpty() && titleTokens == cardHeadTokens
+        val bairroTokens = parts.bairro?.let { poiCoreTokens(it) }.orEmpty()
+        if (!exactHeadMatch && bairroTokens.isNotEmpty() && titleTokens.isNotEmpty() &&
+            titleTokens.all { it in bairroTokens } && cardTokens.any { it !in bairroTokens }
+        ) {
+            return false
+        }
+
+        // Se o POI do card especifica um numero curto de identificacao ("Passarela 9", "Passarela 13", "BRT Penha 2", "Terminal 2"),
+        // rejeita candidatos genericos que NAO trazem esse numero (ex.: "Passarela" em Niteroi ou "Penha" sem "2")!
+        val cardDigits = cardTokens.filter { it.length in 1..2 && it.all { ch -> ch.isDigit() } }
+        if (cardDigits.isNotEmpty()) {
+            val titleDigits = titleTokens.filter { it.all { ch -> ch.isDigit() } }.toSet()
+            if (cardDigits.any { it !in titleDigits }) return false
+        }
+
+        // Match direto sem espacos (ex.: "norteshopping" vs "norte shopping").
+        // Quando o titulo e apenas SUBSTRING de um POI maior do card, exige palavra propria nao generica
+        // (impede "Clinica da Familia" ou "Escola Municipal" ou "Carioca" de casarem com outro local especifico).
+        val compactCard = normCard.replace(" ", "")
+        val compactTitle = normTitle.replace(" ", "")
+        if (compactCard.length >= 5) {
+            if (compactTitle.contains(compactCard)) return true
+            val titleHasSpecific = titleTokens.any { it !in genericOnlyPoiTokens }
+            val minSubLen = if (cardTokens.size >= 3 && titleTokens.size == 1) 12 else 8
+            if (titleHasSpecific && compactTitle.length >= minSubLen && compactCard.contains(compactTitle)) {
+                return true
+            }
+        }
 
         // Match compacto so das palavras proprias (ex.: "Shopping Rio Sul" -> "riosul" em "riosulshoppingcenter")
         val compactCore = cardTokens.joinToString("")
@@ -769,18 +1111,73 @@ object GeoCandidateRules {
         dropoffHint: DropoffHint?,
         bairroCenters: List<Pair<Double, Double>>
     ): List<GeoFix> {
-        val matching = hits.filter { remoteMatchesPoiAndRegion(it, parts, restrictToRj) }
-        if (matching.isEmpty()) return emptyList()
+        val rawMatching = hits.filter { remoteMatchesPoiAndRegion(it, parts, restrictToRj) }
+        if (rawMatching.isEmpty()) return emptyList()
+
+        // Quando um hit casa EXATAMENTE com os tokens do POI (ex.: "Estacao de Trem Ramos" -> "Ramos")
+        // e outro traz palavra extra diferente ("Piscinao de Ramos" a 1,6 km), prefere o match exato.
+        val cardPoiClean = parts.poi?.let { AddressParser.cleanPoiForSearch(it) }
+        val cardPoiTokens = cardPoiClean?.let { poiCoreTokens(it) }.orEmpty()
+        val cardPoiHeadTokens = cardPoiClean?.takeIf { it.contains(',') }?.let { poiCoreTokens(it.substringBefore(',')) }.orEmpty()
+        val exactTokenHits = if (cardPoiTokens.isNotEmpty()) {
+            rawMatching.filter { h ->
+                val tt = h.title?.let { poiCoreTokens(it) }
+                tt == cardPoiTokens || (cardPoiHeadTokens.isNotEmpty() && tt == cardPoiHeadTokens)
+            }
+        } else {
+            emptyList()
+        }
+        val matching = if (exactTokenHits.isNotEmpty()) exactTokenHits else rawMatching
 
         val pickupMatches = if (pickupHint != null) matching.filter { pickupHint.consistentWith(it.lat, it.lng) } else emptyList()
         val dropoffMatches = if (dropoffHint != null) matching.filter { dropoffHint.consistentWith(it.lat, it.lng) } else emptyList()
-        val pickupCoherent = pickupMatches.isNotEmpty() && isCoherentCluster(pickupMatches)
-        val dropoffCoherent = dropoffMatches.isNotEmpty() && isCoherentCluster(dropoffMatches)
-        val allCoherent = isCoherentCluster(matching)
+        val pickupCoherent = pickupMatches.isNotEmpty() && isCoherentPoiCluster(pickupMatches)
+        val dropoffCoherent = dropoffMatches.isNotEmpty() && isCoherentPoiCluster(dropoffMatches)
+        val allCoherent = isCoherentPoiCluster(matching)
+        val cardHasIdentifyingDigit = cardPoiTokens.any { it.length in 1..2 && it.all(Char::isDigit) }
+
+        val normPoiPadded = parts.poi?.let { " ${AddressParser.normalizeLoose(it)} " }
+        fun poiExplicitlyMentionsHitDistrict(h: RemoteGeoHit): Boolean {
+            if (parts.bairro != null || normPoiPadded == null) return false
+            return listOfNotNull(h.district, h.subDistrict).any { d ->
+                val dn = AddressParser.normalizeLoose(d)
+                dn.length >= 4 && normPoiPadded.contains(" $dn ")
+            }
+        }
+        // Estacoes de BRT/Trem na AWS costumam vir com district=null ("Piscinao de Ramos (?)", "Ramos (?)"):
+        // quando o proprio titulo da estacao traz o bairro do card e todos os hits formam um unico ponto coerente, confirma o bairro!
+        fun titleMentionsCardBairro(h: RemoteGeoHit): Boolean {
+            val cb = parts.bairro ?: return false
+            if (h.district != null || h.subDistrict != null) return false
+            val tn = h.title?.let { " ${AddressParser.normalizeLoose(it)} " } ?: return false
+            return cb.length >= 4 && tn.contains(" $cb ")
+        }
+        val anyPoiDistrictMatch = matching.any { poiExplicitlyMentionsHitDistrict(it) }
+        val districtMatchedSubset = if (anyPoiDistrictMatch) matching.filter { poiExplicitlyMentionsHitDistrict(it) } else emptyList()
+        val poiDistrictCoherent = districtMatchedSubset.isNotEmpty() && isCoherentPoiCluster(districtMatchedSubset)
 
         val out = mutableListOf<GeoFix>()
         for (h in matching) {
-            val bairroOk = remoteBairroStatus(h, parts)
+            val bairroOk = remoteBairroStatus(h, parts) ?: when {
+                poiDistrictCoherent && poiExplicitlyMentionsHitDistrict(h) -> true
+                allCoherent && titleMentionsCardBairro(h) -> true
+                else -> null
+            }
+            // B.4: limite fisico superior da distancia do card nunca aprova um ponto longe demais (nem com hit unico!).
+            // Se o bairro explicito do card bate, mantem apenas rejectOnly=true (recusa se fora, nunca aprova se dentro).
+            val violatesDistance = (pickupHint != null && !pickupHint.withinUpperBound(h.lat, h.lng)) ||
+                (dropoffHint != null && !dropoffHint.withinUpperBound(h.lat, h.lng))
+            if (violatesDistance && bairroOk != true) continue
+
+            if (anyPoiDistrictMatch && !poiExplicitlyMentionsHitDistrict(h) && pickupHint == null && dropoffHint == null) {
+                continue
+            }
+            // Prova cruzada POI + Rua: se o card trouxe POI E rua (ex.: "21° DP, Av. dos Democráticos", "BRT Ibiapina, Rua Ibiapina")
+            // e o hit bate nos DOIS dentro de um unico cluster coerente, vence divergencia de divisa de bairro entre Google e HERE!
+            val sameStreetConfirmed = parts.hasStreet && allCoherent && remoteMatchesStreetAndRegion(h, parts, restrictToRj)
+            // Infraestrutura numerada unica sem metadado de bairro no provedor (ex.: "Passarela 11" no OSM com district=null):
+            // so vale se bairroOk==null (ausente, nunca divergente!), unico ponto na regiao e match exato dos tokens + numero.
+            val uniqueNumberedNoDistrict = bairroOk == null && allCoherent && exactTokenHits.isNotEmpty() && cardHasIdentifyingDigit
             val pickupOk = pickupCoherent && pickupHint?.consistentWith(h.lat, h.lng) == true
             val dropoffOk = dropoffCoherent && dropoffHint?.consistentWith(h.lat, h.lng) == true
             val bairroNearOk = bairroCenters.any { (bLat, bLng) ->
@@ -788,15 +1185,47 @@ object GeoCandidateRules {
             }
 
             val rejectOnly = when {
+                violatesDistance -> true
                 bairroOk == true -> false
+                sameStreetConfirmed -> false
                 pickupOk || dropoffOk -> false
                 parts.bairro == null && allCoherent -> false
+                uniqueNumberedNoDistrict -> false
                 bairroNearOk -> true
                 else -> continue
             }
-            out.add(GeoFix(h.lat, h.lng, FixPrecision.NUMBER, rejectOnly = rejectOnly))
+            // Regra geral de POI (05/12/2026): POI nunca vira FixPrecision.NUMBER — usa disco geral de 100 m
+            // ate a borda externa do bloco (125 m de Zona Proibida), protegendo passarelas/BRTs/viadutos sem lista de palavras.
+            out.add(GeoFix(h.lat, h.lng, FixPrecision.POI, rejectOnly = rejectOnly))
         }
         return out
+    }
+
+    /**
+     * Cluster coerente de POIs: ate 300 m por padrao; ate 800 m quando TODOS os hits compartilham
+     * exatamente o mesmo bairro (entradas/estacao do mesmo shopping, hospital ou campus — e o decide()
+     * ainda confere todos os pontos contra a zona).
+     */
+    private fun isCoherentPoiCluster(hits: List<RemoteGeoHit>): Boolean {
+        if (hits.size <= 1) return true
+        val nonNull = hits.mapNotNull { h -> h.district?.takeIf { it.isNotBlank() }?.let { h to it } }
+        val sameDistrict = nonNull.isNotEmpty() &&
+            nonNull.indices.all { i ->
+                (i + 1 until nonNull.size).all { j -> AddressParser.bairroCompatible(nonNull[i].second, nonNull[j].second) == true }
+            } &&
+            hits.filter { it.district.isNullOrBlank() }.all { missing ->
+                nonNull.any { (ref, _) ->
+                    AreaEvaluator.haversineKm(missing.lat, missing.lng, ref.lat, ref.lng) * 1000.0 <= COHERENT_CANDIDATE_SPREAD_M
+                }
+            }
+        val maxSpreadM = if (sameDistrict) 800.0 else COHERENT_CANDIDATE_SPREAD_M
+        for (i in hits.indices) {
+            for (j in i + 1 until hits.size) {
+                val d = AreaEvaluator.haversineKm(hits[i].lat, hits[i].lng, hits[j].lat, hits[j].lng) * 1000.0
+                if (d > maxSpreadM) return false
+            }
+        }
+        return true
     }
 
     private fun isCoherentCluster(hits: List<RemoteGeoHit>): Boolean {
@@ -809,7 +1238,12 @@ object GeoCandidateRules {
         return true
     }
 
-    private fun remoteMatchesStreetAndRegion(h: RemoteGeoHit, parts: AddressParts, restrictToRj: Boolean): Boolean {
+    private fun remoteMatchesStreetAndRegion(
+        h: RemoteGeoHit,
+        parts: AddressParts,
+        restrictToRj: Boolean,
+        isWideRoad: Boolean = false
+    ): Boolean {
         if (restrictToRj) {
             h.region?.let { st ->
                 val n = AddressParser.normalizeLoose(st)
@@ -819,11 +1253,13 @@ object GeoCandidateRules {
         if (parts.city != null && h.locality != null && AddressParser.bairroCompatible(parts.city, h.locality) == false) return false
         val cardStreet = parts.street ?: return false
         val geoStreet = h.street?.let { AddressParser.streetKeyOf(it) } ?: return false
-        return AddressParser.looseMatch(geoStreet, cardStreet) || AddressParser.sameCoreAnyType(geoStreet, cardStreet)
+        if (AddressParser.looseMatch(geoStreet, cardStreet)) return true
+        if (isWideRoad && geoStreet.type != null && cardStreet.type != null && geoStreet.type != cardStreet.type) return false
+        return AddressParser.sameCoreAnyType(geoStreet, cardStreet)
     }
 
     private fun remoteBairroStatus(h: RemoteGeoHit, parts: AddressParts): Boolean? = parts.bairro?.let { b ->
-        val st = listOfNotNull(h.district, h.subDistrict).map { AddressParser.bairroCompatible(b, it) }
+        val st = listOfNotNull(h.district, h.subDistrict).map { AddressParser.bairroCompatible(b, it, cardTruncated = parts.bairroTruncated) }
         when {
             st.any { it == true } -> true
             st.any { it == false } -> false
@@ -831,14 +1267,18 @@ object GeoCandidateRules {
         }
     }
 
-    private fun remotePrecisionOf(h: RemoteGeoHit, parts: AddressParts): Pair<FixPrecision, Double>? {
+    private fun remotePrecisionOf(h: RemoteGeoHit, parts: AddressParts, isWideRoad: Boolean = false): Pair<FixPrecision, Double>? {
         val number = parts.number ?: return FixPrecision.STREET to 0.0
         if (parts.numberRangeSpan > 0) {
+            if (parts.numberRangeSpan <= 6) {
+                val gap = numberGap(number, h.number)
+                if (gap != null && gap <= parts.numberRangeSpan) return FixPrecision.NUMBER to 0.0
+            }
             val rm = rangeMarginM(parts, h.number)
             return if (rm != null) FixPrecision.NEIGHBOR to rm else FixPrecision.STREET to 0.0
         }
         if (numberMatches(number, h.number) || numberGap(number, h.number) == 0) return FixPrecision.NUMBER to 0.0
-        val nm = neighborMarginM(number, h.number)
+        val nm = neighborMarginM(number, h.number, requireSameParity = isWideRoad)
         return if (nm != null) FixPrecision.NEIGHBOR to nm else FixPrecision.STREET to 0.0
     }
 
@@ -852,7 +1292,7 @@ object GeoCandidateRules {
             }
         }
         val label = c.subLocality ?: c.featureName ?: return false
-        return AddressParser.bairroCompatible(cardBairro, label) == true
+        return AddressParser.bairroCompatible(cardBairro, label, cardTruncated = parts.bairroTruncated) == true
     }
 
     /** Mesma rua do card, mas o Geocoder diz que ela fica em OUTRO bairro (indicio de homonimo). */

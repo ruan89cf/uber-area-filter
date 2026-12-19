@@ -121,7 +121,7 @@ data class OfferSignature(val app: String, val pickup: String, val dropoff: Stri
 
         internal fun key(address: String?): String? {
             if (address.isNullOrBlank()) return null
-            return AddressParser.normalizeLoose(address).take(48).trim().takeIf { it.length >= 6 }
+            return AddressParser.normalizeLoose(address).take(64).trim().takeIf { it.length >= 6 }
         }
 
         private fun numbers(s: String): Set<String> =
@@ -129,12 +129,14 @@ data class OfferSignature(val app: String, val pickup: String, val dropoff: Stri
 
         private fun same(a: String, b: String): Boolean {
             if (a == b) return true
-            val len = minOf(a.length, b.length, 40)
-            if (len < 10) return false
-            val ca = a.take(len)
-            val cb = b.take(len)
+            val ca = a.take(64)
+            val cb = b.take(64)
+            val minLen = minOf(ca.length, cb.length)
+            if (minLen < 10) return false
+            val maxEdits = if (minLen >= 20) 4 else 3
+            if (kotlin.math.abs(ca.length - cb.length) > maxEdits) return false
             if (numbers(ca) != numbers(cb)) return false
-            return GeoMath.boundedLevenshtein(ca, cb, 3) <= 3
+            return GeoMath.boundedLevenshtein(ca, cb, maxEdits) <= maxEdits
         }
     }
 }

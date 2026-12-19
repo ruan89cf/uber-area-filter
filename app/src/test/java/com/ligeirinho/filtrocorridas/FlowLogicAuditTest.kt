@@ -164,17 +164,29 @@ class FlowLogicAuditTest {
     @Test
     fun requireBothFalseBranchAlsoDetectsOutAndBackWhenDriverIsInZone1() = runBlocking {
         val evaluator = AreaEvaluator()
-        val cfg = baseCfg(requireBoth = false)
         val inZone1 = zone1.centerLat to zone1.centerLng
 
+        // C.2 (05/12/2026): zonas encostadas no mesmo bloco (zone1 + zone2 se sobrepoem) NAO travam "Ida e volta"
+        val touchingCfg = baseCfg(requireBoth = false)
+        val sameBlockReturn = evaluator.evaluate(
+            offer("Rua Uranos, 50", "Rua Pirangi, 10", pickupKm = 1.0),
+            touchingCfg,
+            driverPoint = inZone1
+        )
+        assertEquals(sameBlockReturn.reason, Decision.INTER_ZONE, sameBlockReturn.decision)
+        assertFalse("Zonas encostadas no mesmo bloco nao devem travar Ida e volta: ${sameBlockReturn.reason}", sameBlockReturn.reason.contains("Ida e volta"))
+
+        // Zonas em blocos SEPARADOS (ex.: Rio x Caxias, > 25 m de distancia) CONTINUAM detectando "Ida e volta"!
+        val farZone = zone2.copy(id = 20L, name = "CAXIAS", centerLat = -22.7800, centerLng = -43.3000)
+        val farCfg = touchingCfg.copy(mapZones = listOf(zone1, farZone))
         val outAndBack = evaluator.evaluate(
             offer("Rua Uranos, 50", "Rua Pirangi, 10", pickupKm = 1.0),
-            cfg,
+            farCfg,
             driverPoint = inZone1
         )
         assertEquals(outAndBack.reason, Decision.INTER_ZONE, outAndBack.decision)
-        assertEquals(zone2.id, outAndBack.dropoffZoneId)
-        assertTrue(outAndBack.reason.contains("Ida e volta"))
+        assertEquals(farZone.id, outAndBack.dropoffZoneId)
+        assertTrue(outAndBack.reason, outAndBack.reason.contains("Ida e volta"))
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.ligeirinho.filtrocorridas.engine.ZoneShare
 import com.ligeirinho.filtrocorridas.model.DualConflictPolicy
 import com.ligeirinho.filtrocorridas.model.FavoriteRideItem
 import com.ligeirinho.filtrocorridas.model.FilterConfig
+import com.ligeirinho.filtrocorridas.model.LearnedPlace
 import com.ligeirinho.filtrocorridas.model.MapZone
 import com.ligeirinho.filtrocorridas.model.ModePreset
 import com.ligeirinho.filtrocorridas.model.PresetDefaults
@@ -115,21 +116,77 @@ class ConfigRepository(private val appContext: Context) {
             prefs.edit { putBoolean(KEY_PRE_V4_UPGRADE, true) }
         }
 
-        // Aplica os novos padroes solicitados pelo usuario (Aceitar e Rejeitar ativos por padrao,
-        // KM Busca 2.5km, Valor minimo R$ 30/h com +2min de espera, e Card Amarelo <= 1km fora da area)
+        // Padrao de instalacao nova (06/12/2026): espelha os ajustes reais do dono (exceto zonas)
         if (!hadPreV4Config) {
             prefs.edit {
                 putBoolean(KEY_DEFAULTS_V2_APPLIED, true)
                 putBoolean(KEY_ENABLED, true)
-                putBoolean(KEY_AUTO_REJECT, true)
-                putBoolean(KEY_AUTO_ACCEPT, true)
+                // Até a escolha na primeira configuração, inclusive se a tela for fechada.
+                putBoolean(KEY_AUTO_REJECT, false)
+                putBoolean(KEY_AUTO_ACCEPT, false)
+                putBoolean(KEY_AUTO_CONTINUE, false)
                 putBoolean(KEY_YELLOW_CARD_OUTSIDE, true)
+                putBoolean(KEY_FILTER_RATING, true)
+                putLong(KEY_MIN_RATING, java.lang.Double.doubleToRawLongBits(4.75))
                 putBoolean(KEY_FILTER_PICKUP_DIST, true)
-                putLong(KEY_MAX_PICKUP_DIST, java.lang.Double.doubleToRawLongBits(2.5))
-                putBoolean(KEY_FILTER_HOURLY, true)
-                putLong(KEY_MIN_HOURLY, java.lang.Double.doubleToRawLongBits(30.0))
+                putLong(KEY_MAX_PICKUP_DIST, java.lang.Double.doubleToRawLongBits(3.0))
+                putBoolean(KEY_FILTER_HOURLY, false)
+                putLong(KEY_MIN_HOURLY, java.lang.Double.doubleToRawLongBits(25.0))
+                putBoolean(KEY_USE_NET_HOURLY, true)
+                putBoolean(KEY_FILTER_PRICE_PER_KM, true)
+                putLong(KEY_MIN_PRICE_PER_KM, java.lang.Double.doubleToRawLongBits(1.40))
+                putBoolean(KEY_REJECT_RISK_BADGE, false)
+                putBoolean(KEY_REJECT_UBER_STOPS, true)
+                putInt(KEY_BANNER_SCALE, 2)
+                putLong(KEY_FUEL_PRICE, java.lang.Double.doubleToRawLongBits(6.29))
+                putBoolean(KEY_SAVE_RIDE_SCREENSHOTS, false)
             }
         }
+
+        val legacyRouteEnabled = if (!prefs.getBoolean(KEY_MIG_THREE_POINT_ROUTE, false)) {
+            prefs.edit {
+                putBoolean(KEY_MIG_THREE_POINT_ROUTE, true)
+                putBoolean(KEY_TRAFFIC_CHECK, true)
+                putLong(KEY_TRAFFIC_MIN_KM, java.lang.Double.doubleToRawLongBits(0.0))
+            }
+            true
+        } else {
+            prefs.getBoolean(KEY_TRAFFIC_CHECK, true)
+        }
+        val legacyTimeEnabled = run {
+            val defaultByVehicle = loadVehicleProfile() == VehicleProfile.CARRO
+            if (!prefs.getBoolean(KEY_MIG_SPLIT_ROUTE_TRAFFIC, false)) {
+                prefs.edit {
+                    putBoolean(KEY_MIG_SPLIT_ROUTE_TRAFFIC, true)
+                    putBoolean(KEY_TRAFFIC_TIME_CHECK, defaultByVehicle)
+                }
+                defaultByVehicle
+            } else {
+                prefs.getBoolean(KEY_TRAFFIC_TIME_CHECK, defaultByVehicle)
+            }
+        }
+        val loadedTrafficRouteAction = if (prefs.contains(KEY_TRAFFIC_ROUTE_ACTION)) {
+            FilterConfig.normalizeTrafficAction(
+                prefs.getString(KEY_TRAFFIC_ROUTE_ACTION, null),
+                fallback = if (legacyRouteEnabled) FilterConfig.TRAFFIC_ACTION_DECIDE else FilterConfig.TRAFFIC_ACTION_ACCEPT
+            )
+        } else {
+            if (legacyRouteEnabled) FilterConfig.TRAFFIC_ACTION_DECIDE else FilterConfig.TRAFFIC_ACTION_ACCEPT
+        }
+        val loadedTrafficTimeAction = if (prefs.contains(KEY_TRAFFIC_TIME_ACTION)) {
+            FilterConfig.normalizeTrafficAction(
+                prefs.getString(KEY_TRAFFIC_TIME_ACTION, null),
+                fallback = if (legacyTimeEnabled) FilterConfig.TRAFFIC_ACTION_DECIDE else FilterConfig.TRAFFIC_ACTION_ACCEPT
+            )
+        } else {
+            if (legacyTimeEnabled) FilterConfig.TRAFFIC_ACTION_DECIDE else FilterConfig.TRAFFIC_ACTION_ACCEPT
+        }
+        val loadedTrafficRouteMarginMeters = FilterConfig.clampTrafficRouteMarginMeters(
+            prefs.getInt(KEY_TRAFFIC_ROUTE_MARGIN_METERS, FilterConfig.TRAFFIC_ROUTE_MARGIN_DEFAULT_METERS)
+        )
+        val loadedTrafficTimeMarginMinutes = FilterConfig.clampTrafficTimeMarginMinutes(
+            prefs.getInt(KEY_TRAFFIC_TIME_MARGIN_MINUTES, FilterConfig.TRAFFIC_TIME_MARGIN_DEFAULT_MINUTES)
+        )
 
         val loaded = FilterConfig(
             isEnabled = prefs.getBoolean(KEY_ENABLED, true),
@@ -142,9 +199,15 @@ class ConfigRepository(private val appContext: Context) {
                 ?: DualConflictPolicy.BLOCK_AUTO_ACCEPT_ONLY,
             chainAcrossAppsEnabled = prefs.getBoolean(KEY_CHAIN_APPS, true),
             chainMaxWaitMin = prefs.getInt(KEY_CHAIN_MAX_WAIT, 3).coerceIn(1, 30),
-            rejectUberMultiStopRides = prefs.getBoolean(KEY_REJECT_UBER_STOPS, false),
+            rejectUberMultiStopRides = prefs.getBoolean(KEY_REJECT_UBER_STOPS, true),
             autoRejectEnabled = prefs.getBoolean(KEY_AUTO_REJECT, true),
             autoAcceptInsideArea = prefs.getBoolean(KEY_AUTO_ACCEPT, true),
+            autoAcceptDelaySeconds = FilterConfig.clampAutoActionDelaySeconds(
+                prefs.getInt(KEY_AUTO_ACCEPT_DELAY_SEC, FilterConfig.AUTO_ACTION_DELAY_MIN_SECONDS)
+            ),
+            autoRejectDelaySeconds = FilterConfig.clampAutoActionDelaySeconds(
+                prefs.getInt(KEY_AUTO_REJECT_DELAY_SEC, FilterConfig.AUTO_ACTION_DELAY_MIN_SECONDS)
+            ),
             autoClickContinueEnabled = prefs.getBoolean(KEY_AUTO_CONTINUE, true),
             humanDelayEnabled = prefs.getBoolean(KEY_HUMAN_DELAY, true),
             floatingButtonEnabled = prefs.getBoolean(KEY_FLOATING_BTN, false),
@@ -153,7 +216,11 @@ class ConfigRepository(private val appContext: Context) {
             offButtonMinutes = prefs.getInt(KEY_OFF_BUTTON_MIN, 10),
             batterySaverInRide = prefs.getBoolean(KEY_BATTERY_SAVER, false),
             favoriteAlertsEnabled = prefs.getBoolean(KEY_FAV_ALERTS, true),
-            zonesEnabled = prefs.getBoolean(KEY_ZONES_ENABLED, true),
+            zonesEnabled = if (!isGoHomeActive() && prefs.getString(KEY_ACTIVE_ZONE_PRESET, null) == PresetDefaults.FREE_CITY_ZONE_ID) {
+                false
+            } else {
+                prefs.getBoolean(KEY_ZONES_ENABLED, true)
+            },
             requireBothPickupAndDropoff = prefs.getBoolean(KEY_REQUIRE_BOTH, true),
             allowInterZoneRides = prefs.getBoolean(KEY_ALLOW_INTER_ZONE, true),
             autoAcceptInterZone = prefs.getBoolean(KEY_AUTO_ACCEPT_INTER_ZONE, false),
@@ -166,7 +233,7 @@ class ConfigRepository(private val appContext: Context) {
             acceptRidesIntoArea = prefs.getBoolean(KEY_INTO_AREA, true),
             // Opção removida do app a pedido do dono (21/11/2026): a regra do lado ímpar da Av. Brasil não vale mais
             avBrasilOddSideOnly = false,
-            reject99RiskAreaBadge = prefs.getBoolean(KEY_REJECT_RISK_BADGE, true),
+            reject99RiskAreaBadge = prefs.getBoolean(KEY_REJECT_RISK_BADGE, false),
             rejectUncertainLocation = prefs.getBoolean(KEY_REJECT_UNCERTAIN, false),
             polygonPoints = primaryPoly,
             mapZones = finalZones,
@@ -175,32 +242,38 @@ class ConfigRepository(private val appContext: Context) {
             blockedKeywords = blocked,
             blockedPlaces = loadBlockedPlaces(blocked),
             trustedStreets = loadTrustedStreets(),
+            learnedPlaces = loadLearnedPlaces(),
             streetIndex = loadStreetIndex(),
-            filterByRatingEnabled = prefs.getBoolean(KEY_FILTER_RATING, false),
+            filterByRatingEnabled = prefs.getBoolean(KEY_FILTER_RATING, true),
             minRating = getDouble(KEY_MIN_RATING, 4.75),
             rejectNewPassenger = prefs.getBoolean(KEY_REJECT_NEW_PASSENGER, false),
             filterByPickupDistEnabled = prefs.getBoolean(KEY_FILTER_PICKUP_DIST, true),
-            maxPickupDistanceKm = getDouble(KEY_MAX_PICKUP_DIST, 2.5),
+            maxPickupDistanceKm = getDouble(KEY_MAX_PICKUP_DIST, 3.0),
             filterByTotalDistEnabled = prefs.getBoolean(KEY_FILTER_TOTAL_DIST, false),
-            maxTotalDistanceKm = getDouble(KEY_MAX_TOTAL_DIST, 15.0),
+            maxTotalDistanceKm = getDouble(KEY_MAX_TOTAL_DIST, 20.0),
             filterByMinPriceEnabled = prefs.getBoolean(KEY_FILTER_MIN_PRICE, false),
-            minRidePrice = getDouble(KEY_MIN_RIDE_PRICE, 10.0),
-            filterByHourlyRateEnabled = prefs.getBoolean(KEY_FILTER_HOURLY, true),
-            minHourlyRate = getDouble(KEY_MIN_HOURLY, 30.0),
+            minRidePrice = getDouble(KEY_MIN_RIDE_PRICE, 5.0),
+            filterByHourlyRateEnabled = prefs.getBoolean(KEY_FILTER_HOURLY, false),
+            minHourlyRate = getDouble(KEY_MIN_HOURLY, 25.0),
             uberCustomHourlyEnabled = prefs.getBoolean(KEY_UBER_CUSTOM_HOURLY, false),
-            uberMinHourlyRate = getDouble(KEY_UBER_MIN_HOURLY, 30.0),
+            uberMinHourlyRate = getDouble(KEY_UBER_MIN_HOURLY, 25.0),
             negociaHourlyEnabled = prefs.getBoolean(KEY_NEGOCIA_HOURLY, false),
-            negociaMinHourlyRate = getDouble(KEY_NEGOCIA_MIN_HOURLY, 30.0),
-            trafficCheckEnabled = prefs.getBoolean(KEY_TRAFFIC_CHECK, false),
-            trafficMinTotalKm = getDouble(KEY_TRAFFIC_MIN_KM, 4.0),
+            negociaMinHourlyRate = getDouble(KEY_NEGOCIA_MIN_HOURLY, 25.0),
+            trafficCheckEnabled = loadedTrafficRouteAction != FilterConfig.TRAFFIC_ACTION_ACCEPT,
+            trafficTimeCheckEnabled = loadedTrafficTimeAction != FilterConfig.TRAFFIC_ACTION_ACCEPT,
+            trafficRouteAction = loadedTrafficRouteAction,
+            trafficRouteMarginMeters = loadedTrafficRouteMarginMeters,
+            trafficTimeAction = loadedTrafficTimeAction,
+            trafficTimeMarginMinutes = loadedTrafficTimeMarginMinutes,
+            trafficMinTotalKm = getDouble(KEY_TRAFFIC_MIN_KM, 0.0),
             // 21/11: sem opcao carro/moto: a rota e sempre calculada como carro (bate com a 99 para moto)
             trafficVehicle = "car",
-            useNetHourlyRate = prefs.getBoolean(KEY_USE_NET_HOURLY, false),
-            filterByPricePerKmEnabled = prefs.getBoolean(KEY_FILTER_PRICE_PER_KM, false),
-            minPricePerKm = getDouble(KEY_MIN_PRICE_PER_KM, 1.10),
+            useNetHourlyRate = prefs.getBoolean(KEY_USE_NET_HOURLY, true),
+            filterByPricePerKmEnabled = prefs.getBoolean(KEY_FILTER_PRICE_PER_KM, true),
+            minPricePerKm = getDouble(KEY_MIN_PRICE_PER_KM, 1.40),
             zoneCardColorsEnabled = prefs.getBoolean(KEY_ZONE_CARD_COLORS, false),
             darkThemeEnabled = prefs.getBoolean(KEY_DARK_THEME, false),
-            bannerScale = prefs.getInt(KEY_BANNER_SCALE, 1),
+            bannerScale = prefs.getInt(KEY_BANNER_SCALE, 2),
             showRideInfoBannerEnabled = prefs.getBoolean(KEY_SHOW_RIDE_BANNER, true),
             bannerAutoHideSeconds = prefs.getInt(KEY_BANNER_DURATION_SEC, 5).coerceIn(1, 30),
             colorInsideHex = prefs.getString(KEY_COLOR_INSIDE, "#0A2E1D") ?: "#0A2E1D",
@@ -210,11 +283,14 @@ class ConfigRepository(private val appContext: Context) {
             fuelCostEnabled = prefs.getBoolean(KEY_FUEL_ENABLED, true),
             fuelType = prefs.getString(KEY_FUEL_TYPE, FilterConfig.FUEL_GASOLINA) ?: FilterConfig.FUEL_GASOLINA,
             fuelPricePerUnit = getDouble(KEY_FUEL_PRICE, 6.29),
-            kmPerUnit = getDouble(KEY_KM_PER_UNIT, 35.0),
+            kmPerUnit = getDouble(KEY_KM_PER_UNIT, 47.0),
+            voiceCommandsEnabled = prefs.getBoolean(KEY_VOICE_COMMANDS, false),
+            voicePauseInRide = prefs.getBoolean(KEY_VOICE_PAUSE_IN_RIDE, true),
+            voiceSpeakSummaryEnabled = prefs.getBoolean(KEY_VOICE_SPEAK_SUMMARY, false),
             rejectButtonHints = hints,
-            debugMode = prefs.getBoolean(KEY_DEBUG, true),
-            xrayDiagnosticEnabled = prefs.getBoolean(KEY_XRAY_DIAGNOSTIC, true),
-            saveRideScreenshotsEnabled = prefs.getBoolean(KEY_SAVE_RIDE_SCREENSHOTS, true),
+            debugMode = prefs.getBoolean(KEY_DEBUG, false),
+            xrayDiagnosticEnabled = prefs.getBoolean(KEY_XRAY_DIAGNOSTIC, false),
+            saveRideScreenshotsEnabled = prefs.getBoolean(KEY_SAVE_RIDE_SCREENSHOTS, false),
             maxRideHistory = maxRideHistory()
         )
         cachedConfig = loaded
@@ -241,6 +317,8 @@ class ConfigRepository(private val appContext: Context) {
             putBoolean(KEY_REJECT_UBER_STOPS, config.rejectUberMultiStopRides)
             putBoolean(KEY_AUTO_REJECT, config.autoRejectEnabled)
             putBoolean(KEY_AUTO_ACCEPT, config.autoAcceptInsideArea)
+            putInt(KEY_AUTO_ACCEPT_DELAY_SEC, config.effectiveAutoAcceptDelaySeconds())
+            putInt(KEY_AUTO_REJECT_DELAY_SEC, config.effectiveAutoRejectDelaySeconds())
             putBoolean(KEY_AUTO_CONTINUE, config.autoClickContinueEnabled)
             putBoolean(KEY_HUMAN_DELAY, config.humanDelayEnabled)
             putBoolean(KEY_FLOATING_BTN, config.floatingButtonEnabled)
@@ -279,7 +357,14 @@ class ConfigRepository(private val appContext: Context) {
             putLong(KEY_UBER_MIN_HOURLY, java.lang.Double.doubleToRawLongBits(config.uberMinHourlyRate))
             putBoolean(KEY_NEGOCIA_HOURLY, config.negociaHourlyEnabled)
             putLong(KEY_NEGOCIA_MIN_HOURLY, java.lang.Double.doubleToRawLongBits(config.negociaMinHourlyRate))
-            putBoolean(KEY_TRAFFIC_CHECK, config.trafficCheckEnabled)
+            val effRouteAction = config.effectiveTrafficRouteAction()
+            val effTimeAction = config.effectiveTrafficTimeAction()
+            putBoolean(KEY_TRAFFIC_CHECK, effRouteAction != FilterConfig.TRAFFIC_ACTION_ACCEPT)
+            putBoolean(KEY_TRAFFIC_TIME_CHECK, effTimeAction != FilterConfig.TRAFFIC_ACTION_ACCEPT)
+            putString(KEY_TRAFFIC_ROUTE_ACTION, effRouteAction)
+            putInt(KEY_TRAFFIC_ROUTE_MARGIN_METERS, config.effectiveTrafficRouteMarginMeters())
+            putString(KEY_TRAFFIC_TIME_ACTION, effTimeAction)
+            putInt(KEY_TRAFFIC_TIME_MARGIN_MINUTES, config.effectiveTrafficTimeMarginMinutes())
             // 22/11: o transito vai so pelo nosso servidor; apaga a chave propria que tenha ficado guardada
             remove(KEY_TRAFFIC_API_KEY)
             putLong(KEY_TRAFFIC_MIN_KM, java.lang.Double.doubleToRawLongBits(config.trafficMinTotalKm))
@@ -300,6 +385,9 @@ class ConfigRepository(private val appContext: Context) {
             putString(KEY_FUEL_TYPE, config.fuelType)
             putLong(KEY_FUEL_PRICE, java.lang.Double.doubleToRawLongBits(config.fuelPricePerUnit))
             putLong(KEY_KM_PER_UNIT, java.lang.Double.doubleToRawLongBits(config.kmPerUnit))
+            putBoolean(KEY_VOICE_COMMANDS, config.voiceCommandsEnabled)
+            putBoolean(KEY_VOICE_PAUSE_IN_RIDE, config.voicePauseInRide)
+            putBoolean(KEY_VOICE_SPEAK_SUMMARY, config.voiceSpeakSummaryEnabled)
             putString(KEY_REJECT_HINTS, config.rejectButtonHints.joinToString(","))
             putBoolean(KEY_DEBUG, config.debugMode)
             putBoolean(KEY_XRAY_DIAGNOSTIC, config.xrayDiagnosticEnabled)
@@ -320,7 +408,7 @@ class ConfigRepository(private val appContext: Context) {
      * se perder e o app voltaria no estado antigo.
      */
     fun setRunStateQuick(state: RunState) {
-        prefs.edit(commit = true) {
+        prefs.edit {
             putBoolean(KEY_ENABLED, state != RunState.OFF)
             putBoolean(KEY_ACTIONS_PAUSED, state == RunState.PAUSED)
         }
@@ -386,7 +474,9 @@ class ConfigRepository(private val appContext: Context) {
                 complete = o.optBoolean("complete", false),
                 internalStreets = names(o, "internal"),
                 touchingStreets = names(o, "touching"),
-                builtAtMs = o.optLong("builtAtMs", 0L)
+                builtAtMs = o.optLong("builtAtMs", 0L),
+                wideStreets = names(o, "wide"),
+                schemaVersion = o.optInt("schemaVersion", 1)
             )
         }
         return list.associateByTo(LinkedHashMap()) { it.zoneId }
@@ -403,6 +493,8 @@ class ConfigRepository(private val appContext: Context) {
                     .put("internal", JSONArray(idx.internalStreets))
                     .put("touching", JSONArray(idx.touchingStreets))
                     .put("builtAtMs", idx.builtAtMs)
+                    .put("wide", JSONArray(idx.wideStreets))
+                    .put("schemaVersion", idx.schemaVersion)
             )
         }
         prefs.edit { putString(KEY_STREET_INDEX, arr.toString()) }
@@ -488,6 +580,70 @@ class ConfigRepository(private val appContext: Context) {
         }
     }
 
+    // --- Locais aprendidos (coordenadas exatas confirmadas pelo motorista no embarque/destino) ---
+
+    fun loadLearnedPlaces(): List<LearnedPlace> {
+        val raw = prefs.getString(KEY_LEARNED_PLACES, null)
+        return readJsonList(raw, "Locais aprendidos", backupName = "locais_aprendidos") { o, _ ->
+            val key = o.optString("key").trim()
+            val label = o.optString("label").trim()
+            val lat = o.optDouble("lat", Double.NaN)
+            val lng = o.optDouble("lng", Double.NaN)
+            if (key.isEmpty() || label.isEmpty() || !lat.isFinite() || !lng.isFinite()) return@readJsonList null
+            LearnedPlace(
+                key = key,
+                label = label,
+                lat = lat,
+                lng = lng,
+                savedAt = o.optLong("savedAt", 0L),
+                streetCore = o.optString("streetCore").trim(),
+                number = o.optString("number").trim(),
+                neighborhood = o.optString("neighborhood").trim(),
+                poiKey = o.optString("poiKey").trim()
+            )
+        }
+    }
+
+    private fun persistLearnedPlaces(list: List<LearnedPlace>) {
+        val arr = JSONArray()
+        list.sortedByDescending { it.savedAt }.take(MAX_LEARNED_PLACES).forEach { p ->
+            arr.put(
+                JSONObject()
+                    .put("key", p.key)
+                    .put("label", p.label)
+                    .put("lat", p.lat)
+                    .put("lng", p.lng)
+                    .put("savedAt", p.savedAt)
+                    .put("streetCore", p.streetCore)
+                    .put("number", p.number)
+                    .put("neighborhood", p.neighborhood)
+                    .put("poiKey", p.poiKey)
+            )
+        }
+        prefs.edit { putString(KEY_LEARNED_PLACES, arr.toString()) }
+        invalidateCache()
+    }
+
+    fun saveLearnedPlaces(newPlaces: List<LearnedPlace>): List<LearnedPlace> {
+        if (newPlaces.isEmpty()) return loadLearnedPlaces()
+        val byKey = LinkedHashMap<String, LearnedPlace>()
+        loadLearnedPlaces().forEach { byKey[it.key] = it }
+        newPlaces.forEach { byKey[it.key] = it }
+        val merged = byKey.values.sortedByDescending { it.savedAt }.take(MAX_LEARNED_PLACES)
+        persistLearnedPlaces(merged)
+        return merged
+    }
+
+    fun removeLearnedPlace(key: String): List<LearnedPlace> {
+        val next = loadLearnedPlaces().filterNot { it.key == key }
+        persistLearnedPlaces(next)
+        return next
+    }
+
+    fun clearLearnedPlaces() {
+        persistLearnedPlaces(emptyList())
+    }
+
     // --- Historico de corridas ---
 
     fun getRideHistory(): List<RideHistoryItem> {
@@ -539,10 +695,14 @@ class ConfigRepository(private val appContext: Context) {
         val allItems = listOf(item) + getRideHistory()
         val updated = allItems.take(limit)
         val retainedPaths = updated.mapNotNull { it.screenshotPath.takeIf { p -> p.isNotBlank() } }.toSet()
-        allItems.drop(limit).forEach { dropped ->
-            val path = dropped.screenshotPath
-            if (path.isNotBlank() && path !in retainedPaths) {
-                runCatching { File(path).delete() }.logFailure("print:apagar", "Apagar foto antiga do histórico")
+        val pathsToDelete = allItems.drop(limit)
+            .map { it.screenshotPath }
+            .filter { it.isNotBlank() && it !in retainedPaths }
+        if (pathsToDelete.isNotEmpty()) {
+            logIoExecutor.execute {
+                pathsToDelete.forEach { path ->
+                    runCatching { File(path).delete() }.logFailure("print:apagar", "Apagar foto antiga do histórico")
+                }
             }
         }
         val arr = serializeHistoryList(updated)
@@ -550,7 +710,7 @@ class ConfigRepository(private val appContext: Context) {
             putString(KEY_HISTORY, arr.toString())
         }
 
-        if (item.isInsideArea || getLastCandidateForFavorite() == null) {
+        if (item.isInsideArea) {
             setLastCandidateForFavorite(item)
         }
         _historyFlow.value = updated
@@ -897,12 +1057,17 @@ class ConfigRepository(private val appContext: Context) {
         val key = if (profile == VehicleProfile.CARRO) KEY_MODE_PRESETS_CARRO else KEY_MODE_PRESETS_MOTO
         val raw = prefs.getString(key, null)
         if (!raw.isNullOrBlank()) {
+            val defaultTrafficTime = profile == VehicleProfile.CARRO
+            var needsSplitPersist = false
             val parsed = readJsonList(raw, "Propostas (${profile.label})", backupName = null) { o, _ ->
-                ModePreset.fromJson(o)
+                if (!o.has("trafficTimeCheckEnabled") || !o.has("trafficRouteAction") || !o.has("trafficTimeAction")) {
+                    needsSplitPersist = true
+                }
+                ModePreset.fromJson(o, defaultTrafficTime = defaultTrafficTime)
             }
             if (parsed.isNotEmpty()) {
                 val (migrated, changed) = sanitizeModePresetNames(parsed)
-                if (changed) saveModePresets(profile, migrated)
+                if (changed || needsSplitPersist) saveModePresets(profile, migrated)
                 return migrated
             }
         }
@@ -930,7 +1095,8 @@ class ConfigRepository(private val appContext: Context) {
     fun loadActiveModePresetId(profile: VehicleProfile): String {
         val key = if (profile == VehicleProfile.CARRO) KEY_ACTIVE_PRESET_CARRO else KEY_ACTIVE_PRESET_MOTO
         val presets = loadModePresets(profile)
-        val saved = prefs.getString(key, "equilibrado") ?: "equilibrado"
+        val defaultId = if (profile == VehicleProfile.CARRO) "equilibrado" else "giro_rapido"
+        val saved = prefs.getString(key, defaultId) ?: defaultId
         return if (presets.any { it.id == saved }) saved else presets.first().id
     }
 
@@ -1042,6 +1208,8 @@ class ConfigRepository(private val appContext: Context) {
         private const val KEY_REJECT_UBER_STOPS = "reject_uber_multi_stops"
         private const val KEY_AUTO_REJECT = "auto_reject"
         private const val KEY_AUTO_ACCEPT = "auto_accept_inside"
+        private const val KEY_AUTO_ACCEPT_DELAY_SEC = "auto_accept_delay_seconds"
+        private const val KEY_AUTO_REJECT_DELAY_SEC = "auto_reject_delay_seconds"
         private const val KEY_AUTO_CONTINUE = "auto_click_continue"
         private const val KEY_HUMAN_DELAY = "human_delay"
         private const val KEY_FLOATING_BTN = "floating_btn_enabled"
@@ -1085,6 +1253,13 @@ class ConfigRepository(private val appContext: Context) {
         private const val KEY_NEGOCIA_HOURLY = "negocia_hourly_enabled"
         private const val KEY_NEGOCIA_MIN_HOURLY = "negocia_min_hourly_rate"
         private const val KEY_TRAFFIC_CHECK = "traffic_check_enabled"
+        private const val KEY_TRAFFIC_TIME_CHECK = "traffic_time_check_enabled"
+        private const val KEY_TRAFFIC_ROUTE_ACTION = "traffic_route_action"
+        private const val KEY_TRAFFIC_ROUTE_MARGIN_METERS = "traffic_route_margin_meters"
+        private const val KEY_TRAFFIC_TIME_ACTION = "traffic_time_action"
+        private const val KEY_TRAFFIC_TIME_MARGIN_MINUTES = "traffic_time_margin_minutes"
+        private const val KEY_MIG_THREE_POINT_ROUTE = "mig_v342_three_point_route"
+        private const val KEY_MIG_SPLIT_ROUTE_TRAFFIC = "mig_v350_split_route_traffic"
         private const val KEY_TRAFFIC_API_KEY = "traffic_api_key"
         private const val KEY_TRAFFIC_MIN_KM = "traffic_min_total_km"
         private const val KEY_TRAFFIC_VEHICLE = "traffic_vehicle"
@@ -1107,6 +1282,9 @@ class ConfigRepository(private val appContext: Context) {
         private const val KEY_DEBUG = "debug_mode"
         private const val KEY_XRAY_DIAGNOSTIC = "xray_diagnostic_enabled"
         private const val KEY_SAVE_RIDE_SCREENSHOTS = "save_ride_screenshots_enabled"
+        private const val KEY_VOICE_COMMANDS = "voice_commands_enabled"
+        private const val KEY_VOICE_PAUSE_IN_RIDE = "voice_pause_in_ride"
+        private const val KEY_VOICE_SPEAK_SUMMARY = "voice_speak_summary_enabled"
         private const val KEY_WHATS_NEW_VERSION = "whats_new_last_seen_version"
         private const val KEY_PRE_V4_UPGRADE = "pre_v4_upgrade_preserved"
         private const val KEY_VEHICLE_PROFILE = "v4_vehicle_profile"
@@ -1123,6 +1301,8 @@ class ConfigRepository(private val appContext: Context) {
         private const val KEY_HOME_ZONE_ID = "v4_home_zone_id"
         private const val KEY_GO_HOME_ACTIVE = "v4_go_home_active"
         private const val KEY_BLOCKED_PLACES = "blocked_places_json"
+        private const val KEY_LEARNED_PLACES = "learned_places_json"
+        private const val MAX_LEARNED_PLACES = 500
         private const val KEY_BLOCKED_CHECKED = "blocked_terms_checked"
         private const val KEY_CHAIN_APPS = "chain_across_apps"
         private const val KEY_CHAIN_MAX_WAIT = "chain_max_wait_min"
@@ -1137,8 +1317,23 @@ class ConfigRepository(private val appContext: Context) {
         private const val RIDE_SHOTS_DIR = "ride_shots"
 
         private fun getRideShotsDir(context: Context): File {
-            // Armazenamento interno privado do app (UID sandbox): invisivel para Galeria, Uber e 99
-            return File(context.applicationContext.filesDir, RIDE_SHOTS_DIR)
+            val appCtx = context.applicationContext
+            // Sideload: pasta privada externa do app (invisivel p/ Galeria via .nomedia e p/ 99/Uber via Scoped Storage,
+            // mas puxavel pelo cabo USB / adb pull para alimentar o Simulador Ao Vivo com prints reais limpos!)
+            // Play: armazenamento interno privado (UID sandbox).
+            return if (!BuildConfig.IS_PLAY) {
+                File(appCtx.getExternalFilesDir(null) ?: appCtx.filesDir, RIDE_SHOTS_DIR)
+            } else {
+                File(appCtx.filesDir, RIDE_SHOTS_DIR)
+            }
+        }
+
+        private fun allRideShotDirs(context: Context): List<File> {
+            val appCtx = context.applicationContext
+            return listOfNotNull(
+                File(appCtx.filesDir, RIDE_SHOTS_DIR),
+                appCtx.getExternalFilesDir(null)?.let { File(it, RIDE_SHOTS_DIR) }
+            ).distinctBy { it.absolutePath }
         }
 
         fun buildRideScreenshotPath(context: Context, rideId: Long): String {
@@ -1146,10 +1341,20 @@ class ConfigRepository(private val appContext: Context) {
             return File(dir, "ride_$rideId.jpg").absolutePath
         }
 
+        fun buildPopupScreenshotPath(context: Context, ts: Long): String {
+            val dir = getRideShotsDir(context)
+            return File(dir, "popup_$ts.jpg").absolutePath
+        }
+
         fun saveRideScreenshotBytesToPath(path: String, jpegBytes: ByteArray): Boolean {
             return try {
                 val target = File(path)
-                target.parentFile?.mkdirs()
+                val parent = target.parentFile
+                parent?.mkdirs()
+                if (parent != null) {
+                    val nomedia = File(parent, ".nomedia")
+                    if (!nomedia.exists()) runCatching { nomedia.createNewFile() }
+                }
                 target.writeBytes(jpegBytes)
                 true
             } catch (_: Exception) {
@@ -1157,10 +1362,34 @@ class ConfigRepository(private val appContext: Context) {
             }
         }
 
+        /**
+         * Grava 1 linha JSONL com telemetria limpa da corrida (arquivo do print sem card, GPS, decisao, transito)
+         * para reproduzir o turno real direto no Simulador Ao Vivo sem recriar telas.
+         */
+        fun appendSimCaptureRecord(context: Context, jsonLine: String) {
+            if (BuildConfig.IS_PLAY) return
+            val appCtx = context.applicationContext
+            logIoExecutor.execute {
+                try {
+                    val dir = getRideShotsDir(appCtx)
+                    dir.mkdirs()
+                    val nomedia = File(dir, ".nomedia")
+                    if (!nomedia.exists()) runCatching { nomedia.createNewFile() }
+                    val file = File(dir, "captures.jsonl")
+                    if (file.exists() && file.length() > 3_000_000L) {
+                        val prev = File(dir, "captures.1.jsonl")
+                        if (prev.exists()) prev.delete()
+                        file.renameTo(prev)
+                    }
+                    file.appendText(jsonLine + "\n")
+                } catch (_: Exception) {}
+            }
+        }
+
         fun getRideScreenshotsStats(context: Context): Pair<Int, Long> {
             return try {
-                val dir = getRideShotsDir(context)
-                val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".jpg") }.orEmpty()
+                val files = allRideShotDirs(context)
+                    .flatMap { dir -> dir.listFiles()?.filter { it.isFile && it.name.endsWith(".jpg") }.orEmpty() }
                 files.size to files.sumOf { it.length() }
             } catch (_: Exception) {
                 0 to 0L
@@ -1169,11 +1398,11 @@ class ConfigRepository(private val appContext: Context) {
 
         fun clearRideScreenshotsOnDisk(context: Context): Int {
             return try {
-                val dir = getRideShotsDir(context)
-                val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
                 var count = 0
-                files.forEach { file ->
-                    if (file.delete()) count++
+                allRideShotDirs(context).forEach { dir ->
+                    dir.listFiles()?.filter { it.isFile && it.name != ".nomedia" }.orEmpty().forEach { file ->
+                        if (file.delete()) count++
+                    }
                 }
                 count
             } catch (_: Exception) {
@@ -1238,30 +1467,44 @@ class ConfigRepository(private val appContext: Context) {
             }
             val appCtx = context?.applicationContext
             logIoExecutor.execute {
-                synchronized(logFileLock) {
-                    try {
-                        val file = if (appCtx != null) resolveLogFile(appCtx) else cachedLogFile
-                        if (file != null) {
-                            // Rotacao: ao passar de 2 MB o arquivo vira ".1", o ".1" vira ".2"... ate ".10"
-                            if (file.exists() && file.length() > LOG_ROTATE_BYTES) {
-                                val dir = file.parentFile
-                                for (i in LOG_ARCHIVES..LOG_ARCHIVES_MAX) File(dir, archiveLogName(i)).delete()
-                                for (i in LOG_ARCHIVES - 1 downTo 1) {
-                                    val f = File(dir, archiveLogName(i))
-                                    if (f.exists()) f.renameTo(File(dir, archiveLogName(i + 1)))
-                                }
-                                file.renameTo(File(dir, archiveLogName(1)))
-                                lastLoggedDay = ""
+                writeLogLineToDisk(line, appCtx)
+            }
+        }
+
+        /** Gravacao sincrona imediata no disco (usada em travamentos fatais antes do processo encerrar). */
+        fun appendLogSync(rawLine: String, context: Context? = null) {
+            val line = if (BuildConfig.IS_PLAY) LogPrivacy.scrub(rawLine) else rawLine
+            synchronized(_debugLogs) {
+                val updated = (_debugLogs.value + line).takeLast(120)
+                _debugLogs.value = updated
+            }
+            writeLogLineToDisk(line, context?.applicationContext)
+        }
+
+        private fun writeLogLineToDisk(line: String, appCtx: Context?) {
+            synchronized(logFileLock) {
+                try {
+                    val file = if (appCtx != null) resolveLogFile(appCtx) else cachedLogFile
+                    if (file != null) {
+                        // Rotacao: ao passar de 2 MB o arquivo vira ".1", o ".1" vira ".2"... ate ".10"
+                        if (file.exists() && file.length() > LOG_ROTATE_BYTES) {
+                            val dir = file.parentFile
+                            for (i in LOG_ARCHIVES..LOG_ARCHIVES_MAX) File(dir, archiveLogName(i)).delete()
+                            for (i in LOG_ARCHIVES - 1 downTo 1) {
+                                val f = File(dir, archiveLogName(i))
+                                if (f.exists()) f.renameTo(File(dir, archiveLogName(i + 1)))
                             }
-                            val day = SimpleDateFormat("dd/MM/yyyy (EEE)", PT_BR).format(Date())
-                            if (day != lastLoggedDay) {
-                                lastLoggedDay = day
-                                file.appendText("===== $day =====\n")
-                            }
-                            file.appendText(line + "\n")
+                            file.renameTo(File(dir, archiveLogName(1)))
+                            lastLoggedDay = ""
                         }
-                    } catch (_: Exception) {}
-                }
+                        val day = SimpleDateFormat("dd/MM/yyyy (EEE)", PT_BR).format(Date())
+                        if (day != lastLoggedDay) {
+                            lastLoggedDay = day
+                            file.appendText("===== $day =====\n")
+                        }
+                        file.appendText(line + "\n")
+                    }
+                } catch (_: Exception) {}
             }
         }
 

@@ -48,7 +48,7 @@ class FavoritesActivity : AppCompatActivity() {
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.allowFileAccess = true
+            settings.allowFileAccess = false
             settings.allowContentAccess = false
             addJavascriptInterface(FavBridge(), "AndroidFavBridge")
             webViewClient = object : WebViewClient() {

@@ -128,6 +128,19 @@ object AccountGate {
         .put("deviceModel", DeviceIdentity.model())
         .put("appVersion", BuildConfig.VERSION_CODE)
         .put("cert", DeviceIdentity.signingCert(context))
+        .put("dist", if (BuildConfig.IS_PLAY) "play" else "sideload")
+
+    private fun attachReferral(context: Context, body: JSONObject, refCode: String?, refSource: String?): Boolean {
+        val explicit = ReferralPrefs.sanitizeCode(refCode)
+        val pending = if (explicit.isEmpty()) ReferralPrefs.pendingCode(context).orEmpty() else ""
+        val code = explicit.ifEmpty { pending }
+        if (code.isEmpty()) return false
+        val src = refSource?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (explicit.isNotEmpty()) "manual" else (ReferralPrefs.pendingSource(context) ?: "play_referrer")
+        body.put("refCode", code)
+        body.put("refSource", src)
+        return true
+    }
 
     private fun parseState(j: JSONObject, message: String?): AccountState {
         val up = j.optJSONObject("update")
@@ -186,6 +199,7 @@ object AccountGate {
             ) {
                 r.json.put("trialNote", prev.trialNote)
             }
+            val hasNewSession = r.json.optString("session").isNotBlank()
             r.json.optString("session").takeIf { it.isNotBlank() }?.let { store.session = it }
             val newLicense = r.json.optString("license").takeIf { it.isNotBlank() && it != "null" }
             store.license = newLicense
@@ -202,7 +216,16 @@ object AccountGate {
             r.json.optJSONObject("pricing")?.optInt("trialDays", 0)?.takeIf { it > 0 }?.let {
                 savePublicTrialDays(context, it)
             }
-            return parseState(r.json, null)
+            val app = context.applicationContext
+            if (hasSession(app)) {
+                com.ligeirinho.filtrocorridas.push.PushRegistrar.syncIfNeeded(app, force = hasNewSession)
+            }
+            val parsed = parseState(r.json, null)
+            if (parsed.status == "trial") {
+                val days = r.json.optInt("trialDays", 0)
+                com.ligeirinho.filtrocorridas.analytics.AppAnalytics.logStartTrialOnce(app, trialDays = days)
+            }
+            return parsed
         }
         if (r.httpCode in 400..499) {
             val fatal = r.code in setOf("SESSION_INVALID", "ACCOUNT_BLOCKED", "DEVICE_BLOCKED", "OTHER_DEVICE", "APP_MODIFIED")
@@ -210,7 +233,10 @@ object AccountGate {
                 store.license = null
                 cachedToken = null
                 cachedLicense = null
-                if (r.code == "SESSION_INVALID" || r.code == "OTHER_DEVICE") store.session = null
+                if (r.code == "SESSION_INVALID" || r.code == "OTHER_DEVICE") {
+                    store.session = null
+                    com.ligeirinho.filtrocorridas.push.PushRegistrar.clearSyncState(context.applicationContext)
+                }
                 val blocked = r.code == "ACCOUNT_BLOCKED" || r.code == "DEVICE_BLOCKED" || r.code == "APP_MODIFIED"
                 val st = AccountState("", if (blocked) "blocked" else "none", null, null, false, false, "", "", r.message)
                 store.stateJson = JSONObject().put("ok", false).put("status", st.status).put("message", r.message).toString()
@@ -264,14 +290,57 @@ object AccountGate {
     }
 
     // ------------------------------------------------------------------ entrar / criar conta
-    suspend fun loginWithPassword(context: Context, email: String, password: String) =
-        call(context, "/v1/auth/login", baseBody(context).put("email", email.trim()).put("password", password))
+    suspend fun loginWithPassword(context: Context, email: String, password: String): Result {
+        val r = call(context, "/v1/auth/login", baseBody(context).put("email", email.trim()).put("password", password))
+        if (r.ok && !r.needVerify) {
+            com.ligeirinho.filtrocorridas.analytics.AppAnalytics.onAuthSuccess(
+                context = context,
+                method = com.ligeirinho.filtrocorridas.analytics.AppAnalytics.METHOD_EMAIL,
+                isNewAccount = r.trialGranted,
+                trialActive = r.trialGranted || r.state?.status == "trial",
+                trialDays = r.trialDays
+            )
+        }
+        return r
+    }
 
-    suspend fun register(context: Context, email: String, password: String, profile: Profile) =
-        call(context, "/v1/auth/register", profile.into(baseBody(context)).put("email", email.trim()).put("password", password))
+    suspend fun register(
+        context: Context,
+        email: String,
+        password: String,
+        profile: Profile,
+        refCode: String? = null,
+        refSource: String? = null
+    ): Result {
+        val body = profile.into(baseBody(context)).put("email", email.trim()).put("password", password)
+        val hadRef = attachReferral(context, body, refCode, refSource)
+        val r = call(context, "/v1/auth/register", body)
+        if (r.ok && hadRef) ReferralPrefs.clearPending(context)
+        if (r.ok && !r.needVerify) {
+            com.ligeirinho.filtrocorridas.analytics.AppAnalytics.onAuthSuccess(
+                context = context,
+                method = com.ligeirinho.filtrocorridas.analytics.AppAnalytics.METHOD_EMAIL,
+                isNewAccount = true,
+                trialActive = r.trialGranted || r.state?.status == "trial",
+                trialDays = r.trialDays
+            )
+        }
+        return r
+    }
 
-    suspend fun verifyEmail(context: Context, email: String, code: String) =
-        call(context, "/v1/auth/verify", baseBody(context).put("email", email.trim()).put("code", code.trim()))
+    suspend fun verifyEmail(context: Context, email: String, code: String): Result {
+        val r = call(context, "/v1/auth/verify", baseBody(context).put("email", email.trim()).put("code", code.trim()))
+        if (r.ok) {
+            com.ligeirinho.filtrocorridas.analytics.AppAnalytics.onAuthSuccess(
+                context = context,
+                method = com.ligeirinho.filtrocorridas.analytics.AppAnalytics.METHOD_EMAIL,
+                isNewAccount = true,
+                trialActive = r.trialGranted || r.state?.status == "trial",
+                trialDays = r.trialDays
+            )
+        }
+        return r
+    }
 
     suspend fun resendCode(context: Context, email: String, reset: Boolean) =
         call(context, "/v1/auth/resend", baseBody(context).put("email", email.trim()).put("purpose", if (reset) "reset" else "verify"))
@@ -282,11 +351,49 @@ object AccountGate {
     suspend fun resetPassword(context: Context, email: String, code: String, password: String) =
         call(context, "/v1/auth/reset", baseBody(context).put("email", email.trim()).put("code", code.trim()).put("password", password))
 
-    suspend fun loginWithGoogle(context: Context, idToken: String) =
-        call(context, "/v1/auth/google", baseBody(context).put("idToken", idToken))
+    suspend fun loginWithGoogle(
+        context: Context,
+        idToken: String,
+        refCode: String? = null,
+        refSource: String? = null
+    ): Result {
+        val body = baseBody(context).put("idToken", idToken)
+        val hadRef = attachReferral(context, body, refCode, refSource)
+        val r = call(context, "/v1/auth/google", body)
+        if (r.ok && hadRef) ReferralPrefs.clearPending(context)
+        if (r.ok) {
+            com.ligeirinho.filtrocorridas.analytics.AppAnalytics.onAuthSuccess(
+                context = context,
+                method = com.ligeirinho.filtrocorridas.analytics.AppAnalytics.METHOD_GOOGLE,
+                isNewAccount = r.trialGranted,
+                trialActive = r.trialGranted || r.state?.status == "trial",
+                trialDays = r.trialDays
+            )
+        }
+        return r
+    }
 
-    suspend fun loginWithCode(context: Context, code: String) =
-        call(context, "/v1/auth/code", baseBody(context).put("code", code.trim()))
+    suspend fun loginWithCode(
+        context: Context,
+        code: String,
+        refCode: String? = null,
+        refSource: String? = null
+    ): Result {
+        val body = baseBody(context).put("code", code.trim())
+        val hadRef = attachReferral(context, body, refCode, refSource)
+        val r = call(context, "/v1/auth/code", body)
+        if (r.ok && hadRef) ReferralPrefs.clearPending(context)
+        if (r.ok) {
+            com.ligeirinho.filtrocorridas.analytics.AppAnalytics.onAuthSuccess(
+                context = context,
+                method = com.ligeirinho.filtrocorridas.analytics.AppAnalytics.METHOD_CODE,
+                isNewAccount = r.trialGranted,
+                trialActive = r.trialGranted || r.state?.status == "trial",
+                trialDays = r.trialDays
+            )
+        }
+        return r
+    }
 
     suspend fun updateProfile(context: Context, profile: Profile): Result {
         val body = withSession(context) ?: return Result(false, null, "Faça login primeiro")
@@ -300,13 +407,27 @@ object AccountGate {
     }
 
     // ------------------------------------------------------------------ plano
-    /** Renova a licenca. Sem internet: mantem a atual ate ela vencer. */
+    /** Renova a licenca. Sem internet: mantem a atual ate ela vencer, preservando a mensagem de erro em st.message. */
     suspend fun refresh(context: Context): AccountState? = withContext(Dispatchers.IO) {
         val body = withSession(context) ?: return@withContext null
         val st = absorb(context, ServerApi.post("/v1/license", body))
         // Comandos do painel (limpar ganhos, pedir registros...) rodam aqui, logo depois de conferir
         if (!st?.commands.isNullOrEmpty()) suspendRunCatching { CommandRunner.runPending(context, st) }
-        state(context) ?: st
+        st ?: state(context)
+    }
+
+    /** Formata a linha de log da renovacao distinguindo resposta real do servidor de cache local em falha de rede. */
+    internal fun formatLicenseRefreshLog(st: AccountState?): String {
+        if (st == null) return "[CONTA] Licença sem resposta do servidor (sem cache local)"
+        val msg = st.message?.trim().orEmpty()
+        val isLocalFallback = msg.isNotEmpty() &&
+            msg != st.maintenance.trim() &&
+            (st.status == "active" || st.status == "trial")
+        return if (isLocalFallback) {
+            "[CONTA] Falha ao conferir licença no servidor ($msg) — mantendo cache local: ${st.status}"
+        } else {
+            "[CONTA] Licença conferida no servidor: ${st.status}${msg.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""}"
+        }
     }
 
     suspend fun redeemCoupon(context: Context, code: String): Result {
@@ -319,6 +440,68 @@ object AccountGate {
         return call(context, "/v1/billing/verify", body.put("purchaseToken", purchaseToken).put("productId", productId))
     }
 
+    data class TrafficRouteResult(
+        val route: com.ligeirinho.filtrocorridas.engine.TrafficCheck.Route?,
+        val quotaExceeded: Boolean = false,
+        val errorLabel: String? = null
+    )
+
+    /** Transito pelo servidor com motivo detalhado (distingue 429 cota diaria de falha de rede/servidor). */
+    fun trafficRouteDetailed(
+        context: Context,
+        driver: Pair<Double, Double>,
+        pickup: Pair<Double, Double>,
+        dropoff: Pair<Double, Double>,
+        timeoutMs: Int,
+        car: Boolean = false
+    ): TrafficRouteResult {
+        val session = AccountStore(context).session ?: return TrafficRouteResult(null, errorLabel = "sem sessão")
+        fun arr(p: Pair<Double, Double>) = org.json.JSONArray().put(p.first).put(p.second)
+        val r = ServerApi.post(
+            "/v1/traffic",
+            JSONObject().put("session", session).put("driver", arr(driver)).put("pickup", arr(pickup)).put("dropoff", arr(dropoff))
+                .put("mode", if (car) "car" else "moto").put("cert", DeviceIdentity.signingCert(context)),
+            timeoutMs
+        )
+        if (!r.ok) {
+            if (r.httpCode == 429 || r.code.equals("QUOTA", ignoreCase = true)) {
+                return TrafficRouteResult(null, quotaExceeded = true, errorLabel = "limite diário de rotas atingido (429)")
+            }
+            val label = when {
+                r.httpCode == 0 -> "sem conexão/timeout"
+                r.httpCode == 401 || r.httpCode == 403 -> "sessão/licença (${r.httpCode})"
+                else -> "servidor respondeu ${r.httpCode}"
+            }
+            return TrafficRouteResult(null, errorLabel = label)
+        }
+        val j = r.json ?: return TrafficRouteResult(null, errorLabel = "resposta vazia")
+        val minutes = j.optDouble("minutes").takeIf { !it.isNaN() }
+            ?: return TrafficRouteResult(null, errorLabel = "sem minutos na resposta")
+        fun km(k: String) = if (j.isNull(k)) null else j.optDouble(k).takeIf { !it.isNaN() }?.div(1000.0)
+        fun path(k: String): List<Pair<Double, Double>> {
+            val arr = j.optJSONArray(k) ?: return emptyList()
+            val out = ArrayList<Pair<Double, Double>>(arr.length())
+            for (i in 0 until arr.length()) {
+                val pt = arr.optJSONArray(i) ?: continue
+                if (pt.length() >= 2) {
+                    val lat = pt.optDouble(0)
+                    val lng = pt.optDouble(1)
+                    if (!lat.isNaN() && !lng.isNaN()) out += lat to lng
+                }
+            }
+            return out
+        }
+        return TrafficRouteResult(
+            route = com.ligeirinho.filtrocorridas.engine.TrafficCheck.Route(
+                minutes = minutes,
+                pickupKm = km("pickupMeters"),
+                rideKm = km("rideMeters"),
+                pickupPath = path("pickupPath"),
+                ridePath = path("ridePath")
+            )
+        )
+    }
+
     /** Transito pelo servidor (a chave da AWS fica so no servidor). Devolve minutos ou null. */
     fun trafficRoute(
         context: Context,
@@ -327,21 +510,8 @@ object AccountGate {
         dropoff: Pair<Double, Double>,
         timeoutMs: Int,
         car: Boolean = false
-    ): com.ligeirinho.filtrocorridas.engine.TrafficCheck.Route? {
-        val session = AccountStore(context).session ?: return null
-        fun arr(p: Pair<Double, Double>) = org.json.JSONArray().put(p.first).put(p.second)
-        val r = ServerApi.post(
-            "/v1/traffic",
-            JSONObject().put("session", session).put("driver", arr(driver)).put("pickup", arr(pickup)).put("dropoff", arr(dropoff))
-                .put("mode", if (car) "car" else "moto").put("cert", DeviceIdentity.signingCert(context)),
-            timeoutMs
-        )
-        if (!r.ok) return null
-        val j = r.json ?: return null
-        val minutes = j.optDouble("minutes").takeIf { !it.isNaN() } ?: return null
-        fun km(k: String) = if (j.isNull(k)) null else j.optDouble(k).takeIf { !it.isNaN() }?.div(1000.0)
-        return com.ligeirinho.filtrocorridas.engine.TrafficCheck.Route(minutes, km("pickupMeters"), km("rideMeters"))
-    }
+    ): com.ligeirinho.filtrocorridas.engine.TrafficCheck.Route? =
+        trafficRouteDetailed(context, driver, pickup, dropoff, timeoutMs, car).route
 
     /**
      * Busca de endereco na AWS pelo servidor (reserva quando o mapa do celular nao acha a rua ou o numero).
@@ -366,6 +536,7 @@ object AccountGate {
         )
         if (!r.ok) return null
         val arr = r.json?.optJSONArray("results") ?: return null
+        val topSource = r.json.optString("source").takeIf { it.isNotBlank() }
         val out = ArrayList<com.ligeirinho.filtrocorridas.engine.RemoteGeoHit>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
@@ -380,11 +551,107 @@ object AccountGate {
             }
             out.add(
                 com.ligeirinho.filtrocorridas.engine.RemoteGeoHit(
-                    lat, lng, s("street"), s("number"), s("district"), s("subDistrict"), s("locality"), s("region"), s("type"), bbox, s("title")
+                    lat, lng, s("street"), s("number"), s("district"), s("subDistrict"),
+                    s("locality"), s("region"), s("type"), bbox, s("title"),
+                    source = s("src") ?: topSource
                 )
             )
         }
         return out
+    }
+
+    /**
+     * Resgate hibrido de OCR via Amazon Nova Micro (Bedrock) no servidor.
+     * So e chamado quando o parser local detecta texto baguncado, sem numero ou com vazamento de mapa.
+     * Devolve null silenciosamente se offline/sem sessao/cota/timeout.
+     */
+    fun aiParseOffer(
+        context: Context,
+        lines: List<String>,
+        appSource: String,
+        hintCity: String = "Rio de Janeiro",
+        timeoutMs: Int = 3000
+    ): com.ligeirinho.filtrocorridas.engine.AiAddressOrganizer.AiOfferResult? {
+        val session = AccountStore(context).session ?: return null
+        if (lines.isEmpty()) return null
+        val arr = org.json.JSONArray()
+        lines.take(20).forEach { arr.put(it) }
+        val r = ServerApi.post(
+            "/v1/ai-parse",
+            JSONObject()
+                .put("session", session)
+                .put("app", appSource)
+                .put("hintCity", hintCity)
+                .put("lines", arr)
+                .put("cert", DeviceIdentity.signingCert(context)),
+            timeoutMs
+        )
+        if (!r.ok) return null
+        val j = r.json ?: return null
+        fun parseLeg(key: String): com.ligeirinho.filtrocorridas.engine.AiAddressOrganizer.AiLegResult {
+            val o = j.optJSONObject(key) ?: return com.ligeirinho.filtrocorridas.engine.AiAddressOrganizer.AiLegResult()
+            return com.ligeirinho.filtrocorridas.engine.AiAddressOrganizer.AiLegResult(
+                poi = o.optString("poi").trim(),
+                street = o.optString("street").trim(),
+                number = o.optString("number").trim(),
+                bairro = o.optString("bairro").trim(),
+                city = o.optString("city").trim(),
+                assembled = o.optString("assembled").trim()
+            )
+        }
+        return com.ligeirinho.filtrocorridas.engine.AiAddressOrganizer.AiOfferResult(
+            pickup = parseLeg("pickup"),
+            dropoff = parseLeg("dropoff"),
+            model = j.optString("model"),
+            latencyMs = j.optLong("latencyMs", 0L),
+            inputTokens = j.optInt("inputTokens", 0),
+            outputTokens = j.optInt("outputTokens", 0),
+            cached = j.opt("cached") != null && j.opt("cached") != false && j.optString("cached") != "false"
+        )
+    }
+
+    /** Conta tem acesso aos recursos exclusivos do Plano Profissional (Pro / Trimestral / Anual / Vitalicio / Admin). */
+    fun isPro(context: Context): Boolean {
+        val st = state(context) ?: return false
+        if (st.isAdmin) return true
+        if (st.status != "active") return false
+        val p = st.plan.orEmpty().lowercase()
+        return p == PlanProducts.PRODUCT_PRO ||
+            p == "plano_profissional" ||
+            p == PlanProducts.PRODUCT_QUARTERLY ||
+            p == "plano_anual" ||
+            p == "vitalicio"
+    }
+
+    /** Comando por voz: liberado no teste gratis de 7 dias e depois exclusivo do Plano Profissional. */
+    fun canUseVoice(context: Context): Boolean {
+        if (isPro(context)) return true
+        return state(context)?.status == "trial"
+    }
+
+    data class VoiceModelSpec(
+        val version: String,
+        val url: String,
+        val sha256: String,
+        val sizeBytes: Long
+    )
+
+    /** Pede ao servidor o link temporario do pacote de voz offline PT-BR (teste gratis 7 dias + Profissional). */
+    suspend fun fetchVoiceModelSpec(context: Context): Pair<VoiceModelSpec?, String?> = withContext(Dispatchers.IO) {
+        val body = withSession(context) ?: return@withContext null to "Faça login primeiro"
+        val r = ServerApi.post("/v1/voice-model", body, timeoutMs = 10_000)
+        val j = r.json
+        if (!r.ok || j == null || !j.optBoolean("ok", false)) {
+            return@withContext null to (r.message ?: "Recurso exclusivo do plano Profissional")
+        }
+        val url = j.optString("url").trim()
+        if (url.isEmpty()) return@withContext null to "Link do pacote de voz indisponível"
+        VoiceModelSpec(
+            version = j.optString("version", "vosk-pt-0.3"),
+            url = url,
+            sha256 = j.optString("sha256").trim().lowercase(),
+            sizeBytes = j.optLong("sizeBytes", 0L)
+        ) to null
     }
 
     /** Avisa o servidor que o comando foi feito (sai da fila). */
@@ -400,19 +667,90 @@ object AccountGate {
         if (r.ok) r.json?.optString("session") to null else null to r.message
     }
 
-    /** Exclui a propria conta no servidor (exigencia da Play Store / LGPD) e limpa os dados locais da sessao. */
+    /** Exclui a propria conta no servidor (exigencia da Play Store / LGPD) e limpa TODOS os dados locais do usuario. */
     suspend fun deleteAccount(context: Context): Result = withContext(Dispatchers.IO) {
-        val body = withSession(context) ?: return@withContext Result(false, null, "Faça login primeiro")
+        val app = context.applicationContext
+        val body = withSession(app) ?: return@withContext Result(false, null, "Faça login primeiro")
         val r = ServerApi.post("/v1/account/delete", body)
         if (r.ok) {
-            AccountStore(context).clear()
-            SyncManager.clearSyncState(context)
+            AccountStore(app).clear()
+            SyncManager.clearSyncState(app)
+            com.ligeirinho.filtrocorridas.push.PushRegistrar.clearSyncState(app)
+            runCatching { com.ligeirinho.filtrocorridas.storage.EarningsStore.get(app).clearAll() }
+            runCatching { com.ligeirinho.filtrocorridas.storage.ConfigRepository(app).clearAllRideScreenshots() }
+            runCatching { com.ligeirinho.filtrocorridas.storage.ConfigRepository.clearLogs(app) }
+            val prefsToClear = listOf(
+                "uber_area_filter_prefs",
+                "mp_checkout",
+                "comandos",
+                "diagnostico",
+                "earnings_panel",
+                "avisos",
+                ReferralPrefs.PREFS_NAME,
+                com.ligeirinho.filtrocorridas.push.PushRegistrar.PREFS_NAME
+            )
+            prefsToClear.forEach { name ->
+                runCatching { app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit() }
+            }
+            com.ligeirinho.filtrocorridas.storage.ConfigRepository.invalidateCache()
         }
         Result(r.ok, null, if (r.ok) null else r.message, r.code)
     }
 
+    @Volatile
+    internal var logoutUnregisterDispatcher: ((JSONObject) -> Unit)? = null
+
+    internal fun buildPushUnregisterPayload(
+        session: String?,
+        deviceId: String,
+        deviceModel: String = DeviceIdentity.model(),
+        appVersion: Int = BuildConfig.VERSION_CODE,
+        cert: String = "",
+        dist: String = if (BuildConfig.IS_PLAY) "play" else "sideload"
+    ): JSONObject? {
+        val cleanSession = session?.trim().orEmpty()
+        val cleanDeviceId = deviceId.trim()
+        if (cleanSession.isEmpty() || cleanDeviceId.isEmpty()) return null
+        return JSONObject()
+            .put("session", cleanSession)
+            .put("deviceId", cleanDeviceId)
+            .put("deviceModel", deviceModel)
+            .put("appVersion", appVersion)
+            .put("cert", cert)
+            .put("dist", dist)
+    }
+
+    private fun dispatchPushUnregister(body: JSONObject) {
+        val custom = logoutUnregisterDispatcher
+        if (custom != null) {
+            runCatching { custom(body) }
+            return
+        }
+        runCatching {
+            Thread({
+                runCatching { ServerApi.post("/v1/push/unregister", body, timeoutMs = 6_000) }
+            }, "push-unregister").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
     fun logout(context: Context) {
-        AccountStore(context).clear()
-        SyncManager.clearSyncState(context)
+        val app = context.applicationContext
+        val unregisterBody = runCatching {
+            buildPushUnregisterPayload(
+                session = AccountStore(app).session,
+                deviceId = DeviceIdentity.id(app),
+                cert = DeviceIdentity.signingCert(app)
+            )
+        }.getOrNull()
+        AccountStore(app).clear()
+        SyncManager.clearSyncState(app)
+        ReferralPrefs.clearUserCache(app)
+        com.ligeirinho.filtrocorridas.push.PushRegistrar.clearSyncState(app)
+        if (unregisterBody != null) {
+            dispatchPushUnregister(unregisterBody)
+        }
     }
 }

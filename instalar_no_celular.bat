@@ -5,10 +5,10 @@ cd /d "%~dp0"
 rem Usa o JDK que vem com o Android Studio. O Java padrao do Windows aqui e so um JRE (sem compilador).
 if exist "C:\Program Files\Android\Android Studio\jbr\bin\javac.exe" set "JAVA_HOME=C:\Program Files\Android\Android Studio\jbr"
 
-set "PKG=com.ruan.uberareafilter"
+set "PKG=com.ligeirinho.filtrocorridas"
 
 echo ==========================================================
-echo  Filtro Inteligente - compilar e instalar no celular (USB)
+echo  Ligeirinho - compilar e instalar no celular (USB)
 echo ==========================================================
 echo.
 echo Antes: celular ligado no cabo USB, com "Depuracao USB" ligada
@@ -19,11 +19,11 @@ echo 1/3 Compilando e instalando... isso pode levar alguns minutos.
 echo     Nao feche esta janela. O resultado fica em build_log.txt
 echo.
 
-call gradlew.bat installRelease > build_log.txt 2>&1
+call gradlew.bat installSideloadRelease > build_log.txt 2>&1
 if not errorlevel 1 goto instalado
 
 echo A versao release nao instalou. Tentando a versao debug...
-call gradlew.bat installDebug >> build_log.txt 2>&1
+call gradlew.bat installSideloadDebug >> build_log.txt 2>&1
 if not errorlevel 1 goto instalado
 
 echo.

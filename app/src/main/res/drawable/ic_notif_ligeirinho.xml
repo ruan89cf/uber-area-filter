@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Silhueta branca 24dp da marca Ligeirinho (pino inclinado + rastros) para barra de status / notificacoes FCM -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:translateX="-5.72"
+        android:translateY="-5.79"
+        android:scaleX="0.32"
+        android:scaleY="0.32">
+        <group
+            android:translateX="66.89"
+            android:translateY="48.85"
+            android:rotation="14.0">
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:fillType="evenOdd"
+                android:pathData="M14.22,9.32 L2.19,27.66 Q0,31.00 -2.19,27.66 L-14.22,9.32 A17.00,17.00 0 1,1 14.22,9.32 Z M-6.60,0.00 A6.60,6.60 0 1,0 6.60,0.00 A6.60,6.60 0 1,0 -6.60,0.00 Z" />
+        </group>
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="4.8"
+            android:strokeLineCap="round"
+            android:pathData="M33.20,42.35 L44.20,42.35" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="4.8"
+            android:strokeLineCap="round"
+            android:pathData="M26.52,50.85 L43.02,50.85" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="4.8"
+            android:strokeLineCap="round"
+            android:pathData="M36.55,59.35 L45.55,59.35" />
+    </group>
+</vector>

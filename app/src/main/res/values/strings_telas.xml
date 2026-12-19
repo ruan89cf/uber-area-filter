@@ -16,11 +16,9 @@
     <string name="conta_lucro_liquido">Lucro líquido</string>
     <string name="conta_bruto_gasolina">"Bruto %1$s  ·  Combustível %2$s"</string>
     <string name="conta_enviar_registros_logs_para_ajudar">Enviar registros para o suporte</string>
-    <string name="conta_plano_trimestral">Plano Trimestral</string>
     <string name="conta_mes">%1$s / mês</string>
     <string name="conta_plano_mensal">Plano Essencial</string>
     <string name="conta_plano_profissional">Plano Profissional</string>
-    <string name="conta_plano_diario">Plano Diário</string>
     <string name="conta_dia">%1$s / dia</string>
     <string name="conta_baixando">Baixando…</string>
     <string name="conta_baixando_2">Baixando… %1$d%%</string>

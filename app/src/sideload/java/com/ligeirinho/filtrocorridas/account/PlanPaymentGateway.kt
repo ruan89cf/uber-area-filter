@@ -8,8 +8,11 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.Base64
 import android.view.Gravity
+import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -53,7 +56,7 @@ class PlanPaymentGateway(
     private var pollJob: Job? = null
 
     val supportsPlayManagement: Boolean = false
-    val menuSubtitle: String = "Diário, mensal ou trimestral, via Pix ou cartão (Mercado Pago)"
+    val menuSubtitle: String = "Essencial ou Profissional, por mês, via Pix ou cartão (Mercado Pago)"
     val trialWelcomeFooter: String =
         "Se assinar agora, os dias grátis que faltam são somados ao plano. Pagamento seguro pelo Mercado Pago (Pix na hora ou cartão)."
     val plansFooter: String =
@@ -65,7 +68,7 @@ class PlanPaymentGateway(
         if (trialLeft > 0) "Ao assinar, os $trialLeft dias grátis que faltam acumulam no seu plano. Pagamento seguro pelo Mercado Pago."
         else "Acesso imediato pelo Mercado Pago (Pix na hora, cartão ou saldo). Sem cobrança automática."
 
-    suspend fun queryFormattedPrices(): Map<String, BillingManager.PlayPrice> = emptyMap()
+    suspend fun queryFormattedPrices(): Map<String, PlayPrice> = emptyMap()
 
     fun syncExistingPurchases() {
         if (!AccountGate.hasSession(appContext)) return
@@ -95,19 +98,87 @@ class PlanPaymentGateway(
         val ui = AccountUi(activity)
         val box = ui.column(20)
         box.addView(ui.text("Escolha como prefere pagar pelo Mercado Pago:", 14f, ui.muted))
-        box.addView(ui.text("$planTitle · $priceLabel", 15f, ui.fg, bold = true).apply {
-            setPadding(0, ui.dp(6), 0, ui.dp(10))
-        })
+        val summaryTv = ui.text("$planTitle · $priceLabel", 15f, ui.fg, bold = true).apply {
+            setPadding(0, ui.dp(6), 0, ui.dp(8))
+        }
+        box.addView(summaryTv)
+
+        var appliedCouponCode: String? = null
+        if (productId != PlanProducts.PRODUCT_DAILY) {
+            val couponInput = ui.input("Cupom de desconto (opcional)", AccountUi.Kind.CODE)
+            val couponStatusTv = ui.text("", 13f, ui.muted).apply {
+                visibility = View.GONE
+                setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(4))
+            }
+            val applyBtn = ui.button("Aplicar cupom", outline = true) {}
+            applyBtn.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                ui.dp(44)
+            ).apply { topMargin = ui.dp(8) }
+
+            couponInput.edit.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    val cur = s?.toString().orEmpty().trim().uppercase(Locale.ROOT)
+                    if (appliedCouponCode != null && cur != appliedCouponCode) {
+                        appliedCouponCode = null
+                        summaryTv.text = "$planTitle · $priceLabel"
+                        couponStatusTv.visibility = View.GONE
+                    }
+                }
+            })
+
+            applyBtn.setOnClickListener {
+                val rawCode = couponInput.text?.toString().orEmpty().trim().uppercase(Locale.ROOT)
+                if (rawCode.isEmpty()) {
+                    couponStatusTv.text = "Digite o código do cupom para aplicar."
+                    couponStatusTv.setTextColor(ui.red)
+                    couponStatusTv.visibility = View.VISIBLE
+                    return@setOnClickListener
+                }
+                applyBtn.isEnabled = false
+                applyBtn.text = "Verificando cupom…"
+                scope.launch {
+                    val res = ReferralApi.previewMpCoupon(appContext, productId, rawCode)
+                    if (activity.isFinishing || activity.isDestroyed) return@launch
+                    applyBtn.isEnabled = true
+                    applyBtn.text = "Aplicar cupom"
+                    val preview = res.data
+                    if (res.ok && preview != null && preview.finalAmount > 0.0) {
+                        appliedCouponCode = preview.code.ifBlank { rawCode }
+                        val origTxt = AccountUi.money(preview.originalAmount)
+                        val finalTxt = AccountUi.money(preview.finalAmount)
+                        val pctTxt = if (preview.discountPct > 0) " (${preview.discountPct}% OFF)" else ""
+                        summaryTv.text = "$planTitle · $finalTxt$pctTxt"
+                        couponStatusTv.text = "Cupom ${appliedCouponCode}: De $origTxt por $finalTxt$pctTxt"
+                        couponStatusTv.setTextColor(ui.green)
+                        couponStatusTv.visibility = View.VISIBLE
+                    } else {
+                        appliedCouponCode = null
+                        summaryTv.text = "$planTitle · $priceLabel"
+                        couponStatusTv.text = res.message.ifBlank { "Cupom inválido ou indisponível para este plano." }
+                        couponStatusTv.setTextColor(ui.red)
+                        couponStatusTv.visibility = View.VISIBLE
+                    }
+                }
+            }
+            box.addView(couponInput)
+            box.addView(applyBtn)
+            box.addView(couponStatusTv)
+        }
 
         var chooser: AlertDialog? = null
         box.addView(ui.button("Pagar com Pix (aprovação na hora)", color = MP_GREEN) {
             chooser?.dismiss()
-            startCheckout(productId, planTitle, "pix")
+            startCheckout(productId, planTitle, "pix", appliedCouponCode)
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(14)
         })
         box.addView(ui.text("Gera QR Code e código Pix copia e cola aqui dentro.", 12f, ui.muted, center = true))
         box.addView(ui.button("Cartão, saldo ou boleto (Mercado Pago)", outline = true, color = PIX_COLOR) {
             chooser?.dismiss()
-            startCheckout(productId, planTitle, "checkout")
+            startCheckout(productId, planTitle, "checkout", appliedCouponCode)
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(14)
         })
@@ -123,7 +194,7 @@ class PlanPaymentGateway(
         chooser.show()
     }
 
-    private fun startCheckout(productId: String, planTitle: String, method: String) {
+    private fun startCheckout(productId: String, planTitle: String, method: String, couponCode: String? = null) {
         if (activity.isFinishing || activity.isDestroyed) return
         val ui = AccountUi(activity)
         val loadingBox = ui.column(22).apply {
@@ -140,10 +211,14 @@ class PlanPaymentGateway(
         loadingDialog.show()
 
         scope.launch {
+            val payload = JSONObject().put("productId", productId).put("method", method)
+            if (!couponCode.isNullOrBlank()) {
+                payload.put("couponCode", couponCode.trim().uppercase(Locale.ROOT))
+            }
             val res = AccountGate.authedPost(
                 appContext,
                 "/v1/billing/mp/create",
-                JSONObject().put("productId", productId).put("method", method),
+                payload,
                 absorbStatus = false
             )
             if (activeDialog === loadingDialog) dismissActiveDialog()

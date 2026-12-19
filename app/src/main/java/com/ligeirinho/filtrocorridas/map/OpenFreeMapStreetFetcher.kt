@@ -46,6 +46,13 @@ object OpenFreeMapStreetFetcher {
     private const val MAX_TILES = 60 // por zona
 
     private val excludedClasses = setOf("rail", "ferry", "transit", "busway")
+    private val wideRoadClasses = setOf("motorway", "trunk")
+
+    internal data class NamedFeature(
+        val name: String,
+        val lines: List<List<Pair<Double, Double>>>,
+        val isWide: Boolean = false
+    )
 
     @Volatile
     private var cachedTemplateUrl: String? = null
@@ -124,6 +131,7 @@ object OpenFreeMapStreetFetcher {
         var minDepth = Double.POSITIVE_INFINITY
         var bandLength = 0.0
         var hitsBlocked = false
+        var isWide = false
     }
 
     /**
@@ -152,7 +160,7 @@ object OpenFreeMapStreetFetcher {
 
         // Cada pedaco do mapa e baixado e lido uma vez so (zonas vizinhas dividem pedacos)
         val tileBytes = HashMap<Pair<Int, Int>, ByteArray>()
-        val tileFeatures = HashMap<Pair<Int, Int>, List<Pair<String, List<List<Pair<Double, Double>>>>>>()
+        val tileFeatures = HashMap<Pair<Int, Int>, List<NamedFeature>>()
 
         suspend fun buildOne(zb: ZoneBounds): ZoneStreetIndex? = withTimeoutOrNull(INDEX_ZONE_TIMEOUT_MS) {
             val needed = collectNeededTiles(listOf(zb))
@@ -176,7 +184,7 @@ object OpenFreeMapStreetFetcher {
             val complete = needed.size <= INDEX_MAX_TILES_PER_ZONE && have.size == needed.size
             withContext(Dispatchers.Default) {
                 val features = have.flatMap { t ->
-                    tileFeatures.getOrPut(t) { decodeNamedFeatures(tileBytes.getValue(t), ZOOM, t.first, t.second) }
+                    tileFeatures.getOrPut(t) { decodeNamedFeaturesWithClass(tileBytes.getValue(t), ZOOM, t.first, t.second) }
                 }
                 zoneIndexFrom(zb, features, allowedZones, blockedZones, complete)
             }
@@ -204,10 +212,10 @@ object OpenFreeMapStreetFetcher {
         result
     }
 
-    /** Ruas internas x de divisa de UMA zona, a partir das ruas dos pedacos do mapa que cobrem a zona. */
+    /** Ruas internas x de divisa x vias largas de UMA zona, a partir dos pedacos do mapa que cobrem a zona. */
     private fun zoneIndexFrom(
         zb: ZoneBounds,
-        features: List<Pair<String, List<List<Pair<Double, Double>>>>>,
+        features: List<NamedFeature>,
         allowedZones: List<MapZone>,
         blockedZones: List<MapZone>,
         complete: Boolean
@@ -215,12 +223,14 @@ object OpenFreeMapStreetFetcher {
         val zone = zb.zone
         val stats = LinkedHashMap<String, StreetStat>()
 
-        for ((name, lines) in features) {
+        for (feat in features) {
+            val name = feat.name
             val key = AddressParser.streetKeyOf(name) ?: continue
             val statKey = "${key.type ?: "-"}|${key.core}"
-            for (line in lines) {
+            for (line in feat.lines) {
                 if (!lineBoxIntersects(line, zb)) continue
                 val stat = stats.getOrPut(statKey) { StreetStat(name) }
+                if (feat.isWide) stat.isWide = true
                 sampleLine(line) { lat, lng, stepM ->
                     val dZone = GeoMath.depthMeters(lat, lng, zone)
                     if (dZone >= -TOUCH_TOLERANCE_M) stat.touches = true
@@ -243,15 +253,18 @@ object OpenFreeMapStreetFetcher {
 
         val touching = stats.values.filter { it.touches }
         val internal = touching.filter {
-            it.minDepth >= INTERNAL_MIN_DEPTH_M && it.bandLength <= MAX_BAND_LENGTH_M && !it.hitsBlocked
+            !it.isWide && it.minDepth >= INTERNAL_MIN_DEPTH_M && it.bandLength <= MAX_BAND_LENGTH_M && !it.hitsBlocked
         }
+        val wide = touching.filter { it.isWide }
         return ZoneStreetIndex(
             zoneId = zone.id,
             geometryHash = GeoMath.indexKeyFor(zone, allowedZones + blockedZones),
             complete = complete,
             internalStreets = internal.map { it.name }.sortedWith(String.CASE_INSENSITIVE_ORDER),
             touchingStreets = touching.map { it.name }.sortedWith(String.CASE_INSENSITIVE_ORDER),
-            builtAtMs = System.currentTimeMillis()
+            builtAtMs = System.currentTimeMillis(),
+            wideStreets = wide.map { it.name }.sortedWith(String.CASE_INSENSITIVE_ORDER),
+            schemaVersion = ZoneStreetIndex.CURRENT_SCHEMA_VERSION
         )
     }
 
@@ -331,8 +344,16 @@ object OpenFreeMapStreetFetcher {
         zoom: Int,
         tx: Int,
         ty: Int
-    ): List<Pair<String, List<List<Pair<Double, Double>>>>> {
-        val out = mutableListOf<Pair<String, List<List<Pair<Double, Double>>>>>()
+    ): List<Pair<String, List<List<Pair<Double, Double>>>>> =
+        decodeNamedFeaturesWithClass(pbfBytes, zoom, tx, ty).map { it.name to it.lines }
+
+    internal fun decodeNamedFeaturesWithClass(
+        pbfBytes: ByteArray,
+        zoom: Int,
+        tx: Int,
+        ty: Int
+    ): List<NamedFeature> {
+        val out = mutableListOf<NamedFeature>()
         for ((fieldNo, _, layerBytes) in parseProtoMessages(pbfBytes)) {
             if (fieldNo != 3 || layerBytes !is ByteArray) continue
 
@@ -399,7 +420,7 @@ object OpenFreeMapStreetFetcher {
 
                 val lines = decodeGeometryLines(g, extent, zoom, tx, ty)
                 if (lines.isEmpty()) continue
-                out.add(streetName to lines)
+                out.add(NamedFeature(streetName, lines, isWide = isStreetLayer && roadClass in wideRoadClasses))
             }
         }
         return out

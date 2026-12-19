@@ -19,7 +19,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -28,26 +27,26 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
 import com.ligeirinho.filtrocorridas.BuildConfig
 import com.ligeirinho.filtrocorridas.R
 import com.ligeirinho.filtrocorridas.account.AccountGate
 import com.ligeirinho.filtrocorridas.account.AccountState
 import com.ligeirinho.filtrocorridas.account.AccountStore
-import com.ligeirinho.filtrocorridas.account.BillingManager
 import com.ligeirinho.filtrocorridas.account.PlanPaymentGateway
+import com.ligeirinho.filtrocorridas.analytics.AppAnalytics
+import com.ligeirinho.filtrocorridas.account.PlanProducts
+import com.ligeirinho.filtrocorridas.account.PlayPrice
+import com.ligeirinho.filtrocorridas.account.ReferralInstallBridge
+import com.ligeirinho.filtrocorridas.account.ReferralPrefs
 import com.ligeirinho.filtrocorridas.account.ServerConfig
 import com.ligeirinho.filtrocorridas.account.SyncManager
 import com.ligeirinho.filtrocorridas.account.UpdateManager
 import com.ligeirinho.filtrocorridas.model.VehicleProfile
-import com.ligeirinho.filtrocorridas.model.ZoneMode
 import com.ligeirinho.filtrocorridas.storage.ConfigRepository
-import com.ligeirinho.filtrocorridas.storage.EarningsStore
 import com.ligeirinho.filtrocorridas.ui.AccountUi.Kind
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
-import com.ligeirinho.filtrocorridas.util.PT_BR
 import android.util.Log
 import android.provider.Settings
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -98,6 +97,7 @@ class AccountActivity : AppCompatActivity() {
     private lateinit var ui: AccountUi
     private lateinit var scroller: ScrollView
     private lateinit var root: LinearLayout
+    private lateinit var busyOverlay: android.widget.FrameLayout
     private var paymentGateway: PlanPaymentGateway? = null
     private var busy = false
     private var screen = Screen.LOGIN
@@ -108,14 +108,13 @@ class AccountActivity : AppCompatActivity() {
     private var draft = Draft()
     private var downloading = false
     private var previewMode = false
-    private var playPrices: Map<String, BillingManager.PlayPrice> = emptyMap()
-    private var dashboardDays = 7
+    private var playPrices: Map<String, PlayPrice> = emptyMap()
     private var displayedTrialDays = 7
     private var onTrialDaysUpdated: ((Int) -> Unit)? = null
 
     private data class Draft(
         var firstName: String = "", var lastName: String = "", var birthDate: String = "", var gender: String = "",
-        var email: String = ""
+        var email: String = "", var refCode: String = ""
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,6 +127,7 @@ class AccountActivity : AppCompatActivity() {
             AppCompatDelegate.setDefaultNightMode(mode)
         }
         super.onCreate(savedInstanceState)
+        ReferralInstallBridge.captureOnceAsync(applicationContext)
         // Voltar (botao e gesto): o Android 16+ nao chama mais onBackPressed(), so este callback
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = handleBack()
@@ -147,17 +147,73 @@ class AccountActivity : AppCompatActivity() {
             overScrollMode = View.OVER_SCROLL_ALWAYS
             addView(root)
         }
-        setContentView(scroller)
+        busyOverlay = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(0x66000000)
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+            val pill = LinearLayout(this@AccountActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(ui.dp(20), ui.dp(14), ui.dp(22), ui.dp(14))
+                background = GradientDrawable().apply {
+                    cornerRadius = ui.dp(16).toFloat()
+                    setColor(ui.cardBg)
+                }
+                elevation = ui.dp(8).toFloat()
+                addView(android.widget.ProgressBar(this@AccountActivity).apply {
+                    isIndeterminate = true
+                    layoutParams = LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)).apply { marginEnd = ui.dp(12) }
+                })
+                addView(ui.text("Aguarde…", 14.5f, ui.fg, bold = true))
+            }
+            addView(pill, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ))
+        }
+        val container = android.widget.FrameLayout(this).apply {
+            addView(scroller, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            addView(busyOverlay, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        }
+        setContentView(container)
         paymentGateway = PlanPaymentGateway(this, lifecycleScope, ::toast) {
             if (!downloading) {
                 if (intent.getBooleanExtra("locked", false) && AccountGate.isLicensed(this)) {
                     openMain()
                 } else {
-                    render(direction = 0)
+                    render(direction = 0, preserveScroll = true, animate = false)
                 }
             }
         }
-        screen = startScreen()
+        if (savedInstanceState != null) {
+            pendingEmail = savedInstanceState.getString("acc_pending_email", "")
+            pendingEmailSent = savedInstanceState.getBoolean("acc_pending_sent", true)
+            draft = Draft(
+                firstName = savedInstanceState.getString("acc_draft_first", ""),
+                lastName = savedInstanceState.getString("acc_draft_last", ""),
+                birthDate = savedInstanceState.getString("acc_draft_birth", ""),
+                gender = savedInstanceState.getString("acc_draft_gender", ""),
+                email = savedInstanceState.getString("acc_draft_email", ""),
+                refCode = savedInstanceState.getString("acc_draft_ref", "")
+            )
+            history.clear()
+            savedInstanceState.getStringArrayList("acc_history")?.forEach { name ->
+                runCatching { Screen.valueOf(name) }.getOrNull()?.let { history.addLast(it) }
+            }
+            screen = savedInstanceState.getString("acc_screen")
+                ?.let { runCatching { Screen.valueOf(it) }.getOrNull() }
+                ?: startScreen()
+        } else {
+            screen = startScreen()
+        }
         render(direction = 0)
         lifecycleScope.launch {
             val fresh = AccountGate.fetchPublicTrialDays(this@AccountActivity)
@@ -202,6 +258,20 @@ class AccountActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("acc_screen", screen.name)
+        outState.putStringArrayList("acc_history", ArrayList(history.map { it.name }))
+        outState.putString("acc_pending_email", pendingEmail)
+        outState.putBoolean("acc_pending_sent", pendingEmailSent)
+        outState.putString("acc_draft_first", draft.firstName)
+        outState.putString("acc_draft_last", draft.lastName)
+        outState.putString("acc_draft_birth", draft.birthDate)
+        outState.putString("acc_draft_gender", draft.gender)
+        outState.putString("acc_draft_email", draft.email)
+        outState.putString("acc_draft_ref", draft.refCode)
+    }
+
     override fun onResume() {
         super.onResume()
         if (previewMode || downloading) return
@@ -233,7 +303,7 @@ class AccountActivity : AppCompatActivity() {
                     openMain()
                     return@launch
                 }
-                render(direction = 0)
+                render(direction = 0, preserveScroll = true, animate = false)
             }
         }
     }
@@ -269,10 +339,14 @@ class AccountActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------ render + transicao coreografada
-    private fun render(direction: Int = 0) {
+    private fun render(direction: Int = 0, preserveScroll: Boolean = false, animate: Boolean = true) {
+        val prevScrollY = if (preserveScroll) scroller.scrollY else 0
         onTrialDaysUpdated = null
         root.removeAllViews()
-        scroller.scrollTo(0, 0)
+        if (!preserveScroll) scroller.scrollTo(0, 0)
+        // "Meu perfil" (V7) tem as proprias margens; as outras telas da conta seguem com 20dp
+        if (screen == Screen.ACCOUNT) root.setPadding(0, 0, 0, 0)
+        else root.setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(28))
 
         if (previewMode) {
             val previewChip = LinearLayout(this).apply {
@@ -315,13 +389,20 @@ class AccountActivity : AppCompatActivity() {
             Screen.PLANS -> renderPlans()
             Screen.UPDATE -> renderUpdate(mandatory = AccountGate.state(this)?.mustUpdate == true)
         }
-        root.addView(ui.text("Ligeirinho v${BuildConfig.VERSION_NAME}", 11f, ui.muted, center = true).apply {
-            setPadding(0, ui.dp(22), 0, 0)
-        })
+        if (screen != Screen.ACCOUNT) {
+            root.addView(ui.text("Ligeirinho v${BuildConfig.VERSION_NAME}", 11f, ui.muted, center = true).apply {
+                setPadding(0, ui.dp(22), 0, 0)
+            })
+        }
 
+        if (preserveScroll && prevScrollY > 0) {
+            scroller.post { scroller.scrollTo(0, prevScrollY) }
+        }
         // Transicao direcional fluida com cascata nos elementos da nova tela
-        val children = (0 until root.childCount).map { root.getChildAt(it) }
-        UiPolish.animateDirectionalEntrance(children, direction)
+        if (animate) {
+            val children = (0 until root.childCount).map { root.getChildAt(it) }
+            UiPolish.animateDirectionalEntrance(children, direction)
+        }
     }
 
     // ------------------------------------------------------------------ LOGIN
@@ -510,8 +591,21 @@ class AccountActivity : AppCompatActivity() {
             subtitle.text = "Use o app completo por ${AccountGate.trialDaysLabel(d)} sem pagar nada."
         }
 
+        val prefilledRef = ReferralPrefs.pendingCode(this).orEmpty()
+        val initialRef = draft.refCode.ifBlank { prefilledRef }
+        val refInput = ui.input("Código de indicação (opcional)", Kind.CODE, initialRef)
+
         if (ServerConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) {
-            root.addView(ui.googleButton { googleLogin() })
+            root.addView(ui.googleButton {
+                val typed = refInput.text?.toString().orEmpty().trim()
+                draft.refCode = typed
+                val src = if (typed.isNotEmpty() && !typed.equals(prefilledRef, ignoreCase = true)) {
+                    "manual"
+                } else {
+                    ReferralPrefs.pendingSource(this)
+                }
+                googleLogin(refCode = typed.ifBlank { null }, refSource = src)
+            })
             root.addView(ui.orDivider("ou crie com e-mail e senha"))
         }
 
@@ -538,6 +632,10 @@ class AccountActivity : AppCompatActivity() {
         accessCard.addView(pass)
         accessCard.addView(strengthView)
         accessCard.addView(pass2)
+        accessCard.addView(refInput)
+        accessCard.addView(ui.text("Recebeu código de um amigo? Ganhe +3 dias extras no teste grátis.", 12f, ui.muted).apply {
+            setPadding(ui.dp(2), ui.dp(4), 0, 0)
+        })
         root.addView(accessCard)
 
         root.addView(ui.button("Criar conta") {
@@ -551,8 +649,15 @@ class AccountActivity : AppCompatActivity() {
             if (!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) return@button toast("E-mail inválido")
             if (p.length < 8) return@button toast("A senha precisa ter 8 caracteres ou mais")
             if (p != pass2.text.toString()) return@button toast("As senhas não são iguais")
+            val typedRef = refInput.text?.toString().orEmpty().trim()
             draft.email = e
-            act({ AccountGate.register(this, e, p, profile) }) { r ->
+            draft.refCode = typedRef
+            val refSrc = if (typedRef.isNotEmpty() && !typedRef.equals(prefilledRef, ignoreCase = true)) {
+                "manual"
+            } else {
+                ReferralPrefs.pendingSource(this)
+            }
+            act({ AccountGate.register(this, e, p, profile, refCode = typedRef.ifBlank { null }, refSource = refSrc) }) { r ->
                 if (r.ok && r.needVerify) {
                     pendingEmail = r.email.ifBlank { e }
                     pendingEmailSent = r.emailSent
@@ -613,11 +718,8 @@ class AccountActivity : AppCompatActivity() {
         } else {
             AccountUi.date(System.currentTimeMillis() + days * 86_400_000L)
         }
-        val dailyTxt = playPrices[BillingManager.PRODUCT_DAILY]?.formatted ?: AccountUi.money(st?.priceDaily ?: 2.0)
-        val monthlyTxt = playPrices[BillingManager.PRODUCT_MONTHLY]?.formatted ?: AccountUi.money(st?.priceMonthly ?: 14.9)
-        val quarterlyMonthlyVal = playPrices[BillingManager.PRODUCT_QUARTERLY]?.let { it.amountMicros / 3_000_000.0 }
-            ?: (st?.priceQuarterlyMonthly ?: 24.9)
-        val quarterlyMonthlyTxt = AccountUi.money(quarterlyMonthlyVal)
+        val monthlyTxt = playPrices[PlanProducts.PRODUCT_MONTHLY]?.formatted ?: AccountUi.money(st?.priceMonthly ?: 14.9)
+        val proTxt = playPrices[PlanProducts.PRODUCT_PRO]?.formatted ?: AccountUi.money(st?.priceProMonthly ?: 29.9)
         val firstName = if (previewMode) "Motorista" else st?.firstName.orEmpty()
 
         root.addView(ui.title(if (firstName.isNotBlank()) "Olá, $firstName" else "Conta criada"))
@@ -650,8 +752,7 @@ class AccountActivity : AppCompatActivity() {
 
         root.addView(ui.plainCard(
             ui.text("Depois do teste", 15f, ui.fg, bold = true),
-            ui.text("Diário $dailyTxt por dia ou mensal $monthlyTxt por mês.", 14f, ui.fg),
-            ui.text("Trimestral: $quarterlyMonthlyTxt por mês.", 14f, ui.fg),
+            ui.text("Essencial $monthlyTxt por mês ou Profissional $proTxt por mês.", 14f, ui.fg),
             ui.text(paymentGateway?.trialWelcomeFooter.orEmpty(), 12.5f, ui.muted)
         ))
 
@@ -767,691 +868,265 @@ class AccountActivity : AppCompatActivity() {
         root.addView(ui.link("Sair da conta") { AccountGate.logout(this); reset(Screen.LOGIN) })
     }
 
-    // ------------------------------------------------------------------ PERFIL E PAINEL (V4)
+    // ------------------------------------------------------------------ MEU PERFIL (V7)
+    /** Texto do quadro "Sincronizar" (muda para o resultado depois de tocar). */
+    private var v7SyncText = "Salva uma cópia na conta"
+
+    private fun v7toast(msg: String) {
+        findViewById<android.widget.FrameLayout>(android.R.id.content)?.let { V7Toast.show(it, msg, bottomDp = 24f) }
+    }
+
+    /**
+     * "Meu perfil" igual ao prototipo V7: cartao com avatar, plano e numeros; Sincronizar e Indicar;
+     * Assinatura e acesso; Sair e Excluir. Ganhos, Fixos e Novidades ficam nas abas do app (cada coisa num lugar so).
+     * Para o dono aparece tambem o painel administrativo.
+     */
     private fun renderAccount() {
         val st = AccountGate.state(this)
         val licensed = AccountGate.isLicensed(this)
+        val locked = intent.getBooleanExtra("locked", false)
+        val v = V7(this)
+        val WRAP = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
         val first = st?.firstName.orEmpty().trim()
         val last = st?.lastName.orEmpty().trim()
-        val fullName = listOf(first, last).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Meu perfil" }
-        val initials = listOf(first, last)
-            .mapNotNull { it.firstOrNull()?.uppercaseChar()?.toString() }
-            .joinToString("")
-            .ifBlank { st?.email?.firstOrNull()?.uppercaseChar()?.toString() ?: "LG" }
-
-        val br = PT_BR
-        val store = runCatching { EarningsStore.get(this) }.getOrNull()
-        val fuelMode = EarningsActivity.savedFuelMode(this)
-        val summary = runCatching { store?.summarizePeriod(dashboardDays, fuelMode = fuelMode) }.getOrNull()
-        val sparkSeries = buildSparklineSeries(store, dashboardDays)
+        val fullName = listOf(first, last).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Motorista" }
+        // Mesma letra do atalho em Ajustes > Sistema (uma letra, como no prototipo)
+        val initials = v7Initial()
         val repo = runCatching { ConfigRepository(this) }.getOrNull()
+        val cfg = runCatching { repo?.load() }.getOrNull()
         val favCount = runCatching { repo?.getFavorites()?.size ?: 0 }.getOrDefault(0)
-        val zonesCount = runCatching { repo?.load()?.mapZones?.count { it.mode == ZoneMode.ALLOWED } ?: 0 }.getOrDefault(0)
+        val areas = cfg?.mapZones?.size ?: 0
         val vehicle = runCatching { repo?.loadVehicleProfile() ?: VehicleProfile.MOTO }.getOrDefault(VehicleProfile.MOTO)
+        val unit = com.ligeirinho.filtrocorridas.model.FilterConfig.fuelUnit(cfg?.fuelType ?: com.ligeirinho.filtrocorridas.model.FilterConfig.FUEL_GASOLINA)
+        val kmL = cfg?.kmPerUnit ?: vehicle.defaultKmPerL
+        val (planText, planTone) = v7PlanBadge()
 
-        if (licensed && !intent.getBooleanExtra("locked", false)) {
-            root.addView(ui.topBackBar("Meu perfil", "v${BuildConfig.VERSION_NAME}") { finish() })
-        }
-
-        // 1) Cartao Hero do Motorista (avatar + nome/e-mail + pilula de plano + faixa Veiculo/Areas/Favoritos)
-        val (statusBadgeText, statusBadgeFg, statusBadgeBg) = when {
-            st == null -> Triple("Sem conexão", ui.muted, ui.tileBg)
-            st.status == "blocked" -> Triple("Bloqueada", ui.red, ui.redBg)
-            st.plan == "vitalicio" -> Triple("Vitalício", ui.green, ui.greenBg)
-            st.status == "active" && licensed -> Triple("Plano ativo", ui.green, ui.greenBg)
-            st.status == "trial" && licensed -> {
-                val d = AccountUi.daysLeft(st.until)
-                Triple("Teste grátis · ${AccountGate.trialDaysLabel(d.toInt())}", ui.primary, ContextCompat.getColor(this, R.color.fi_secondary_container))
+        // Topo: Voltar | Meu perfil (centralizado)
+        val hdr = v.hbox().apply {
+            minimumHeight = v.dp(52)
+            setPadding(v.dp(16), v.dp(4), v.dp(16), v.dp(6))
+            val left = v.hbox()
+            if (licensed && !locked) {
+                left.addView(v.hbox().apply {
+                    minimumHeight = v.dp(44)
+                    setPadding(v.dp(14), 0, v.dp(14), 0)
+                    background = v.shape(v.cCard, 22f, v.cBorder)
+                    addView(v.icon(R.drawable.v7_ic_chevron_left, 18f, v.cText))
+                    addView(v.tv("Voltar", 14f, 700, v.cText), v.lp(WRAP, WRAP, start = v.dp(6)))
+                    contentDescription = "Voltar"
+                    v.pressable(this, 22f) { finish() }
+                })
             }
-            st.status == "active" || st.status == "trial" -> Triple("Renovando acesso…", ui.blue, ui.blueBg)
-            st.status == "expired" && st.trialNote.contains("celular", ignoreCase = true) ->
-                Triple("Teste já usado neste celular", ContextCompat.getColor(this, R.color.st_warn), ContextCompat.getColor(this, R.color.st_warn_container))
-            st.status == "expired" -> Triple("Plano vencido", ui.red, ui.redBg)
-            else -> Triple("Sem conexão", ui.muted, ui.tileBg)
+            addView(left, v.lp(0, WRAP, 1f))
+            addView(v.tv("Meu perfil", 16f, 800, v.cText, gravity = Gravity.CENTER).apply { isAccessibilityHeading = true })
+            addView(View(this@AccountActivity), v.lp(0, 1, 1f))
         }
+        root.addView(hdr)
 
-        val heroCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = ui.dp(18).toFloat()
-                setColor(ui.cardBg)
-                setStroke(ui.dp(1), ui.line)
+        val parts = mutableListOf<View?>()
+
+        // Versao nova: faixa igual a das abas do app
+        if (st?.hasUpdate == true && st.latestVersionCode > BuildConfig.VERSION_CODE) {
+            parts += v.hbox().apply {
+                setPadding(v.dp(14), v.dp(12), v.dp(12), v.dp(12))
+                background = v.shape(v.cPrimarySoft, 16f, v.cPrimaryBorder)
+                val t = v.vbox()
+                t.addView(v.tv("Versão ${st.latestVersionName.ifBlank { st.latestVersionCode.toString() }} disponível", 14f, 800, v.cText))
+                t.addView(v.tv("Atualize para ter as melhorias.", 12.5f, 400, v.cMuted, line = 1.35f), v.lp(top = v.dp(1)))
+                addView(t, v.lp(0, WRAP, 1f))
+                addView(v.button("Atualizar", V7.Btn.PRIMARY, small = true) { go(Screen.UPDATE) }, v.lp(WRAP, WRAP, start = v.dp(10)))
             }
-            clipToOutline = true
         }
 
-        val heroTop = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
-            addView(ui.avatar(initials))
-            addView(LinearLayout(this@AccountActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = ui.dp(14)
+        // 1) Cartao: avatar, nome, e-mail, plano + Veiculo / Areas / Fixos
+        val card = v.card().apply {
+            addView(v.hbox().apply {
+                setPadding(v.dp(16), v.dp(16), v.dp(16), v.dp(16))
+                addView(android.widget.FrameLayout(this@AccountActivity).apply {
+                    background = v.shape(v.cPrimaryFill, 18f)
+                    addView(v.tv(initials.take(2), 22f, 800, android.graphics.Color.WHITE, gravity = Gravity.CENTER),
+                        android.widget.FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+                }, v.lp(v.dp(58), v.dp(58)))
+                val t = v.vbox()
+                t.addView(v.tv(fullName, 17f, 800, v.cText, maxLines = 2))
+                if (!st?.email.isNullOrBlank()) t.addView(v.tv(st.email, 12.5f, 400, v.cMuted, line = 1.4f, maxLines = 1), v.lp(top = v.dp(2)))
+                t.addView(v.badge(planText, planTone, if (planTone == V7.Tone.WARN) R.drawable.v7_ic_clock else R.drawable.v7_ic_crown, 14f),
+                    v.lp(WRAP, WRAP, top = v.dp(8)))
+                addView(t, v.lp(0, WRAP, 1f, start = v.dp(14)))
+            })
+            addView(v.divider())
+            val stats = v.hbox(center = false).apply { setBackgroundColor(v.cElev) }
+            listOf(
+                "VEÍCULO" to "${vehicle.label} · ${com.ligeirinho.filtrocorridas.ui.numBr(kmL)} km/$unit",
+                "ÁREAS" to areas.toString(),
+                "FIXOS" to favCount.toString()
+            ).forEachIndexed { i, (label, value) ->
+                if (i > 0) stats.addView(View(this@AccountActivity).apply { setBackgroundColor(v.cBorder) }, v.lp(v.dp(1), android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+                stats.addView(v.vbox().apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(v.dp(6), v.dp(10), v.dp(6), v.dp(10))
+                    addView(v.tv(label, 11.5f, 800, v.cMuted, letter = 0.05f, gravity = Gravity.CENTER))
+                    addView(v.tv(value, 13.5f, 800, v.cText, tnum = true, gravity = Gravity.CENTER, maxLines = 1), v.lp(WRAP, WRAP, top = v.dp(3)))
+                }, v.lp(0, WRAP, 1f))
+            }
+            addView(stats)
+        }
+        parts += card
+
+        // 2) Sincronizar e Indicar
+        fun tile(iconRes: Int, title: String, sub: String, onClick: () -> Unit) = v.vbox().apply {
+            minimumHeight = v.dp(96)
+            setPadding(v.dp(14), v.dp(14), v.dp(14), v.dp(14))
+            background = v.shape(v.cCard, 18f, v.cBorder)
+            addView(v.icon(iconRes, 22f, v.cPrimary))
+            addView(v.tv(title, 14.5f, 700, v.cText), v.lp(top = v.dp(4)))
+            addView(v.tv(sub, 12.5f, 400, v.cMuted, line = 1.35f), v.lp(top = v.dp(4)))
+            contentDescription = title
+            v.pressable(this, 18f, onClick)
+        }
+        parts += v.hbox(center = false).apply {
+            addView(tile(R.drawable.v7_ic_refresh, "Sincronizar", v7SyncText) {
+                if (busy) return@tile
+                busy = true
+                v7SyncText = "Salvando cópia na conta…"
+                render(direction = 0)
+                lifecycleScope.launch {
+                    val msg = suspendRunCatching { SyncManager.syncNow(this@AccountActivity, force = true) }.getOrDefault("Sem conexão")
+                    busy = false
+                    v7SyncText = msg
+                    if (screen == Screen.ACCOUNT) render(direction = 0)
+                    v7toast(msg)
                 }
-                addView(TextView(this@AccountActivity).apply {
-                    text = fullName
-                    textSize = 19.5f
-                    typeface = ui.fontBold
-                    setTextColor(ui.fg)
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-                st?.email?.takeIf { it.isNotBlank() }?.let { mail ->
-                    addView(TextView(this@AccountActivity).apply {
-                        text = mail
-                        textSize = 13.5f
-                        typeface = ui.fontMedium
-                        setTextColor(ui.muted)
-                        maxLines = 1
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                        setPadding(0, ui.dp(2), 0, 0)
-                    })
-                }
-                addView(ui.pill(statusBadgeText, statusBadgeFg, statusBadgeBg).apply {
-                    (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8)
-                })
-            })
-        }
-        heroCard.addView(heroTop)
-        heroCard.addView(View(this).apply {
-            setBackgroundColor(ui.line)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(1))
-        })
-
-        fun heroStatCol(caption: String, value: String, @androidx.annotation.DrawableRes iconRes: Int = 0): LinearLayout =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(ui.dp(8), ui.dp(12), ui.dp(8), ui.dp(12))
-                addView(TextView(this@AccountActivity).apply {
-                    text = caption
-                    textSize = 11f
-                    typeface = ui.fontBold
-                    letterSpacing = 0.05f
-                    setTextColor(ui.muted)
-                    maxLines = 1
-                })
-                addView(LinearLayout(this@AccountActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, ui.dp(4), 0, 0)
-                    if (iconRes != 0) {
-                        addView(ImageView(this@AccountActivity).apply {
-                            setImageResource(iconRes)
-                            imageTintList = ColorStateList.valueOf(ui.primary)
-                            layoutParams = LinearLayout.LayoutParams(ui.dp(15), ui.dp(15)).apply { marginEnd = ui.dp(5) }
-                        })
-                    }
-                    addView(TextView(this@AccountActivity).apply {
-                        text = value
-                        textSize = 15.5f
-                        typeface = ui.fontNumberBold
-                        fontFeatureSettings = "tnum"
-                        setTextColor(ui.fg)
-                        maxLines = 1
-                    })
-                })
-            }
-
-        val statsStrip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(
-                heroStatCol("VEÍCULO", vehicle.label, if (vehicle == VehicleProfile.CARRO) R.drawable.ic_car else R.drawable.ic_moto),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            addView(View(this@AccountActivity).apply {
-                setBackgroundColor(ui.line)
-                layoutParams = LinearLayout.LayoutParams(ui.dp(1), ui.dp(34))
-            })
-            addView(
-                heroStatCol("ÁREAS ATIVAS", zonesCount.toString()),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            addView(View(this@AccountActivity).apply {
-                setBackgroundColor(ui.line)
-                layoutParams = LinearLayout.LayoutParams(ui.dp(1), ui.dp(34))
-            })
-            addView(
-                heroStatCol("FAVORITOS", favCount.toString()),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-        }
-        heroCard.addView(statsStrip)
-        root.addView(heroCard)
-
-        // 2) Atalhos rapidos V4
-        fun quickDockBtn(
-            @androidx.annotation.DrawableRes iconRes: Int,
-            tint: Int,
-            bg: Int,
-            label: String,
-            onClick: () -> Unit
-        ): LinearLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(ui.dp(6), ui.dp(12), ui.dp(6), ui.dp(11))
-            background = GradientDrawable().apply {
-                cornerRadius = ui.dp(16).toFloat()
-                setColor(ui.cardBg)
-                setStroke(ui.dp(1), ui.line)
-            }
-            val ripple = android.util.TypedValue()
-            if (theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
-                foreground = ContextCompat.getDrawable(this@AccountActivity, ripple.resourceId)
-            }
-            clipToOutline = true
-            isClickable = true
-            isFocusable = true
-            UiPolish.attachSpringTouch(this, 0.94f)
-            setOnClickListener {
-                UiPolish.tick(it)
-                onClick()
-            }
-            addView(ImageView(this@AccountActivity).apply {
-                setImageResource(iconRes)
-                imageTintList = ColorStateList.valueOf(tint)
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(bg)
-                }
-                layoutParams = LinearLayout.LayoutParams(ui.dp(36), ui.dp(36))
-            })
-            addView(TextView(this@AccountActivity).apply {
-                text = label
-                textSize = 12.5f
-                typeface = ui.fontBold
-                setTextColor(ui.fg)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER
-                setPadding(0, ui.dp(7), 0, 0)
-            })
+            }, v.lp(0, android.view.ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            addView(tile(R.drawable.v7_ic_gift, "Indicar", "Mande o app para um amigo") {
+                AccountDialogs.shareAppFile(this@AccountActivity)
+            }, v.lp(0, android.view.ViewGroup.LayoutParams.MATCH_PARENT, 1f, start = v.dp(10)))
         }
 
-        val cPrimarySoft = ContextCompat.getColor(this, R.color.fi_secondary_container)
-        val quickDock = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = ui.dp(12)
+        // 3) Assinatura e acesso
+        val accessCard = v.card()
+        with(v) {
+            // Avisos que o antigo cartao de status dava: licenca renovando (com "Tentar novamente"),
+            // sem resposta do servidor, por que o teste gratis acabou e o recado do servidor
+            val status = st?.status
+            val trialNote = st?.trialNote.orEmpty()
+            val renewing = !licensed && (status == "trial" || status == "active")
+            val serverMsg = st?.message?.takeIf { it.isNotBlank() && status != "blocked" }
+            val notice = when {
+                renewing -> "Conectando ao servidor para renovar sua licença…"
+                st == null -> "Sem resposta do servidor. Confira a internet e tente de novo."
+                status == "expired" && trialNote.contains("celular", ignoreCase = true) ->
+                    "Este celular já usou o período grátis em outra conta. Assine ou use um cupom para liberar."
+                status == "expired" && trialNote.contains("conta", ignoreCase = true) ->
+                    "Esta conta já usou o período grátis. Assine ou use um cupom para continuar."
+                status == "expired" -> "Plano vencido. Assine ou use um cupom para continuar."
+                status == "none" && serverMsg == null -> "Sem plano ativo. Assine ou use um cupom para continuar."
+                else -> null
             }
-            val items = listOf(
-                quickDockBtn(R.drawable.ic_wallet, ui.primary, cPrimarySoft, "Ganhos") {
-                    EarningsActivity.open(this@AccountActivity, periodDays = dashboardDays)
-                },
-                quickDockBtn(R.drawable.ic_favorite, ui.primary, cPrimarySoft, if (favCount > 0) "Fixos ($favCount)" else "Favoritos") {
-                    startActivity(Intent(this@AccountActivity, FavoritesActivity::class.java))
-                },
-                quickDockBtn(R.drawable.ic_save, ui.green, ui.greenBg, "Sincronizar") {
-                    if (busy) return@quickDockBtn
-                    busy = true
-                    toast("Salvando cópia na conta…")
-                    lifecycleScope.launch {
-                        val msg = suspendRunCatching { SyncManager.syncNow(this@AccountActivity, force = true) }.getOrDefault("Sem conexão")
-                        busy = false
-                        toast(msg)
-                    }
-                },
-                quickDockBtn(R.drawable.ic_share, ui.primary, cPrimarySoft, if (BuildConfig.IS_PLAY) "Indicar" else "Enviar") {
-                    AccountDialogs.shareAppFile(this@AccountActivity)
-                }
-            )
-            items.forEachIndexed { idx, v ->
-                addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) marginStart = ui.dp(8)
-                })
-            }
-        }
-        root.addView(quickDock)
-
-        if (st?.hasUpdate == true) root.addView(updateCard(st, mandatory = false))
-
-        // 3) Assinatura, Planos e Cupons
-        root.addView(ui.section("Assinatura e acesso"))
-        root.addView(statusCard(st, licensed))
-        if (licensed && intent.getBooleanExtra("locked", false)) {
-            root.addView(ui.button("Continuar para o app") { openMain() }.apply {
-                (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(10)
-            })
-        }
-        if (st?.status != "blocked") {
-            val planRows = mutableListOf<AccountUi.MenuRow>()
-            if (st?.plan != "vitalicio") {
-                planRows += AccountUi.MenuRow(
-                    iconRes = R.drawable.ic_calendar,
-                    iconTint = ui.primary,
-                    iconBg = cPrimarySoft,
-                    title = "Planos e assinatura",
-                    subtitle = paymentGateway?.menuSubtitle,
-                    onClick = { go(Screen.PLANS) }
-                )
-            }
-            planRows += AccountUi.MenuRow(
-                iconRes = R.drawable.ic_money,
-                iconTint = ui.primary,
-                iconBg = cPrimarySoft,
-                title = "Inserir cupom",
-                subtitle = "Ganhe dias extras ou desconto",
-                onClick = { AccountDialogs.showCoupon(this) { render(direction = 0) } }
-            )
-            root.addView(ui.menuCard(planRows).apply {
-                (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(10)
-            })
-        }
-
-        // 4) Resumo Financeiro V4 (Segmento + Liquido + Sparkline + Grade 2x2 Hairline)
-        root.addView(ui.section("Resumo financeiro"))
-        val dashCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = ui.dp(18).toFloat()
-                setColor(ui.cardBg)
-                setStroke(ui.dp(1), ui.line)
-            }
-            clipToOutline = true
-        }
-
-        val dashTop = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(14))
-        }
-
-        val segTrack = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4))
-            background = GradientDrawable().apply {
-                cornerRadius = ui.dp(12).toFloat()
-                setColor(ui.tileBg)
-            }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = ui.dp(14)
-            }
-            listOf(1 to "Hoje", 7 to "7 dias", 30 to "30 dias").forEach { (days, label) ->
-                val selected = dashboardDays == days
-                addView(TextView(this@AccountActivity).apply {
-                    text = label
-                    textSize = 13.5f
-                    typeface = if (selected) ui.fontBold else ui.fontSemiBold
-                    gravity = Gravity.CENTER
-                    setTextColor(if (selected) ui.onPrimary else ui.muted)
-                    setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
-                    background = if (selected) GradientDrawable().apply {
-                        cornerRadius = ui.dp(9).toFloat()
-                        setColor(ui.primary)
-                    } else null
-                    layoutParams = LinearLayout.LayoutParams(0, ui.dp(38), 1f)
-                    UiPolish.attachSpringTouch(this, 0.95f)
-                    setOnClickListener {
-                        if (dashboardDays != days) {
-                            UiPolish.tick(it)
-                            dashboardDays = days
-                            render(direction = 0)
-                        }
+            if (notice != null) {
+                val retry = renewing || st == null
+                accessCard.rows(v.vbox().apply {
+                    setBackgroundColor(v.cElev)
+                    addView(v.noteIn(notice, if (retry) R.drawable.v7_ic_refresh else R.drawable.v7_ic_alert))
+                    if (retry) {
+                        addView(v.button("Tentar novamente", V7.Btn.TONAL, small = true) { retryLicense() },
+                            v.lp(WRAP, WRAP, start = v.dp(40), bottom = v.dp(12)))
                     }
                 })
             }
-        }
-        dashTop.addView(segTrack)
-
-        val netVal = summary?.net ?: 0.0
-        val grossVal = summary?.grossTotal ?: 0.0
-        val fuelVal = summary?.fuel ?: 0.0
-        val otherExpVal = summary?.expenses ?: 0.0
-        val marginPct = if (grossVal > 0.0) ((netVal / grossVal) * 100).toInt().coerceIn(0, 100) else 0
-        val fuelPct = if (grossVal > 0.0) ((fuelVal / grossVal) * 100).toInt().coerceIn(0, 100 - marginPct) else 0
-        val otherPct = if (grossVal > 0.0) (100 - marginPct - fuelPct).coerceAtLeast(0) else 0
-
-        val netHeroRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(LinearLayout(this@AccountActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(TextView(this@AccountActivity).apply {
-                    text = getString(R.string.conta_lucro_liquido).uppercase(PT_BR)
-                    textSize = 11.5f
-                    letterSpacing = 0.05f
-                    typeface = ui.fontBold
-                    setTextColor(ui.muted)
-                })
-                addView(TextView(this@AccountActivity).apply {
-                    text = AccountUi.money(netVal)
-                    textSize = 30f
-                    typeface = ui.fontNumberBold
-                    fontFeatureSettings = "tnum"
-                    letterSpacing = -0.025f
-                    setTextColor(if (netVal < 0) ui.red else if (netVal > 0) ui.green else ui.fg)
-                    setPadding(0, ui.dp(2), 0, 0)
-                })
-            })
-            if (grossVal > 0.0) {
-                val badgeFg = if (netVal < 0) ui.red else ui.green
-                val badgeBg = if (netVal < 0) ui.redBg else ui.greenBg
-                addView(ui.pill("$marginPct% margem", badgeFg, badgeBg))
-            }
-        }
-        dashTop.addView(netHeroRow)
-
-        if (grossVal > 0.0) {
-            val barTrack = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = GradientDrawable().apply {
-                    cornerRadius = ui.dp(99).toFloat()
-                    setColor(ui.tileBg)
-                }
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(8)).apply {
-                    topMargin = ui.dp(10)
-                    bottomMargin = ui.dp(8)
-                }
-                if (marginPct > 0) addView(View(this@AccountActivity).apply {
-                    background = GradientDrawable().apply { cornerRadius = ui.dp(99).toFloat(); setColor(ui.green) }
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, marginPct.toFloat())
-                })
-                if (fuelPct > 0) addView(View(this@AccountActivity).apply {
-                    background = GradientDrawable().apply { cornerRadius = ui.dp(99).toFloat(); setColor(ui.muted) }
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, fuelPct.toFloat()).apply { marginStart = ui.dp(2) }
-                })
-                if (otherPct > 0) addView(View(this@AccountActivity).apply {
-                    background = GradientDrawable().apply { cornerRadius = ui.dp(99).toFloat(); setColor(ui.red) }
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, otherPct.toFloat()).apply { marginStart = ui.dp(2) }
-                })
-            }
-            dashTop.addView(barTrack)
-        }
-
-        dashTop.addView(TextView(this).apply {
-            text = if (otherExpVal > 0.0) {
-                getString(R.string.conta_bruto_gasolina_outros, AccountUi.money(grossVal), AccountUi.money(fuelVal), AccountUi.money(otherExpVal))
+            if (serverMsg != null && serverMsg != notice) accessCard.rows(v.noteIn(serverMsg))
+            if (st?.status == "blocked") {
+                accessCard.rows(v.noteIn(st.message ?: "Conta bloqueada. Fale com o suporte.", R.drawable.v7_ic_alert))
             } else {
-                getString(R.string.conta_bruto_gasolina, AccountUi.money(grossVal), AccountUi.money(fuelVal))
-            }
-            textSize = 13f
-            typeface = ui.fontMedium
-            fontFeatureSettings = "tnum"
-            setTextColor(ui.muted)
-            setPadding(0, ui.dp(2), 0, ui.dp(10))
-        })
-
-        dashTop.addView(MiniEarningsSparklineView(this).apply {
-            setSeries(sparkSeries)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(76))
-        })
-        dashCard.addView(dashTop)
-
-        val ridesCount = summary?.ridesCount ?: 0
-        val ridesHint = if (ridesCount > 0) "99: ${summary?.rides99 ?: 0} · Uber: ${summary?.ridesUber ?: 0}" else "Sem corridas no período"
-        val hourlyTxt = summary?.hourlyNet?.let { String.format(br, "R$ %.0f/h", it) } ?: "—"
-        val onlineMin = (summary?.onlineMinutes ?: 0.0).toInt()
-        val timeHint = if (onlineMin >= 60) "${onlineMin / 60}h${"%02d".format(onlineMin % 60)} online"
-            else if (onlineMin > 0) "$onlineMin min online"
-            else "${String.format(br, "%.1f km", summary?.totalKm ?: 0.0)} rodados"
-        val kmVal = summary?.totalKm ?: 0.0
-        val fuelHint = if (kmVal > 0.1 && fuelVal > 0.0) "${AccountUi.money(fuelVal / kmVal)}/km · $fuelPct% bruto"
-            else if (fuelMode == "logged") "Pelos abastecimentos" else "Estimado por km"
-
-        fun dashCell(label: String, value: String, hint: String): LinearLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14))
-            addView(TextView(this@AccountActivity).apply {
-                text = label
-                textSize = 11.5f
-                letterSpacing = 0.04f
-                typeface = ui.fontBold
-                setTextColor(ui.muted)
-                maxLines = 1
-            })
-            addView(TextView(this@AccountActivity).apply {
-                text = value
-                textSize = 20f
-                typeface = ui.fontNumberBold
-                fontFeatureSettings = "tnum"
-                setTextColor(ui.fg)
-                setPadding(0, ui.dp(4), 0, 0)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-            addView(TextView(this@AccountActivity).apply {
-                text = hint
-                textSize = 12f
-                typeface = ui.fontMedium
-                setTextColor(ui.muted)
-                setPadding(0, ui.dp(2), 0, 0)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-        }
-
-        dashCard.addView(View(this).apply {
-            setBackgroundColor(ui.line)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(1))
-        })
-        dashCard.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(
-                dashCell("BRUTO", AccountUi.money(grossVal), "$ridesCount corridas · ${String.format(br, "%.0f km", kmVal)}"),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            addView(View(this@AccountActivity).apply {
-                setBackgroundColor(ui.line)
-                layoutParams = LinearLayout.LayoutParams(ui.dp(1), LinearLayout.LayoutParams.MATCH_PARENT)
-            })
-            addView(
-                dashCell("COMBUSTÍVEL", AccountUi.money(fuelVal), fuelHint),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-        })
-        dashCard.addView(View(this).apply {
-            setBackgroundColor(ui.line)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(1))
-        })
-        dashCard.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(
-                dashCell("POR HORA LÍQ.", hourlyTxt, timeHint),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            addView(View(this@AccountActivity).apply {
-                setBackgroundColor(ui.line)
-                layoutParams = LinearLayout.LayoutParams(ui.dp(1), LinearLayout.LayoutParams.MATCH_PARENT)
-            })
-            addView(
-                dashCell("CORRIDAS", "$ridesCount", ridesHint),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-        })
-        dashCard.addView(View(this).apply {
-            setBackgroundColor(ui.line)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(1))
-        })
-        dashCard.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = ui.dp(48)
-            setPadding(ui.dp(16), ui.dp(12), ui.dp(14), ui.dp(12))
-            isClickable = true
-            isFocusable = true
-            val ripple = android.util.TypedValue()
-            if (theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
-                background = ContextCompat.getDrawable(this@AccountActivity, ripple.resourceId)
-            }
-            setOnClickListener {
-                UiPolish.tick(it)
-                EarningsActivity.open(this@AccountActivity, periodDays = dashboardDays)
-            }
-            addView(TextView(this@AccountActivity).apply {
-                text = "Abrir painel completo de Ganhos"
-                textSize = 14f
-                typeface = ui.fontSemiBold
-                setTextColor(ui.primary)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            addView(ImageView(this@AccountActivity).apply {
-                setImageResource(R.drawable.ic_chevron_right)
-                imageTintList = ColorStateList.valueOf(ui.primary)
-                layoutParams = LinearLayout.LayoutParams(ui.dp(18), ui.dp(18))
-            })
-        })
-        root.addView(dashCard)
-
-        // 5) App, novidades e ferramentas do dono
-        root.addView(ui.section("App e atualizações"))
-        val appRows = mutableListOf(
-            AccountUi.MenuRow(
-                iconRes = R.drawable.ic_history,
-                iconTint = ui.primary,
-                iconBg = cPrimarySoft,
-                title = "Novidades desta versão",
-                subtitle = "Veja o que mudou na v${BuildConfig.VERSION_NAME}",
-                onClick = {
-                    startActivity(Intent(this, WhatsNewActivity::class.java).putExtra(WhatsNewActivity.EXTRA_FROM_MAIN, true))
+                val dateVerb = if (paymentGateway?.supportsPlayManagement == true) "renova em" else "vence em"
+                val planSub = when {
+                    st?.status == "trial" -> "Assine e os dias que faltam somam no plano"
+                    st?.status == "active" && st.until != null -> "${planName(st.plan)} · $dateVerb ${AccountUi.date(st.until)}"
+                    else -> paymentGateway?.menuSubtitle ?: "Essencial ou Profissional, por mês"
                 }
-            ),
-            AccountUi.MenuRow(
-                iconRes = R.drawable.ic_info,
-                iconTint = ui.primary,
-                iconBg = cPrimarySoft,
-                title = "Como o Ligeirinho funciona",
-                subtitle = "Rever a apresentação do app",
-                onClick = { OnboardingActivity.openTour(this) }
-            )
-        )
-        if (st?.hasUpdate == true) {
-            appRows.add(
-                0,
-                AccountUi.MenuRow(
-                    iconRes = R.drawable.ic_bolt,
-                    iconTint = ui.green,
-                    iconBg = ui.greenBg,
-                    title = "Atualizar o app",
-                    subtitle = "Nova versão ${st.latestVersionName} disponível",
-                    badge = "Novo",
-                    onClick = { go(Screen.UPDATE) }
+                accessCard.rows(
+                    if (st?.plan != "vitalicio") v.navRow("Planos e assinatura", planSub, v.leadIcon(R.drawable.v7_ic_crown)) { go(Screen.PLANS) } else null,
+                    v.navRow(
+                        "Inserir cupom",
+                        if (BuildConfig.IS_PLAY) "Ganhe dias extras" else "Ganhe dias extras ou desconto",
+                        v.leadIcon(R.drawable.v7_ic_ticket)
+                    ) {
+                        AccountDialogs.showCoupon(this@AccountActivity) { render(direction = 0) }
+                    }
                 )
-            )
-        }
-        if (st?.isAdmin == true) {
-            appRows += AccountUi.MenuRow(
-                iconRes = R.drawable.ic_shield,
-                iconTint = ui.primary,
-                iconBg = cPrimarySoft,
-                title = "Painel do dono",
-                subtitle = "Usuários, cupons, versões e logs",
-                onClick = { startActivity(Intent(this, AdminPanelActivity::class.java)) }
-            )
-            appRows += AccountUi.MenuRow(
-                iconRes = R.drawable.ic_eye,
-                iconTint = ui.primary,
-                iconBg = cPrimarySoft,
-                title = "Testar telas de novo usuário",
-                subtitle = "Prévia do onboarding, login e ${AccountGate.trialDaysFreeLabel(AccountGate.trialDays(this))}",
-                onClick = { AccountDialogs.showNewUserPreviewChooser(this) }
-            )
-        }
-        root.addView(ui.menuCard(appRows))
-
-        if (!BuildConfig.IS_PLAY) root.addView(ui.plainCard(
-            MaterialSwitch(this, null, com.google.android.material.R.attr.materialSwitchStyle).apply {
-                text = getString(R.string.conta_enviar_registros_logs_para_ajudar)
-                typeface = ui.fontMedium
-                setTextColor(ui.fg)
-                textSize = 14.5f
-                minHeight = ui.dp(52)
-                isChecked = SyncManager.isLogsSyncEnabled(this@AccountActivity)
-                setOnCheckedChangeListener { _, checked ->
-                    SyncManager.setLogsSyncEnabled(this@AccountActivity, checked)
-                }
             }
-        ))
+        }
+        parts += v.section("Assinatura e acesso", null, accessCard)
+        if (licensed && locked) {
+            parts += v.button("Continuar para o app", V7.Btn.PRIMARY) { openMain() }
+        }
 
-        // 6) Privacidade, Sessao e Exclusao de Conta
-        root.addView(ui.section("Privacidade e conta"))
-        root.addView(ui.menuCard(listOf(
-            AccountUi.MenuRow(
-                iconRes = R.drawable.ic_info,
-                iconTint = ui.primary,
-                iconBg = cPrimarySoft,
-                title = "Privacidade e segurança de dados",
-                subtitle = "Como seus dados são usados e protegidos",
-                onClick = { showPrivacyAndDataDialog() }
-            ),
-            AccountUi.MenuRow(
-                iconRes = R.drawable.ic_lock,
-                iconTint = ui.muted,
-                iconBg = ui.tileBg,
-                title = "Sair da conta",
-                subtitle = "Salva suas zonas e ganhos antes de sair",
-                onClick = { confirmLogout() }
-            )
-        )))
+        // So para o dono (nao aparece para os motoristas)
+        if (st?.isAdmin == true) {
+            parts += v.section("Dono", null, v.cardOf(
+                v.navRow("Painel do dono", "Usuários, cupons, versões e logs", v.leadIcon(R.drawable.v7_ic_shield)) {
+                    startActivity(Intent(this, AdminPanelActivity::class.java))
+                },
+                v.navRow("Testar telas de novo usuário", "Prévia do onboarding, login e teste grátis", v.leadIcon(R.drawable.v7_ic_eye)) {
+                    AccountDialogs.showNewUserPreviewChooser(this)
+                }
+            ))
+        }
 
-        root.addView(ui.card(
-            ui.red,
-            ui.text("Excluir conta", 16f, ui.red, bold = true),
-            ui.text(
-                "Você pode excluir permanentemente sua conta e todos os dados salvos no servidor (cadastro, zonas na nuvem, cópias e logs) a qualquer momento.",
-                13.5f,
-                ui.muted
-            ),
-            ui.button("Excluir minha conta", outline = true, color = ui.red, iconRes = R.drawable.ic_delete) {
+        // 4) Sair e excluir
+        parts += v.stack(
+            8f,
+            v.button("Sair da conta", V7.Btn.GHOST, iconRes = R.drawable.v7_ic_logout) { confirmLogout() },
+            v.button("Excluir minha conta", V7.Btn.TEXT_DANGER) {
                 if (st?.isAdmin == true) {
-                    MaterialAlertDialogBuilder(this)
-                        .setTitle("Conta de administrador protegida")
-                        .setMessage("A conta do dono não pode ser excluída pelo app para evitar perda de acesso ao painel. Para usuários comuns, este botão executa a exclusão permanente exigida pela Play Store.")
-                        .setPositiveButton("Entendi", null)
-                        .show()
+                    v7Confirm(
+                        "Conta de administrador protegida",
+                        "A conta do dono não pode ser excluída pelo app, para não perder o acesso ao painel. Para os motoristas, este botão apaga a conta de verdade (exigência da Play Store).",
+                        "Entendi",
+                        danger = false
+                    ) {}
                 } else {
                     confirmDeleteAccount()
                 }
+            },
+            v.tv("Privacidade e dados", 12.5f, 700, v.cMuted, gravity = Gravity.CENTER).apply {
+                minHeight = v.dp(40)
+                v.pressable(this, 10f) { showPrivacyAndDataDialog() }
             }
-        ))
+        )
+        root.addView(v.pad(*parts.toTypedArray()))
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    /** Agrupa lucro liquido em 7 pontos para desenhar o sparkline real no dashboard do perfil. */
-    private fun buildSparklineSeries(store: EarningsStore?, daysCount: Int): List<Double> {
-        if (store == null) return emptyList()
-        return runCatching {
-            val now = System.currentTimeMillis()
-            val buckets = if (daysCount <= 1) 6 else 7
-            val spanMs = if (daysCount <= 1) 24L * 3_600_000L else daysCount * 86_400_000L
-            val fromTs = now - spanMs
-            val bucketSize = (spanMs / buckets).coerceAtLeast(1L)
-            val totals = DoubleArray(buckets)
-            store.entriesSince(fromTs).forEach { e ->
-                val idx = (((e.ts - fromTs) / bucketSize).toInt()).coerceIn(0, buckets - 1)
-                when (e.kind) {
-                    EarningsStore.KIND_RIDE -> if (e.status != EarningsStore.STATUS_CANCELLED) {
-                        totals[idx] += (e.amount - e.fuelCost).coerceAtLeast(0.0)
-                    }
-                    EarningsStore.KIND_INCOME -> totals[idx] += e.amount
-                }
-            }
-            totals.toList()
-        }.getOrDefault(emptyList())
+    /** "Tentar novamente": pede a licenca ao servidor de novo (o que o cartao antigo de status fazia). */
+    private fun retryLicense() {
+        lifecycleScope.launch {
+            v7toast("Atualizando licença…")
+            AccountGate.refresh(this@AccountActivity)
+            if (intent.getBooleanExtra("locked", false) && AccountGate.isLicensed(this@AccountActivity)) openMain()
+            else render(direction = 0)
+        }
     }
 
     private fun confirmLogout() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Sair da conta?")
-            .setMessage("O filtro para até você entrar de novo. Suas zonas e ganhos serão salvos na conta antes de sair.")
-            .setPositiveButton("Sair") { _, _ ->
-                if (busy) return@setPositiveButton
-                busy = true
-                toast("Salvando dados e saindo…")
-                lifecycleScope.launch {
-                    val synced = suspendRunCatching { SyncManager.syncNow(this@AccountActivity, force = true) }.isSuccess
-                    if (!synced) toast("Não foi possível enviar a última cópia agora; saindo mesmo assim.")
-                    AccountGate.logout(this@AccountActivity)
-                    busy = false
-                    reset(Screen.LOGIN)
-                }
+        v7Confirm(
+            "Sair da conta?",
+            "O filtro para até você entrar de novo. Suas zonas e ganhos serão salvos na conta antes de sair.",
+            "Sair",
+            danger = false
+        ) {
+            if (busy) return@v7Confirm
+            busy = true
+            v7toast("Salvando dados e saindo…")
+            lifecycleScope.launch {
+                val synced = suspendRunCatching { SyncManager.syncNow(this@AccountActivity, force = true) }.isSuccess
+                if (!synced) toast("Não foi possível enviar a última cópia agora; saindo mesmo assim.")
+                AccountGate.logout(this@AccountActivity)
+                busy = false
+                reset(Screen.LOGIN)
             }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        }
     }
 
     private fun showPrivacyAndDataDialog() {
@@ -1472,51 +1147,39 @@ class AccountActivity : AppCompatActivity() {
     }
 
     private fun confirmDeleteAccount() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Apagar conta permanentemente?")
-            .setMessage(paymentGateway?.deleteAccountHint ?: "Seu cadastro e seus dados saem do servidor.")
-            .setPositiveButton("Continuar") { _, _ ->
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Confirmação final")
-                    .setMessage("Tem certeza? Não dá para desfazer.")
-                    .setPositiveButton("Sim, apagar conta") { _, _ ->
-                        if (busy) return@setPositiveButton
-                        busy = true
-                        lifecycleScope.launch {
-                            val r = AccountGate.deleteAccount(this@AccountActivity)
-                            busy = false
-                            if (r.ok) {
-                                toast("Conta excluída.")
-                                reset(Screen.LOGIN)
-                            } else {
-                                toast(r.error ?: "Não foi possível excluir a conta agora")
-                            }
-                        }
+        v7Confirm(
+            "Apagar conta permanentemente?",
+            paymentGateway?.deleteAccountHint ?: "Seu cadastro e seus dados saem do servidor.",
+            "Continuar",
+            danger = true
+        ) {
+            v7Confirm("Confirmação final", "Tem certeza? Não dá para desfazer.", "Sim, apagar conta", danger = true) {
+                if (busy) return@v7Confirm
+                busy = true
+                lifecycleScope.launch {
+                    val r = AccountGate.deleteAccount(this@AccountActivity)
+                    busy = false
+                    if (r.ok) {
+                        toast("Conta excluída.")
+                        reset(Screen.LOGIN)
+                    } else {
+                        toast(r.error ?: "Não foi possível excluir a conta agora")
                     }
-                    .setNegativeButton("Cancelar", null)
-                    .show()
+                }
             }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        }
     }
 
     // ------------------------------------------------------------------ PLANOS
     private fun renderPlans() {
+        if (!previewMode) AppAnalytics.logOnce(this, AppAnalytics.Milestone.PLANS_VIEWED)
         val st = AccountGate.state(this)
         root.addView(ui.topBackBar("Planos") { handleBack() })
 
-        val daily = st?.priceDaily ?: 2.0
-        val monthly = st?.priceMonthly ?: 14.9
-        val proPlay = playPrices[BillingManager.PRODUCT_PRO]
-        val proMonthly = proPlay?.let { it.amountMicros / 1_000_000.0 } ?: (st?.priceProMonthly ?: 29.9)
-        val quarterlyPlay = playPrices[BillingManager.PRODUCT_QUARTERLY]
-        val quarterlyMonthly = quarterlyPlay?.let { it.amountMicros / 3_000_000.0 }
-            ?: (st?.priceQuarterlyMonthly ?: 24.9)
-        val quarterlyTotalTxt = quarterlyPlay?.formatted ?: AccountUi.money(quarterlyMonthly * 3.0)
-        val dailyTxt = playPrices[BillingManager.PRODUCT_DAILY]?.formatted ?: AccountUi.money(daily)
-        val monthlyTxt = playPrices[BillingManager.PRODUCT_MONTHLY]?.formatted ?: AccountUi.money(monthly)
-        val proTxt = proPlay?.formatted ?: AccountUi.money(proMonthly)
-        val quarterlyMonthlyTxt = AccountUi.money(quarterlyMonthly)
+        // So os dois planos mensais (pedido do dono, 30/11/2026): Profissional e Essencial. O Diario e o
+        // Trimestral sairam da tela; quem ja tem um deles continua vendo o nome do plano na conta (planName).
+        val monthlyTxt = playPrices[PlanProducts.PRODUCT_MONTHLY]?.formatted ?: AccountUi.money(st?.priceMonthly ?: 14.9)
+        val proTxt = playPrices[PlanProducts.PRODUCT_PRO]?.formatted ?: AccountUi.money(st?.priceProMonthly ?: 29.9)
         val trialLeft = if (st?.status == "trial") AccountUi.daysLeft(st.until) else if (previewMode) 7L else 0L
 
         root.addView(ui.title("Escolha seu plano"))
@@ -1524,11 +1187,6 @@ class AccountActivity : AppCompatActivity() {
             paymentGateway?.plansSubtitle(trialLeft).orEmpty(),
             14f, ui.muted
         ).apply { setPadding(0, 0, 0, ui.dp(6)) })
-
-        val savePct = if (proMonthly > 0 && quarterlyMonthly < proMonthly) (((1.0 - quarterlyMonthly / proMonthly) * 100).toInt()) else 0
-        val saveQuarter = ((proMonthly - quarterlyMonthly) * 3.0).coerceAtLeast(0.0)
-
-        val cardWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceIn(ui.dp(258), ui.dp(320))
 
         fun buildPlanCard(
             title: String,
@@ -1539,8 +1197,7 @@ class AccountActivity : AppCompatActivity() {
             billingSub: String?,
             bullets: List<String>,
             ctaLabel: String,
-            productId: String,
-            isLast: Boolean = false
+            productId: String
         ): LinearLayout {
             val card = ui.plainCard().apply {
                 setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(16))
@@ -1551,12 +1208,11 @@ class AccountActivity : AppCompatActivity() {
                     setStroke(ui.dp(if (featured) 2 else 1), if (featured) ui.primary else ui.line)
                 }
                 layoutParams = LinearLayout.LayoutParams(
-                    cardWidth,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
                     topMargin = ui.dp(8)
                     bottomMargin = ui.dp(8)
-                    if (!isLast) marginEnd = ui.dp(12)
                 }
             }
 
@@ -1648,109 +1304,53 @@ class AccountActivity : AppCompatActivity() {
 
             card.addView(ui.button(ctaLabel, outline = !featured) {
                 if (previewMode) toast(paymentGateway?.previewBuyHint ?: "Na conta real, abre o pagamento.")
-                else paymentGateway?.buy(productId, title, "$priceText $periodSuffix")
+                else paymentGateway?.let { gateway ->
+                    AppAnalytics.logOnce(this@AccountActivity, AppAnalytics.Milestone.SUBSCRIBE_TAPPED)
+                    gateway.buy(productId, title, "$priceText $periodSuffix")
+                }
             }.apply {
                 (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(12)
             })
             return card
         }
 
-        root.addView(ui.text("Arraste para o lado para ver os outros planos →", 12.5f, ui.muted).apply {
-            setPadding(0, ui.dp(4), 0, ui.dp(2))
-        })
-
-        val plansRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
-            setPadding(ui.dp(2), 0, ui.dp(4), 0)
-        }
-        val plansScroller = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            addView(plansRow)
-        }
-        root.addView(plansScroller)
-
+        // Os dois planos um embaixo do outro (com dois, nao precisa arrastar para o lado)
+        val isRecurringPlay = paymentGateway?.supportsPlayManagement == true
         // 1) Plano Profissional (destaque)
-        plansRow.addView(buildPlanCard(
+        root.addView(buildPlanCard(
             title = getString(R.string.conta_plano_profissional),
             badgeText = "Recomendado",
             featured = true,
             priceText = proTxt,
             periodSuffix = "/mês",
-            billingSub = "Renovação mensal · ideal para quem roda todos os dias",
+            billingSub = if (isRecurringPlay) "Renovação mensal · ideal para quem roda todos os dias" else "30 dias de acesso · sem cobrança automática",
             bullets = listOf(
                 "Filtro completo de áreas, valor, R$/h, R$/km e nota",
+                "Comando por voz offline (aceitar/recusar falando)",
                 "30 buscas avançadas/dia (ruas, BRT e estabelecimentos)",
                 "25 consultas de trânsito real/dia",
                 "Painel de ganhos, combustível e passageiros favoritos"
             ),
-            ctaLabel = "Assinar Profissional",
-            productId = BillingManager.PRODUCT_PRO
+            ctaLabel = if (isRecurringPlay) "Assinar Profissional" else "Ativar Profissional",
+            productId = PlanProducts.PRODUCT_PRO
         ))
 
-        // 2) Plano Trimestral (Profissional com desconto equilibrado)
-        val qSub = if (saveQuarter >= 1.0) {
-            "Cobrado $quarterlyTotalTxt a cada 3 meses · economize ${AccountUi.money(saveQuarter)}"
-        } else {
-            "Cobrado $quarterlyTotalTxt a cada 3 meses"
-        }
-        plansRow.addView(buildPlanCard(
-            title = getString(R.string.conta_plano_trimestral),
-            badgeText = if (savePct > 0) "Economize $savePct%" else "3 meses",
-            featured = false,
-            priceText = quarterlyMonthlyTxt,
-            periodSuffix = "/mês",
-            billingSub = qSub,
-            bullets = listOf(
-                "Mesma cota do Profissional (30 buscas + 25 trânsito/dia)",
-                "Filtro completo para 99 e Uber, moto e carro",
-                "Economia na assinatura a cada 3 meses",
-                "Cópia automática de zonas e ganhos na conta"
-            ),
-            ctaLabel = "Assinar Trimestral",
-            productId = BillingManager.PRODUCT_QUARTERLY
-        ))
-
-        // 3) Plano Essencial (R$ 14,90/mês)
-        plansRow.addView(buildPlanCard(
+        // 2) Plano Essencial (R$ 14,90/mês)
+        root.addView(buildPlanCard(
             title = getString(R.string.conta_plano_mensal),
             badgeText = "Econômico",
             featured = false,
             priceText = monthlyTxt,
             periodSuffix = "/mês",
-            billingSub = "Renovação mensal · ótimo custo-benefício",
+            billingSub = if (isRecurringPlay) "Renovação mensal · ótimo custo-benefício" else "30 dias de acesso · sem cobrança automática",
             bullets = listOf(
                 "Filtro completo de áreas, valor, R$/h, R$/km e nota",
                 "10 buscas avançadas/dia (ruas, BRT e estabelecimentos)",
                 "5 consultas de trânsito real/dia",
                 "Painel de ganhos, combustível e passageiros favoritos"
             ),
-            ctaLabel = "Assinar Essencial",
-            productId = BillingManager.PRODUCT_MONTHLY
-        ))
-
-        // 4) Plano Diário (R$ 2,00/dia)
-        plansRow.addView(buildPlanCard(
-            title = getString(R.string.conta_plano_diario),
-            badgeText = "24 horas",
-            featured = false,
-            priceText = dailyTxt,
-            periodSuffix = "/dia",
-            billingSub = "Pré-pago · pague só no dia em que for rodar",
-            bullets = listOf(
-                "Acesso completo por 24 horas sem renovação",
-                "10 buscas avançadas + 5 consultas de trânsito",
-                "Ideal para fins de semana ou dias extras",
-                "Ativação imediata na sua conta"
-            ),
-            ctaLabel = "Assinar Diário",
-            productId = BillingManager.PRODUCT_DAILY,
-            isLast = true
+            ctaLabel = if (isRecurringPlay) "Assinar Essencial" else "Ativar Essencial",
+            productId = PlanProducts.PRODUCT_MONTHLY
         ))
 
         root.addView(ui.text(paymentGateway?.plansFooter.orEmpty(), 12.5f, ui.muted, center = true).apply {
@@ -1775,98 +1375,6 @@ class AccountActivity : AppCompatActivity() {
         }
     }
 
-    private fun statusCard(st: AccountState?, licensed: Boolean): View {
-        data class StatusStyle(
-            val title: String,
-            val line: String,
-            val fg: Int,
-            val bg: Int,
-            val icon: Int
-        )
-        val cSecondaryBg = ContextCompat.getColor(this, R.color.fi_secondary_container)
-        val cWarnFg = ContextCompat.getColor(this, R.color.st_warn)
-        val cWarnBg = ContextCompat.getColor(this, R.color.st_warn_container)
-        val s = when (st?.status) {
-            "trial" -> {
-                val d = AccountUi.daysLeft(st.until)
-                StatusStyle("Teste grátis", "Faltam $d ${if (d == 1L) "dia" else "dias"} · até ${AccountUi.date(st.until)}", ui.primary, cSecondaryBg, R.drawable.ic_calendar)
-            }
-            "active" -> if (st.until == null) {
-                StatusStyle("Acesso vitalício", "Sem data para acabar", ui.green, ui.greenBg, R.drawable.ic_check_circle)
-            } else {
-                StatusStyle("Plano ativo", "${planName(st.plan)} até ${AccountUi.date(st.until)}", ui.green, ui.greenBg, R.drawable.ic_check_circle)
-            }
-            "expired" -> when {
-                st.trialNote.contains("celular", ignoreCase = true) ->
-                    StatusStyle("Teste grátis indisponível", "Este celular já usou o período grátis em outra conta. Assine ou use um cupom para liberar.", cWarnFg, cWarnBg, R.drawable.ic_warning)
-                st.trialNote.contains("conta", ignoreCase = true) ->
-                    StatusStyle("Plano vencido", "Esta conta já usou o período grátis. Assine ou use um cupom para continuar.", ui.red, ui.redBg, R.drawable.ic_warning)
-                else ->
-                    StatusStyle("Plano vencido", "Assine ou use um cupom para continuar", ui.red, ui.redBg, R.drawable.ic_warning)
-            }
-            "blocked" -> StatusStyle("Acesso bloqueado", st.message ?: "Fale com o suporte", ui.red, ui.redBg, R.drawable.ic_warning)
-            else -> StatusStyle("Sem plano", st?.message ?: "Confira sua conexão", ui.muted, ui.tileBg, R.drawable.ic_info)
-        }
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(ImageView(this@AccountActivity).apply {
-                setImageResource(s.icon)
-                imageTintList = ColorStateList.valueOf(s.fg)
-                setPadding(dp(10), dp(10), dp(10), dp(10))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(s.bg)
-                }
-                layoutParams = LinearLayout.LayoutParams(ui.dp(42), ui.dp(42))
-            })
-            addView(LinearLayout(this@AccountActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = ui.dp(14)
-                }
-                addView(TextView(this@AccountActivity).apply {
-                    text = s.title
-                    textSize = 17f
-                    typeface = ui.fontBold
-                    setTextColor(ui.fg)
-                })
-                addView(TextView(this@AccountActivity).apply {
-                    text = s.line
-                    textSize = 14f
-                    typeface = ui.fontMedium
-                    setTextColor(ui.muted)
-                    setLineSpacing(ui.dp(2).toFloat(), 1f)
-                    setPadding(0, ui.dp(2), 0, 0)
-                })
-            })
-        }
-        val card = ui.card(s.fg, headerRow)
-        (card.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(4)
-        if (!licensed && st?.status in setOf("trial", "active")) {
-            card.addView(ui.text("Conectando ao servidor para renovar sua licença…", 13f, ui.muted).apply {
-                setPadding(0, ui.dp(10), 0, 0)
-            })
-            card.addView(ui.button("Tentar novamente", outline = true) {
-                lifecycleScope.launch {
-                    toast("Atualizando licença…")
-                    AccountGate.refresh(this@AccountActivity)
-                    if (intent.getBooleanExtra("locked", false) && AccountGate.isLicensed(this@AccountActivity)) {
-                        openMain()
-                    } else {
-                        render(direction = 0)
-                    }
-                }
-            }.apply {
-                (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(10)
-            })
-        }
-        st?.message?.takeIf { st.status != "blocked" && it.isNotBlank() }?.let {
-            card.addView(ui.text(it, 13.5f, ui.muted).apply { setPadding(0, ui.dp(8), 0, 0) })
-        }
-        return card
-    }
-
     private fun updateCard(st: AccountState, mandatory: Boolean): View {
         val name = st.latestVersionName.ifBlank { st.latestVersionCode.takeIf { it > 0 }?.toString().orEmpty() }
         val card = ui.card(
@@ -1887,12 +1395,20 @@ class AccountActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------ acoes
+    private fun setBusy(on: Boolean) {
+        busy = on
+        if (::busyOverlay.isInitialized) busyOverlay.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
     private fun act(action: suspend () -> AccountGate.Result, handle: (AccountGate.Result) -> Boolean) {
         if (busy) return
-        busy = true
+        setBusy(true)
         lifecycleScope.launch {
-            val r = suspendRunCatching { action() }.getOrElse { AccountGate.Result(false, null, "Sem conexão com o servidor") }
-            busy = false
+            val r = try {
+                suspendRunCatching { action() }.getOrElse { AccountGate.Result(false, null, "Sem conexão com o servidor") }
+            } finally {
+                setBusy(false)
+            }
             if (handle(r)) return@launch
             if (!r.ok) {
                 toast(r.error ?: "Não deu certo, tente de novo")
@@ -1908,7 +1424,7 @@ class AccountActivity : AppCompatActivity() {
         if (st?.mustUpdate == true) return reset(Screen.UPDATE)
         if (st != null && !st.profileComplete) return reset(Screen.PROFILE)
         suspendRunCatching { SyncManager.restoreIfEmpty(this) }.getOrNull()?.let { toast(it) }
-        if (r.trialGranted || st?.status == "trial") {
+        if (r.trialGranted) {
             AccountStore(this).welcomePending = false
             reset(Screen.TRIAL_WELCOME)
             return
@@ -1952,7 +1468,7 @@ class AccountActivity : AppCompatActivity() {
         }
     }
 
-    private fun googleLogin() {
+    private fun googleLogin(refCode: String? = null, refSource: String? = null) {
         if (previewMode) {
             go(Screen.TRIAL_WELCOME)
             return
@@ -1988,7 +1504,7 @@ class AccountActivity : AppCompatActivity() {
                 toast("Login com Google indisponível. Tente de novo ou entre com o código.")
                 return@launch
             }
-            act({ AccountGate.loginWithGoogle(this@AccountActivity, token) }) { false }
+            act({ AccountGate.loginWithGoogle(this@AccountActivity, token, refCode = refCode, refSource = refSource) }) { false }
         }
     }
 
@@ -1998,10 +1514,10 @@ class AccountActivity : AppCompatActivity() {
     }
 
     private fun planName(p: String?) = when (p) {
-        BillingManager.PRODUCT_DAILY -> "Diário"
-        BillingManager.PRODUCT_MONTHLY -> "Essencial"
-        BillingManager.PRODUCT_PRO -> "Profissional"
-        BillingManager.PRODUCT_QUARTERLY -> "Trimestral"
+        PlanProducts.PRODUCT_DAILY -> "Diário"
+        PlanProducts.PRODUCT_MONTHLY -> "Essencial"
+        PlanProducts.PRODUCT_PRO -> "Profissional"
+        PlanProducts.PRODUCT_QUARTERLY -> "Trimestral"
         "plano_anual" -> "Anual"
         "cupom" -> "Cupom"
         "vitalicio" -> "Vitalício"

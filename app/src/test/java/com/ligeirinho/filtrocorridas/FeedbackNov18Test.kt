@@ -152,6 +152,8 @@ class FeedbackNov18Test {
         ledger.onAccepted(o, base)
         ledger.onScreen(offer("", "", offerScreen = false, active = true, texts = listOf("Cheguei", "Entrada norte")), base + 8_000L)
         ledger.onScreen(offer("", "", offerScreen = false, idle = true), base + 60_000L)
+        assertEquals(EarningsStore.STATUS_OPEN, store.rows.getValue(1).status) // 1 quadro isolado nao fecha (anti-piscar 8s)
+        ledger.onScreen(offer("", "", offerScreen = false, idle = true), base + 69_000L)
         assertEquals(EarningsStore.STATUS_CANCELLED, store.rows.getValue(1).status)
         // corrida que iniciou a viagem ("Finalizar corrida") e voltou para a tela livre = concluida
         val o2 = offer("Rua A, 1 - Centro", "Rua B, 2 - Centro", fp = "x2")
@@ -160,6 +162,8 @@ class FeedbackNov18Test {
         ledger.onAccepted(o2, base + 120_000L)
         ledger.onScreen(offer("", "", offerScreen = false, active = true, texts = listOf("Finalizar corrida")), base + 130_000L)
         ledger.onScreen(offer("", "", offerScreen = false, idle = true), base + 160_000L)
+        assertEquals(EarningsStore.STATUS_OPEN, store.rows.getValue(2).status)
+        ledger.onScreen(offer("", "", offerScreen = false, idle = true), base + 169_000L)
         assertEquals(EarningsStore.STATUS_DONE, store.rows.getValue(2).status)
     }
 

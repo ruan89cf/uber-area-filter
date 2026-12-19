@@ -23,13 +23,19 @@ import kotlinx.coroutines.withContext
 internal fun MainActivity.maybeStartAdbAutoConnectOnResume() {
     val cfg = repository.load()
     if (!cfg.uberModuleEnabled || !StandaloneAdbBridge.isPaired(this)) return
+    val ref = java.lang.ref.WeakReference(this)
+    val appCtx = applicationContext
     lifecycleScope.launch(Dispatchers.IO) {
-        if (!StandaloneAdbBridge.isDaemonAlive(this@maybeStartAdbAutoConnectOnResume)) {
-            StandaloneAdbBridge.startConnectAutoMonitor(this@maybeStartAdbAutoConnectOnResume) { res ->
-                runOnUiThread {
-                    updatePermissionStatus()
-                    if (res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED) {
-                        Toast.makeText(this@maybeStartAdbAutoConnectOnResume, res.detail, Toast.LENGTH_LONG).show()
+        if (!StandaloneAdbBridge.isDaemonAlive(appCtx)) {
+            StandaloneAdbBridge.startConnectAutoMonitor(appCtx) { res ->
+                ref.get()?.let { act ->
+                    act.runOnUiThread {
+                        if (!act.isFinishing && !act.isDestroyed) {
+                            act.updatePermissionStatus()
+                            if (res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED) {
+                                Toast.makeText(act, res.detail, Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                 }
             }
@@ -108,11 +114,16 @@ internal fun MainActivity.showStandaloneAdbDialog(
     val checklist = "$wifiLine\n$devLine\n$wirelessLine\n$pairLine"
 
     if (envStatus.isPaired) {
-        StandaloneAdbBridge.startConnectAutoMonitor(this) { res ->
-            runOnUiThread {
-                updatePermissionStatus()
-                if (res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED) {
-                    Toast.makeText(this, res.detail, Toast.LENGTH_LONG).show()
+        val ref = java.lang.ref.WeakReference(this)
+        StandaloneAdbBridge.startConnectAutoMonitor(applicationContext) { res ->
+            ref.get()?.let { act ->
+                act.runOnUiThread {
+                    if (!act.isFinishing && !act.isDestroyed) {
+                        act.updatePermissionStatus()
+                        if (res.outcome == StandaloneAdbBridge.ConnectOutcome.CONNECTED) {
+                            Toast.makeText(act, res.detail, Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
             }
         }
@@ -203,10 +214,12 @@ internal fun MainActivity.showManualPairingCodeDialog() {
     container.addView(edtCode)
     container.addView(edtPort)
 
+    var submitted = false
     MaterialAlertDialogBuilder(this)
         .setTitle("Digitar o código")
         .setView(container)
         .setPositiveButton("Parear") { _, _ ->
+            submitted = true
             val code = edtCode.text.toString().trim()
             val port = edtPort.text.toString().trim().toIntOrNull()
             lifecycleScope.launch(Dispatchers.IO) {
@@ -218,6 +231,7 @@ internal fun MainActivity.showManualPairingCodeDialog() {
             }
         }
         .setNegativeButton("Cancelar", null)
+        .setOnDismissListener { if (!submitted) StandaloneAdbBridge.stopPairingDiscovery() }
         .show()
 }
 

@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ligeirinho — Esboço V9: Ajustes e Perfil</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* =====================================================================
+   Página (fora do celular) — mesma base visual dos esboços V7 e V8
+   ===================================================================== */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{font-family:Comfortaa,Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#E7EBF1;color:#0F172A;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;margin:0;text-align:inherit}
+button:disabled{cursor:default}
+input,select{font:inherit}
+:focus-visible{outline:3px solid #60A5FA;outline-offset:2px}
+/* Textos na Comfortaa; números na Inter com tabular-nums, igual ao V7Kit.kt */
+.tnum,.val,.kp-display,.kp-key{font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+
+.page{max-width:1360px;margin:0 auto;padding:24px 20px 64px}
+.kicker{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#1D4ED8;background:#DBEAFE;border-radius:999px;padding:4px 11px;margin-bottom:8px}
+.top h1{font-size:27px;font-weight:700;letter-spacing:-.02em;margin:0}
+.top p{margin:6px 0 0;color:#475569;font-size:14.5px;line-height:1.55;max-width:860px}
+
+.controls{margin:18px 0 22px;background:#fff;border:1px solid #DCE2EA;border-radius:18px;padding:12px 14px;display:flex;flex-direction:column;gap:9px}
+.ctl-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ctl-label{font-size:11.5px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.06em;width:128px;flex:none}
+.ctl{height:34px;padding:0 12px;border-radius:10px;background:#F4F6FA;border:1px solid #D5DCE6;font-size:13px;font-weight:600;color:#1E293B;display:inline-flex;align-items:center;gap:6px}
+.ctl:hover{background:#EBEFF5}
+.ctl.on{background:#0F172A;color:#fff;border-color:#0F172A}
+.ctl.rec.on{background:#2563EB;border-color:#2563EB;color:#fff}
+.ctl .pill-mini{font-size:10px;font-weight:700;padding:2px 6px;border-radius:999px;background:#DBEAFE;color:#1D4ED8;letter-spacing:.03em;text-transform:uppercase}
+.ctl.on .pill-mini{background:rgba(255,255,255,.22);color:#fff}
+
+.layout{display:grid;grid-template-columns:424px minmax(0,1fr);gap:28px;align-items:start}
+@media (max-width:1100px){.layout{grid-template-columns:1fr}}
+.col-phone{position:sticky;top:16px}
+@media (max-width:1100px){.col-phone{position:static}}
+.col-side{display:flex;flex-direction:column;gap:18px;min-width:0}
+
+.panel{background:#fff;border:1px solid #DCE2EA;border-radius:20px;padding:18px 20px}
+.panel h2{font-size:17px;font-weight:700;margin:0;letter-spacing:-.01em}
+.panel .lead{margin:6px 0 0;color:#475569;font-size:13.5px;line-height:1.55}
+.panel.highlight{border:2px solid #93C5FD;background:#F8FBFF}
+.panel.warn-panel{border:2px solid #FCD9A0;background:#FFFDF7}
+.panel-tag{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#1D4ED8;background:#DBEAFE;border-radius:8px;padding:3px 8px;margin-bottom:8px}
+.panel-tag.warn{color:#9A3412;background:#FFEDD5}
+.panel-tag.ok{color:#166534;background:#DCFCE7}
+.panel ul{margin:10px 0 0;padding-left:20px}
+.panel li{font-size:13.5px;line-height:1.55;color:#1E293B;margin:5px 0}
+.panel li b{color:#0F172A}
+
+.quick-bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.qbtn{height:36px;padding:0 13px;border-radius:10px;border:1px solid #CBD5E1;background:#fff;font-size:13px;font-weight:700;color:#0F172A;display:inline-flex;align-items:center;gap:6px}
+.qbtn:hover{background:#F1F5F9}
+.qbtn.pri{background:#2563EB;border-color:#2563EB;color:#fff}
+.qbtn.pri:hover{background:#1D4ED8}
+
+.cmp-wrap{overflow-x:auto;margin-top:12px}
+table.cmp{width:100%;border-collapse:collapse;font-size:13px}
+table.cmp th,table.cmp td{padding:10px 10px;border-bottom:1px solid #E2E8F0;text-align:left;vertical-align:top;line-height:1.45}
+table.cmp th{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#64748B;background:#F8FAFC}
+table.cmp tr.active-row td{background:#EFF6FF}
+table.cmp td:first-child{font-weight:700;color:#0F172A;white-space:nowrap}
+.tag-s{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:7px;white-space:nowrap}
+.tag-s.ok{background:#DCFCE7;color:#166534}
+.tag-s.warn{background:#FFEDD5;color:#9A3412}
+.tag-s.bad{background:#FFE4E6;color:#9F1239}
+.tag-s.pri{background:#DBEAFE;color:#1D4ED8}
+
+.notes-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+@media (max-width:740px){.notes-grid{grid-template-columns:1fr}}
+.note-card{background:#F6F8FB;border:1px solid #E2E8F0;border-radius:14px;padding:12px 14px}
+.note-card h3{font-size:14px;font-weight:700;margin:0 0 6px}
+.note-card p{font-size:13px;line-height:1.5;color:#334155;margin:0}
+
+/* =====================================================================
+   Celular — tokens exatos de values/colors_v7.xml e values-night/colors_v7.xml
+   ===================================================================== */
+.device{width:404px;margin:0 auto;padding:10px;border-radius:52px;background:#0A0D14;box-shadow:0 30px 60px rgba(15,23,42,.28);position:relative}
+.cam{position:absolute;top:21px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#000;z-index:90;box-shadow:inset 0 0 0 2px #1a1f2b}
+.screen{height:844px;border-radius:42px;overflow:hidden;position:relative;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font-size:14px;transition:background .2s,color .2s}
+.screen.t-light{
+  --bg:#F7F9FC;--card:#FFFFFF;--elev:#EEF2F8;--dock:#FFFFFF;--border:#E2E8F0;--border-strong:#CBD5E1;
+  --text:#0F172A;--muted:#5B677D;
+  --primary:#2563EB;--primary-fill:#2563EB;--primary-soft:#EAF1FF;--primary-border:#BCD0FA;
+  --ok:#047857;--ok-fill:#047857;--ok-soft:#ECFDF5;--ok-border:#A7F3D0;
+  --warn:#B45309;--warn-fill:#B45309;--warn-soft:#FFF8EB;--warn-border:#FCD9A0;
+  --bad:#BE123C;--bad-fill:#BE123C;--bad-soft:#FFF1F2;--bad-border:#FECDD3;
+  --inter:#6D28D9;--inter-soft:#F3EEFF;--pink:#D6336F;--track:#CBD5E1;
+  --shadow:0 1px 2px rgba(15,23,42,.05);--scrim:rgba(15,23,42,.52);
+  --toast-bg:#0F172A;--toast-fg:#F8FAFC;--toast-link:#93C5FD
+}
+.screen.t-dark{
+  --bg:#080A0F;--card:#0E121B;--elev:#181E2B;--dock:#0B0E15;--border:#1E2636;--border-strong:#2C374C;
+  --text:#F4F7FC;--muted:#93A0B8;
+  --primary:#60A5FA;--primary-fill:#2563EB;--primary-soft:rgba(59,130,246,.16);--primary-border:rgba(96,165,250,.42);
+  --ok:#34D399;--ok-fill:#047857;--ok-soft:rgba(16,185,129,.12);--ok-border:rgba(52,211,153,.35);
+  --warn:#FBBF24;--warn-fill:#B45309;--warn-soft:rgba(245,158,11,.12);--warn-border:rgba(251,191,36,.35);
+  --bad:#FB7185;--bad-fill:#BE123C;--bad-soft:rgba(244,63,94,.13);--bad-border:rgba(251,113,133,.38);
+  --inter:#C4B5FD;--inter-soft:rgba(139,92,246,.16);--pink:#F45B90;--track:#2A3447;
+  --shadow:none;--scrim:rgba(0,0,0,.62);
+  --toast-bg:#1B2231;--toast-fg:#F4F7FC;--toast-link:#93C5FD
+}
+
+.statusbar{height:40px;padding:12px 26px 0;display:flex;justify-content:space-between;font-size:13px;font-weight:700;flex:none}
+.statusbar .sb-r{color:var(--muted);font-weight:600}
+.content{flex:1;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+.content::-webkit-scrollbar{display:none}
+.view-anim{animation:fadeSlide .16s ease-out}
+@keyframes fadeSlide{from{opacity:.5;transform:translateX(10px)}to{opacity:1;transform:none}}
+.nav{flex:none;height:74px;display:flex;gap:4px;padding:8px 10px 14px;background:var(--dock);border-top:1px solid var(--border)}
+.nav button{flex:1;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font-size:12px;font-weight:700}
+.nav button.on{color:var(--primary);background:var(--primary-soft)}
+
+.ic{width:20px;height:20px;flex:none}
+.i12{width:12px;height:12px}.i14{width:14px;height:14px}.i16{width:16px;height:16px}.i18{width:18px;height:18px}.i22{width:22px;height:22px}
+.mut{color:var(--muted)}.pri{color:var(--primary)}.okt{color:var(--ok)}
+
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 16px 6px;min-height:52px}
+.hdr-t{font-size:16px;font-weight:700;text-align:center}
+.page-title{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.page-sub{font-size:13px;color:var(--muted);margin-top:2px}
+.pill{height:42px;padding:0 13px;border-radius:21px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;white-space:nowrap}
+
+.pad{padding:6px 16px 28px;display:flex;flex-direction:column;gap:18px}
+.sec{display:flex;flex-direction:column;gap:8px}
+.sec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;min-height:30px;width:100%}
+.sec-h.toggle{text-align:left}
+.sec-t{font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.sec-sub{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;font-weight:500}
+
+.card{background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
+.card.warn-tint{border-color:var(--warn-border)}
+.card.bad-tint{border-color:var(--bad-border)}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:60px;width:100%}
+.row + .row,.row + .note-in,.note-in + .row,.row + .sub-block,.sub-block + .row,.sub-block + .note-in{border-top:1px solid var(--border)}
+.row.col{flex-direction:column;align-items:stretch;gap:10px}
+.row-main{flex:1;min-width:0}
+.row-t{display:block;font-size:14.5px;font-weight:700;line-height:1.3}
+.row-s{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.nav-row{text-align:left}
+.nav-row:active,.prow:active,.hub-tile:active,.prof-hero:active{background:var(--elev)}
+
+.lead-ic{width:40px;height:40px;border-radius:12px;background:var(--primary-soft);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.lead-ic.ok{background:var(--ok-soft);color:var(--ok)}
+.lead-ic.warn{background:var(--warn-soft);color:var(--warn)}
+.lead-ic.bad{background:var(--bad-soft);color:var(--bad)}
+.lead-ic.inter{background:var(--inter-soft);color:var(--inter)}
+.lead-ic.mut{background:var(--elev);color:var(--muted)}
+
+.note-in{display:flex;gap:8px;align-items:flex-start;padding:12px 16px;font-size:12.5px;line-height:1.45;color:var(--muted);background:var(--elev)}
+.note{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.45;color:var(--muted);background:var(--elev);border-radius:12px;padding:10px 12px;width:100%}
+.note b{color:var(--text)}
+.hint{font-size:12.5px;color:var(--muted);margin:2px 4px 0;line-height:1.45}
+
+.sw{width:52px;height:32px;border-radius:16px;background:var(--track);position:relative;flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.28);transition:transform .15s}
+.sw.on{background:var(--ok-fill)}
+.sw.on::after{transform:translateX(20px)}
+.sw:disabled{opacity:.38}
+.val{height:40px;min-width:64px;padding:0 12px;border-radius:12px;background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border);font-weight:700;font-size:14px;white-space:nowrap;flex:none}
+.val.off,.val:disabled{background:var(--elev);color:var(--muted);border-color:var(--border)}
+
+.seg{display:flex;gap:4px;padding:4px;background:var(--elev);border:1px solid var(--border);border-radius:14px}
+.seg button{flex:1;min-height:40px;padding:0 6px;border-radius:10px;font-size:13px;font-weight:700;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;gap:5px;text-align:center;line-height:1.15}
+.seg button.on{background:var(--card);color:var(--primary);box-shadow:var(--shadow),inset 0 0 0 1.5px var(--primary-border)}
+
+.chips{display:flex;gap:8px;flex-wrap:wrap;padding:2px 0}
+.chips.center{justify-content:center}
+.chip{height:40px;padding:0 14px;border-radius:20px;background:var(--card);border:1px solid var(--border);font-size:13.5px;font-weight:700;color:var(--muted);white-space:nowrap;display:inline-flex;align-items:center;gap:6px;flex:none}
+.chip.on{background:var(--primary-soft);color:var(--primary);border-color:var(--primary)}
+
+.btn{min-height:48px;padding:0 18px;border-radius:14px;font-size:14.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+.btn.sm{min-height:40px;padding:0 14px;font-size:13.5px;border-radius:12px}
+.btn.primary{background:var(--primary-fill);color:#fff}
+.btn.primary:disabled{opacity:.4}
+.btn.tonal{background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border)}
+.btn.ghost{background:var(--elev);color:var(--text);border:1px solid var(--border)}
+.btn.danger{background:var(--bad-soft);color:var(--bad);border:1px solid var(--bad-border)}
+.btn.danger-fill{background:var(--bad-fill);color:#fff}
+.btn.text-danger{color:var(--bad);min-height:44px}
+.btn.block{width:100%}
+.btns{display:flex;gap:8px}
+.btns.two>*{flex:1}
+.card-actions{padding:4px 16px 16px;display:flex;flex-direction:column;gap:8px}
+
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px;white-space:nowrap;vertical-align:middle}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}
+.badge.bad{background:var(--bad-soft);color:var(--bad)}
+.badge.warn{background:var(--warn-soft);color:var(--warn)}
+.badge.pri{background:var(--primary-soft);color:var(--primary)}
+.badge.mut{background:var(--elev);color:var(--muted)}
+.badge.inter{background:var(--inter-soft);color:var(--inter)}
+
+.banner{margin:0 16px 8px;border-radius:16px;padding:12px 12px 12px 14px;display:flex;align-items:center;gap:10px;border:1px solid}
+.banner.warn{background:var(--warn-soft);border-color:var(--warn-border)}
+.banner.bad{background:var(--bad-soft);border-color:var(--bad-border)}
+.banner-t{font-size:14px;font-weight:700}
+.banner-s{font-size:12.5px;color:var(--muted);margin-top:1px;line-height:1.35}
+
+/* Avatar & Perfil */
+.avatar{width:44px;height:44px;border-radius:14px;background:var(--primary-fill);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;flex:none}
+.avatar.md{width:52px;height:52px;border-radius:16px;font-size:19px}
+.avatar.lg{width:58px;height:58px;border-radius:18px;font-size:22px}
+.prof-hero{display:flex;gap:13px;align-items:center;padding:14px 16px;width:100%;text-align:left}
+.prof-hero-n{font-size:16px;font-weight:700;line-height:1.25;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.prof-hero-mail{font-size:12.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prof-hero-meta{margin-top:7px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.prof-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;background:var(--elev);border-top:1px solid var(--border);font-size:12px;font-weight:600;color:var(--muted)}
+.prof-strip b{color:var(--text)}
+
+.prof-quick{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--border);background:var(--elev)}
+.prof-quick button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;font-size:13px;font-weight:700;color:var(--primary);padding:0 10px}
+.prof-quick button + button{border-left:1px solid var(--border)}
+.prof-quick button:active{background:var(--primary-soft)}
+
+/* Perfil tela cheia */
+.prof{display:flex;gap:14px;align-items:center;padding:16px}
+.prof-n{font-size:17px;font-weight:700}
+.prof .badge{margin-top:8px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--border);background:var(--elev);text-align:center}
+.stats div{padding:10px 6px}
+.stats div + div{border-left:1px solid var(--border)}
+.stats span{display:block;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.stats b{display:block;font-size:13.5px;font-weight:700;margin-top:3px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;border-radius:18px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);min-height:96px;text-align:left}
+.tile b{font-size:14.5px}
+.tile span{font-size:12.5px;color:var(--muted);line-height:1.35}
+
+/* Grade 2x2 (Opção 3) */
+.hub-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.hub-tile{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border-radius:20px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);min-height:122px;text-align:left;position:relative}
+.hub-tile.alert-tile{border-color:var(--warn-border);background:var(--warn-soft)}
+.hub-tile-top{display:flex;align-items:center;justify-content:space-between;width:100%}
+.hub-tile-t{font-size:15px;font-weight:700;color:var(--text);line-height:1.25}
+.hub-tile-s{font-size:12.5px;color:var(--muted);line-height:1.35;margin-top:auto}
+
+/* Ajustes detalhes (Propostas, Motor, 99 e Uber V8, Visual) */
+.p-ic{width:44px;height:44px;border-radius:14px;background:var(--elev);color:var(--muted);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.p-ic.live{background:var(--ok-soft);color:var(--ok)}.p-ic.def{background:var(--primary-soft);color:var(--primary)}
+.swatches{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.swatch{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 10px;border-radius:14px;background:var(--elev);border:1px solid var(--border);text-align:left;font-size:13.5px;font-weight:700}
+.swatch .sw-box{width:34px;height:34px;border-radius:10px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.version{text-align:center;font-size:12.5px;color:var(--muted);padding:4px 0 4px}
+
+/* 99 e Uber juntos (V8 — V7Juntos.kt) */
+.dual-q{padding:16px 16px 12px}
+.dual-q-t{font-size:14.5px;font-weight:700;line-height:1.35}
+.dual-opts{padding:0 16px 16px;display:flex;flex-direction:column;gap:8px}
+.dual-opt{display:flex;align-items:flex-start;gap:12px;padding:12px 14px 12px 12px;border-radius:14px;border:1px solid var(--border);background:var(--card);text-align:left;width:100%}
+.dual-opt.on{background:var(--primary-soft);border:1.5px solid var(--primary)}
+.dual-opt.dis{opacity:.5}
+.radio{width:24px;height:24px;border-radius:50%;border:2px solid var(--border-strong);flex:none;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
+.dual-opt.on .radio{background:var(--primary-fill);border-color:var(--primary-fill);color:#fff}
+.dual-opt-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dual-opt-t{font-size:14.5px;font-weight:700;line-height:1.3;color:var(--text)}
+.dual-opt.on .dual-opt-t{color:var(--primary)}
+.chain-ex{padding:12px 16px 14px}
+.chain-ex-k{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.chain-line{display:flex;align-items:flex-start;gap:10px;margin-top:9px;font-size:13px;line-height:1.45}
+.chain-ic{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.chain-ic.ok{background:var(--ok-soft);color:var(--ok)}
+.chain-ic.bad{background:var(--bad-soft);color:var(--bad)}
+
+/* Folhas (bottom sheets) */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:60;display:flex;align-items:flex-end}
+.sheet{width:100%;max-height:88%;overflow-y:auto;background:var(--card);color:var(--text);border-radius:26px 26px 0 0;padding:10px 16px 22px;scrollbar-width:none;border-top:1px solid var(--border-strong)}
+.sheet::-webkit-scrollbar{display:none}
+.sheet.enter{animation:up .2s ease-out}
+@keyframes up{from{transform:translateY(28px);opacity:0}to{transform:none;opacity:1}}
+.handle{width:40px;height:4px;border-radius:2px;background:var(--border-strong);margin:0 auto 14px}
+.sheet h3{font-size:18px;font-weight:700;margin:0;letter-spacing:-.01em}
+.sheet .sub{font-size:13px;color:var(--muted);margin:4px 0 0;line-height:1.45}
+.grp-t{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:16px 4px 8px}
+.field{width:100%;height:50px;border-radius:14px;border:1.5px solid var(--border-strong);background:var(--elev);color:var(--text);padding:0 14px;font-size:15px;font-weight:600}
+.field:focus{outline:none;border-color:var(--primary)}
+.lbl{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin:0 2px 6px}
+.kp-display{display:flex;align-items:baseline;justify-content:center;gap:4px;margin:18px 0 4px;color:var(--primary)}
+.kp-num{font-size:44px;font-weight:700;letter-spacing:-.02em}
+.kp-aff{font-size:20px;font-weight:700;color:var(--muted)}
+.kp-hint{text-align:center;font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.kp-hint.bad{color:var(--bad);font-weight:700}
+.kp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.kp-key{height:54px;border-radius:14px;background:var(--elev);border:1px solid var(--border);font-size:22px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.kp-key:active{background:var(--primary-soft)}
+.kp-key:disabled{opacity:.3}
+.color-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.color-cell{height:50px;border-radius:12px;border:3px solid;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:16px}
+.plan-card{border:1px solid var(--border);border-radius:18px;padding:15px 16px;background:var(--card)}
+.plan-card.feat{border:2px solid var(--primary);background:var(--primary-soft)}
+.plan-price{font-size:24px;font-weight:700;margin-top:8px}
+.plan-price small{font-size:13px;font-weight:600;color:var(--muted)}
+
+/* Toast */
+#toastHost{position:absolute;left:12px;right:12px;bottom:86px;z-index:80;pointer-events:none}
+.toast{pointer-events:auto;background:var(--toast-bg);color:var(--toast-fg);border-radius:14px;padding:12px 14px;font-size:13.5px;font-weight:600;line-height:1.4;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 12px 30px rgba(0,0,0,.3);animation:up .18s ease-out}
+.toast button{color:var(--toast-link);font-weight:700;min-height:36px;padding:0 6px;flex:none}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="kicker">Esboço V9 · aba Ajustes</span>
+    <h1>Ligeirinho — Ajustes reorganizados (com o Perfil em destaque)</h1>
+    <p>Propostas de organização da aba <b>Ajustes</b> batendo com o app atual (3.39 V8: 99 e Uber juntos refeito, configuração padrão, gasolina R$ 6,49 / moto 47 km/L, planos mensais). Alterne entre as <b>3 opções</b> e o modelo <b>Atual</b> para sentir a diferença na prática — tudo no celular ao lado é clicável.</p>
+  </header>
+
+  <div class="controls" id="controls"></div>
+
+  <div class="layout">
+    <div class="col-phone">
+      <div class="device"><div class="cam"></div>
+        <div id="screen" class="screen t-light">
+          <div class="statusbar"><span class="tnum">20:18</span><span class="sb-r">5G · <span class="tnum">87%</span></span></div>
+          <div id="content" class="content"></div>
+          <nav id="nav" class="nav" aria-label="Abas"></nav>
+          <div id="sheetHost"></div>
+          <div id="toastHost" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-side" id="sideCol"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = v => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
+const moneyInt = v => 'R$ ' + Math.round(v);
+const dec = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
+const numBr = v => (Number(v) % 1 === 0) ? String(Math.round(v)) : dec(v, 1);
+const clone = o => JSON.parse(JSON.stringify(o));
+const fuelUnit = t => t === 'GNV' ? 'm³' : t === 'Elétrico' ? 'kWh' : 'L';
+const fuelUnitLong = t => t === 'GNV' ? 'm³' : t === 'Elétrico' ? 'kWh' : 'litro';
+const fuelNoun = t => ({ Etanol: 'etanol', Diesel: 'diesel', GNV: 'GNV', 'Elétrico': 'energia' }[t] || 'gasolina');
+const vehicleLabel = v => v === 'moto' ? 'Moto' : 'Carro';
+
+/* =====================================================================
+   Ícones SVG (os mesmos traços de res/drawable/v7_ic_*.xml)
+   ===================================================================== */
+const ICONS = {
+  bolt: '<path d="M13 2L4.5 13.5H12L11 22l8.5-11.5H12L13 2z"/>',
+  flame: '<path d="M12 2.5c2.5 3.2 5.5 5.6 5.5 10a5.5 5.5 0 11-11 0c0-2.1.8-4 2-5.5.4 1.6 1.5 2.5 2.5 2.5 0-2.5.4-4.7 1-7z"/>',
+  shield: '<path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.5-3.8"/>',
+  scale: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/>',
+  moon: '<path d="M20.5 14.5A8.5 8.5 0 019.5 3.5a8.5 8.5 0 1011 11z"/>',
+  map: '<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5V6.5z"/><path d="M9 4v13.5M15 6.5V20"/>',
+  wallet: '<path d="M4 7.5A2.5 2.5 0 016.5 5H18v3"/><rect x="4" y="8" width="16" height="11" rx="2.5"/><circle cx="16" cy="13.5" r="1.2" fill="currentColor"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>',
+  moto: '<circle cx="5.5" cy="17.5" r="3"/><circle cx="18.5" cy="17.5" r="3"/><path d="M8.5 17.5h4l2.5-6h3.5"/><path d="M12 11.5h3l1.5-3.5H14"/><path d="M6 14.5l3.5-3.5h3"/>',
+  car: '<path d="M5 17h14v-5l-2-4.5H7L5 12v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/><path d="M5 12h14"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 13l4 4L19 7"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  chevronRight: '<path d="M9 6l6 6-6 6"/>',
+  chevronLeft: '<path d="M15 6l-6 6 6 6"/>',
+  chevronDown: '<path d="M6 9l6 6 6-6"/>',
+  chevronUp: '<path d="M6 15l6-6 6 6"/>',
+  sliders: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="18" r="2" fill="currentColor"/>',
+  crown: '<path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z"/>',
+  sparkles: '<path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8-4.7-1.7 4.7-1.7L12 3z"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".7" fill="currentColor"/>',
+  alert: '<path d="M12 3.5l9 16H3l9-16z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".7" fill="currentColor"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12"/><path d="M12 8c-1-3-3.5-4.5-5-3.2C5.6 6 7.5 8 12 8zM12 8c1-3 3.5-4.5 5-3.2C18.4 6 16.5 8 12 8z"/>',
+  ticket: '<path d="M3 8.5v-2A1.5 1.5 0 014.5 5h15A1.5 1.5 0 0121 6.5v2a2.5 2.5 0 000 5v2a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 15.5v-2a2.5 2.5 0 000-5z"/><path d="M14 5v14"/>',
+  logout: '<path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3"/><path d="M10 16l-4-4 4-4M6 12h10"/>',
+  refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  swap: '<path d="M4 8h14l-4-4"/><path d="M20 16H6l4 4"/>',
+  star: '<polygon points="12,3 14.9,8.9 21.4,9.8 16.7,14.4 17.8,20.9 12,17.8 6.2,20.9 7.3,14.4 2.6,9.8 9.1,8.9"/>',
+  backspace: '<path d="M21 5H9l-6 7 6 7h12a1 1 0 001-1V6a1 1 0 00-1-1z"/><path d="M12 9l6 6M18 9l-6 6"/>',
+  fuel: '<path d="M5 20V6a2 2 0 012-2h6a2 2 0 012 2v14"/><path d="M3 20h14"/><path d="M8 9h4"/><path d="M15 10h2a2 2 0 012 2v5a1.5 1.5 0 003 0V9.5l-2.5-2.5"/>'
+};
+const icon = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+
+/* =====================================================================
+   Dados reais da versão 3.39 V8 (DriverPresets.kt + V7Ajustes.kt + V7Juntos.kt)
+   ===================================================================== */
+const FUEL_TYPES = ['Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'];
+const COLOR_PRESETS = [
+  ['Verde Escuro', '#0A2E1D'], ['Verde Vivo', '#1B5E20'],
+  ['Vermelho Escuro', '#330A0A'], ['Vermelho Vivo', '#B71C1C'],
+  ['Roxo', '#271252'], ['Roxo Vivo', '#6A1B9A'],
+  ['Amarelo/Âmbar', '#3B2806'], ['Laranja', '#E65100'],
+  ['Azul Escuro', '#0D2A4A'], ['Azul Vivo', '#1565C0'],
+  ['Rosa', '#880E4F'], ['Ciano', '#006064'],
+  ['Grafite', '#263238'], ['Preto', '#111111']
+];
+const DEFAULT_COLORS = { inside: '#0A2E1D', outside: '#330A0A', inter: '#271252', yellow: '#3B2806' };
+const SLOTS = [
+  { k: 'inside', l: 'Aceita', g: '✓', acc: '#6EE7B7' },
+  { k: 'outside', l: 'Recusa', g: '✕', acc: '#FDA4AF' },
+  { k: 'inter', l: 'Entre zonas', g: '⇄', acc: '#C4B5FD' },
+  { k: 'yellow', l: 'Volta à área', g: '↩', acc: '#FCD34D' }
+];
+
+function P(id, name, ic, tagline, o) {
+  return Object.assign({
+    id, name, icon: ic, tagline, custom: false,
+    minHourOn: true, minHour: 30, useNet: true, minKmOn: true, minKm: 1.30,
+    pickupOn: true, pickup: 2.0, totalOn: false, total: 18,
+    fareOn: false, fare: 7, ratingOn: true, rating: 4.80,
+    noNewPax: false, noStops: true, traffic: true
+  }, o);
+}
+
+const DEFAULT_PRESETS = {
+  moto: [
+    P('giro_rapido', 'Fluxo Rápido', 'bolt', 'Baixa demanda · foco em giro constante', { minHour: 25, minKm: 1.10, pickup: 2.5, totalOn: true, total: 20, fareOn: true, fare: 5, rating: 4.70, traffic: false }),
+    P('equilibrado', 'Equilibrado', 'scale', 'Melhor média para rodar o turno inteiro', { minHour: 30, minKm: 1.30, pickup: 2.0, totalOn: false, total: 18, fareOn: false, fare: 7, rating: 4.80, traffic: true }),
+    P('so_file', 'Seletivo', 'flame', 'Alta demanda · máxima rentabilidade por hora', { minHour: 35, minKm: 1.40, pickup: 1.5, totalOn: false, total: 10, fareOn: true, fare: 6, rating: 4.85, noNewPax: true, traffic: true }),
+    P('noite_segura', 'Noite Segura', 'shield', 'Filtro rígido de nota, conta nova e risco', { minHour: 35, minKm: 1.40, pickup: 1.5, totalOn: true, total: 25, fareOn: false, fare: 6, rating: 4.85, noNewPax: true, traffic: true })
+  ],
+  carro: [
+    P('giro_rapido', 'Fluxo Rápido', 'bolt', 'Baixa demanda · giro contínuo cobrindo custos', { minHour: 40, minKm: 1.80, pickup: 2.8, fareOn: true, fare: 9, rating: 4.75, noStops: false, traffic: false }),
+    P('equilibrado', 'Equilibrado', 'scale', 'Meta saudável para o dia inteiro no carro', { minHour: 48, minKm: 2.10, pickup: 2.5, fareOn: true, fare: 11, rating: 4.80, noStops: false, traffic: true }),
+    P('so_file', 'Seletivo', 'flame', 'Alta demanda · lucro máximo por hora', { minHour: 62, minKm: 2.60, pickup: 1.8, totalOn: true, total: 16, fareOn: true, fare: 15, rating: 4.88, noStops: true, traffic: true }),
+    P('noite_segura', 'Noite Segura', 'shield', 'Proteção máxima contra conta nova e risco', { minHour: 52, minKm: 2.35, pickup: 2.0, totalOn: true, total: 15, fareOn: true, fare: 13, rating: 4.90, noNewPax: true, noStops: true, traffic: false })
+  ]
+};
+
+const S = {
+  layout: 'opt1',       // 'opt1' | 'opt2' | 'opt3' | 'atual'
+  route: 'root',        // 'root' | 'profile' | 'propostas' | 'combustivel' | 'apps' | 'motor' | 'visual' | 'app' | 'diag'
+  subTab: 'propostas',  // usado na Opção 2 e Atual
+  dark: false,
+  accountState: 'monthly', // 'monthly' | 'trial2' | 'expired' | 'admin'
+  missingPerms: 0,      // 0 | 1
+  vehicle: 'moto',
+  guideVehicle: 'moto',
+  presets: clone(DEFAULT_PRESETS),
+  activePreset: { moto: 'equilibrado', carro: 'equilibrado' },
+  fuel: { on: true, type: 'Gasolina', price: 6.49, kmPerL: { moto: 47, carro: 10 } },
+  cfg: {
+    m99: true, uber: true, uberTouch: true,
+    dualChoice: 0, // 0 = mostrar sem aceitar, 1 = recusar tudo, 2 = não travar
+    chain: true, chainMin: 3,
+    autoAccept: true, autoReject: true, autoContinue: true, humanDelay: true, trafficMinKm: 4.0
+  },
+  vis: {
+    bubble: true, bubbleSize: 1, bubbleAlways: false, offMin: 10,
+    card: true, cardSec: 5, cardSize: 'normal', colors: clone(DEFAULT_COLORS)
+  },
+  sys: { debug: true, xray: false, sendLogs: true, maxShots: 500, diagOpen: false },
+  syncTxt: 'Salvo há 5 min',
+  sheets: [],
+  sheetAnim: false
+};
+
+/* =====================================================================
+   Estado da conta (mesmas regras de v7PlanBadge em V7Ajustes.kt)
+   ===================================================================== */
+function accountMeta() {
+  if (S.accountState === 'trial2') {
+    return {
+      name: 'Ruan Ferreira', email: 'ruan89cf@gmail.com', initial: 'R', isAdmin: false,
+      badge: 'Teste grátis · faltam 2 dias', tone: 'warn', icon: 'clock',
+      planSub: 'Assine e os dias que faltam somam no plano',
+      banner: { tone: 'warn', title: 'Teste grátis · faltam 2 dias', sub: 'Assine agora e os dias que faltam somam no plano.', cta: 'Ver planos' }
+    };
+  }
+  if (S.accountState === 'expired') {
+    return {
+      name: 'Ruan Ferreira', email: 'ruan89cf@gmail.com', initial: 'R', isAdmin: false,
+      badge: 'Plano vencido', tone: 'bad', icon: 'alert',
+      planSub: 'Essencial ou Profissional, por mês',
+      banner: null
+    };
+  }
+  if (S.accountState === 'admin') {
+    return {
+      name: 'Ruan Ferreira', email: 'ruan89cf@gmail.com', initial: 'R', isAdmin: true,
+      badge: 'Vitalício', tone: 'ok', icon: 'crown',
+      planSub: 'Acesso completo · conta do dono',
+      banner: null
+    };
+  }
+  return {
+    name: 'Ruan Ferreira', email: 'ruan89cf@gmail.com', initial: 'R', isAdmin: false,
+    badge: 'Plano profissional · renova em 29/12', tone: 'ok', icon: 'crown',
+    planSub: 'Profissional · renova em 29/12/2026',
+    banner: null
+  };
+}
+
+const activePreset = (v = S.vehicle) => S.presets[v].find(p => p.id === S.activePreset[v]) || S.presets[v][0];
+const isLive = (v, id) => S.vehicle === v && S.activePreset[v] === id;
+
+/* =====================================================================
+   Peças reutilizáveis (espelhando V7Kit.kt)
+   ===================================================================== */
+function sw(on, onclick, dis = false, label = '') {
+  return `<button class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" ${dis ? 'disabled' : ''} onclick="${onclick}"></button>`;
+}
+function row(t, s, trailing = '', lead = '') {
+  return `<div class="row">${lead}<div class="row-main"><span class="row-t">${t}</span>${s ? `<span class="row-s">${s}</span>` : ''}</div>${trailing}</div>`;
+}
+function swRow(t, s, on, onclick, dis = false, lead = '') {
+  return `<div class="row" style="${dis ? 'opacity:.5;cursor:default' : 'cursor:pointer'}" onclick="${dis ? '' : onclick}">${lead}<div class="row-main"><span class="row-t">${t}</span>${s ? `<span class="row-s">${s}</span>` : ''}</div>${sw(on, `event.stopPropagation();${onclick}`, dis, t)}</div>`;
+}
+function navRow(t, s, onclick, lead = '', trailingExtra = '') {
+  return `<button class="row nav-row" onclick="${onclick}">${lead}<span class="row-main"><span class="row-t">${t}</span>${s ? `<span class="row-s">${s}</span>` : ''}</span>${trailingExtra}${icon('chevronRight', 'i18 mut')}</button>`;
+}
+function secH(t, right = '') {
+  return `<div class="sec-h"><span class="sec-t">${t}</span>${right}</div>`;
+}
+function pageHdr(title, sub) {
+  return `<div class="hdr"><div><div class="page-title">${title}</div>${sub ? `<div class="page-sub">${sub}</div>` : ''}</div></div>`;
+}
+function subHdr(title, backLabel = 'Ajustes') {
+  return `<div class="hdr">
+    <button class="pill" onclick="goRoute('root')">${icon('chevronLeft', 'i18')} ${esc(backLabel)}</button>
+    <span class="hdr-t">${esc(title)}</span>
+    <span style="width:88px"></span>
+  </div>`;
+}
+function bannerHtml() {
+  const b = accountMeta().banner;
+  if (!b) return '';
+  return `<div class="banner ${b.tone}"><div class="row-main"><div class="banner-t">${esc(b.title)}</div><div class="banner-s">${esc(b.sub)}</div></div><button class="btn sm primary" onclick="openSheet('plans')">${esc(b.cta)}</button></div>`;
+}
+
+/* =====================================================================
+   Resumos vivos para o Hub (Opção 1) e Grade 2x2 (Opção 3)
+   ===================================================================== */
+function summaryPropostas() {
+  const p = activePreset();
+  return `${p.name} ativa · ${S.presets.moto.length} moto, ${S.presets.carro.length} carro`;
+}
+function summaryFuel() {
+  const f = S.fuel, u = fuelUnit(f.type);
+  const head = f.on ? `${f.type} ${money(f.price)}` : `Desligado no card · ${f.type}`;
+  return `${head} · Moto ${numBr(f.kmPerL.moto)} km/${u}`;
+}
+function summaryAppsAuto() {
+  const apps = [S.cfg.m99 ? '99' : null, S.cfg.uber ? 'Uber' : null].filter(Boolean).join(' e ') || 'Nenhum app ligado';
+  const auto = S.cfg.autoAccept && S.cfg.autoReject ? 'Aceita e recusa sozinho'
+    : S.cfg.autoAccept ? 'Aceita sozinho'
+    : S.cfg.autoReject ? 'Só recusa sozinho' : 'Manual';
+  const dual = (S.cfg.m99 && S.cfg.uber) ? (S.cfg.dualChoice === 2 ? ' · sem trava' : ' · trava ativa') : '';
+  return `${apps} · ${auto}${dual}`;
+}
+function summaryVisual() {
+  const cardTxt = S.vis.card
+    ? `Card ${{ compact: 'Compacto', normal: 'Normal', large: 'Grande' }[S.vis.cardSize]} (${S.vis.cardSec} s)`
+    : 'Card desligado';
+  const bubTxt = S.vis.bubble ? `Botão ${['pequeno', 'médio', 'grande'][S.vis.bubbleSize]}` : 'Botão desligado';
+  return `${cardTxt} · ${bubTxt}`;
+}
+function presetSummary(p) {
+  return [
+    p.minHourOn ? moneyInt(p.minHour) + '/h' : 'hora livre',
+    p.minKmOn ? money(p.minKm) + '/km' : 'km livre',
+    p.pickupOn ? 'emb. ' + dec(p.pickup) + ' km' : 'emb. livre',
+    p.ratingOn ? '★ ' + dec(p.rating, 2) : null
+  ].filter(Boolean).join(' · ');
+}
+
+/* =====================================================================
+   Blocos reutilizáveis de conteúdo (100% fiéis ao V7Ajustes + V7Juntos)
+   ===================================================================== */
+function blockPropostas() {
+  const v = S.guideVehicle;
+  return `<section class="sec">${secH('Suas propostas')}
+    <div class="seg">${['moto', 'carro'].map(k => `<button class="${v === k ? 'on' : ''}" onclick="S.guideVehicle='${k}'; render()">${icon(k, 'i18')} ${vehicleLabel(k)} <span class="mut">(${S.presets[k].length})</span></button>`).join('')}</div>
+    <div class="card">${S.presets[v].map(p => {
+      const live = isLive(v, p.id), chosen = S.activePreset[v] === p.id;
+      return `<button class="row nav-row prow" onclick="openSheet('presetEditor',{v:'${v}',id:'${p.id}'})">
+        <span class="p-ic ${live ? 'live' : chosen ? 'def' : ''}">${icon(p.icon, 'i22')}</span>
+        <span class="row-main">
+          <span class="row-t">${esc(p.name)} ${live ? '<span class="badge ok">Ativa</span>' : chosen ? '<span class="badge pri">Escolhida</span>' : ''}${p.custom ? ' <span class="badge mut">Sua</span>' : ''}</span>
+          <span class="row-s tnum">${presetSummary(p)}</span>
+        </span>
+        ${icon('chevronRight', 'i18 mut')}</button>`;
+    }).join('')}</div>
+    <button class="btn tonal block" onclick="openSheet('newPreset',{v:'${v}',name:'',icon:'bolt'})">${icon('plus', 'i18')} Nova proposta</button>
+    <p class="hint">“Escolhida” é a que entra quando você troca para ${v === 'moto' ? 'a moto' : 'o carro'}. Toque numa proposta para ajustar os valores.</p>
+  </section>`;
+}
+
+function blockFuel() {
+  const f = S.fuel, u = fuelUnit(f.type), ex = 6.7 / Math.max(f.kmPerL[S.vehicle], 0.1) * f.price;
+  return `<section class="sec">${secH('Combustível')}
+    <div class="card">
+      ${swRow('Mostrar gasto e lucro no card', 'Ex.: “R$ 1,20 de gasolina · Lucro R$ 17,70”.', f.on, 'S.fuel.on=!S.fuel.on; render()')}
+      <div class="row col"><div class="row-t">Tipo</div><div class="chips">${FUEL_TYPES.map(t => `<button class="chip ${f.type === t ? 'on' : ''}" onclick="S.fuel.type='${t}'; render()">${t}</button>`).join('')}</div></div>
+      ${row(`Preço por ${fuelUnitLong(f.type)}`, null, `<button class="val" onclick="editNum('fuelPrice')">${money(f.price)}</button>`)}
+      ${row('Consumo da moto', null, `<button class="val" onclick="editNum('kmMoto')">${numBr(f.kmPerL.moto)} km/${u}</button>`, `<span class="lead-ic">${icon('moto', 'i18')}</span>`)}
+      ${row('Consumo do carro', null, `<button class="val" onclick="editNum('kmCarro')">${numBr(f.kmPerL.carro)} km/${u}</button>`, `<span class="lead-ic">${icon('car', 'i18')}</span>`)}
+      <div class="row"><div class="note">${icon('info', 'i16')}<span>Exemplo em 6,7 km de ${S.vehicle === 'moto' ? 'moto' : 'carro'}: <b class="tnum">${money(ex)}</b> de ${fuelNoun(f.type)}.</span></div></div>
+    </div></section>`;
+}
+
+function blockAppsAndAuto() {
+  const c = S.cfg, dualActive = c.m99 && c.uber, guardOn = c.dualChoice !== 2, chainAllowed = dualActive && guardOn;
+  const lim = c.chainMin, okLeft = Math.max(0, lim - 1), okGo = lim - okLeft, badLeft = lim + 1;
+  const leftTxt = n => n === 1 ? 'Falta 1 min' : `Faltam ${n} min`;
+  const dualOpts = [
+    ['Mostrar, mas não aceitar sozinho', 'A corrida do outro app aparece no card e você decide. A ruim continua sendo recusada.', 'Recomendado'],
+    ['Recusar tudo até você ficar livre', 'Enquanto a corrida não acabar, tudo o que tocar no outro app é recusado.', null],
+    ['Não travar', 'O outro app segue normal, como se você estivesse livre. Pode acabar com duas corridas ao mesmo tempo.', null]
+  ];
+  return `<section class="sec">${secH('Apps de corrida')}
+    <div class="card">
+      ${swRow('99 Motorista', 'Lê as corridas da 99, inclusive Negocia.', c.m99, "S.cfg.m99=!S.cfg.m99; render()")}
+      ${swRow('Uber Driver', 'Lê as corridas da Uber.', c.uber, "S.cfg.uber=!S.cfg.uber; render()")}
+      ${row('Toque automático na Uber', c.uberTouch ? 'Liberado. O app consegue tocar em Aceitar e Recusar.' : 'Libere uma vez para o app tocar na Uber.',
+        c.uberTouch ? `<span class="badge ok">${icon('check', 'i14')} Liberado</span>` : `<button class="btn sm primary" onclick="S.cfg.uberTouch=true; render(); toast('Toque automático liberado')">Liberar</button>`)}
+    </div></section>
+
+    <section class="sec">${secH('99 e Uber juntos')}
+      <div class="card">
+        <div class="dual-q">
+          <div class="dual-q-t">Você está numa corrida de um app e toca uma no outro. O que o Ligeirinho faz?</div>
+          ${!dualActive ? `<div class="note" style="margin-top:10px">${icon('info', 'i16')}<span>Só vale com a 99 e a Uber ligadas, aqui em cima.</span></div>` : ''}
+        </div>
+        <div class="dual-opts">${dualOpts.map(([t, s, tag], i) => {
+          const on = c.dualChoice === i;
+          return `<button class="dual-opt ${on ? 'on' : ''} ${dualActive ? '' : 'dis'}" ${dualActive ? '' : 'disabled'} onclick="setDual(${i})">
+            <span class="radio">${on ? icon('check', 'i14') : ''}</span>
+            <span class="row-main">
+              <span class="dual-opt-h"><span class="dual-opt-t">${t}</span>${tag ? `<span class="badge ok">${tag}</span>` : ''}</span>
+              <span class="row-s">${s}</span>
+            </span>
+          </button>`;
+        }).join('')}</div>
+        <div class="sub-block">${swRow('Encaixar a próxima no fim da corrida', 'Com o passageiro já no carro, o app aceita sozinho a corrida do outro app se ela passar nos seus filtros e couber no tempo.', c.chain, "S.cfg.chain=!S.cfg.chain; render()", !chainAllowed)}</div>
+        ${c.chain ? `
+          <div class="sub-block chain-ex" ${chainAllowed ? '' : 'style="opacity:.5"'}>
+            <div class="chain-ex-k">Como conta o tempo</div>
+            <div class="chain-line"><span class="chain-ic ok">${icon('check', 'i14')}</span><span class="tnum">${leftTxt(okLeft)} para deixar o passageiro e o próximo está a ${okGo} min de lá: ${okLeft + okGo} min. Encaixa.</span></div>
+            <div class="chain-line"><span class="chain-ic bad">${icon('x', 'i14')}</span><span class="tnum">${leftTxt(badLeft)} e o próximo está a 1 min: ${badLeft + 1} min. Não encaixa, vale a escolha de cima.</span></div>
+          </div>
+          ${row('Limite do encaixe', 'O que falta da corrida + a ida até o próximo passageiro.', `<button class="val" ${chainAllowed ? '' : 'disabled'} onclick="editNum('chainMin')">${c.chainMin} min</button>`)}
+        ` : ''}
+        <div class="note-in">${icon('info', 'i16')}<span>A próxima corrida do mesmo app (ex.: a Uber oferecendo outra durante a viagem) segue as regras normais. A trava não soltou? Toque em “1 corrida” no botão flutuante.</span></div>
+      </div></section>
+
+    <section class="sec">${secH('Ações automáticas')}
+      <div class="card">
+        ${swRow('Aceitar sozinho as corridas boas', 'Só vale com a área desenhada no mapa.', c.autoAccept, "S.cfg.autoAccept=!S.cfg.autoAccept; render()")}
+        ${swRow('Recusar sozinho as corridas ruins', null, c.autoReject, "S.cfg.autoReject=!S.cfg.autoReject; render()")}
+        ${swRow('Tocar em “Continuar” sozinho (99)', null, c.autoContinue, "S.cfg.autoContinue=!S.cfg.autoContinue; render()")}
+        ${swRow('Esperar um instante antes de tocar', 'Toque com jeito de gente, não de robô.', c.humanDelay, "S.cfg.humanDelay=!S.cfg.humanDelay; render()")}
+        ${row('Conferir o trânsito a partir de', 'Para as propostas com “Conferir o trânsito” ligado. 0 = todas.', `<button class="val" onclick="editNum('trafficKm')">${dec(c.trafficMinKm)} km</button>`)}
+      </div></section>`;
+}
+
+function blockVisual(includeTheme = true) {
+  const v = S.vis;
+  const sizeDesc = { compact: 'Só o principal e o motivo.', normal: 'Mais métricas, combustível e as duas ruas.', large: 'Tudo, com letras maiores.' }[v.cardSize];
+  return `${includeTheme ? `<section class="sec">${secH('Aparência do app')}
+      <div class="card">${swRow('Modo escuro', 'Grafite, para rodar à noite.', S.dark, 'setDark(!S.dark)')}</div></section>` : ''}
+    <section class="sec">${secH('Botão flutuante')}
+      <div class="card">
+        ${swRow('Botão flutuante', 'Toque: Ligado → Pausa → Desligado. Segure: marcar um erro.', v.bubble, "S.vis.bubble=!S.vis.bubble; render()")}
+        ${v.bubble ? `
+          <div class="row col"><div class="row-t">Tamanho</div><div class="seg">${['Pequeno', 'Médio', 'Grande'].map((l, i) => `<button class="${v.bubbleSize === i ? 'on' : ''}" onclick="S.vis.bubbleSize=${i}; render()">${l}</button>`).join('')}</div></div>
+          <div class="row col"><div class="row-t">Quando mostrar</div><div class="seg"><button class="${!v.bubbleAlways ? 'on' : ''}" onclick="S.vis.bubbleAlways=false; render()">Só na 99 e na Uber</button><button class="${v.bubbleAlways ? 'on' : ''}" onclick="S.vis.bubbleAlways=true; render()">O tempo todo</button></div></div>
+          ${row('Botão OFF fica na tela por', 'Contagem depois de desligar. 0 = some na hora.', `<button class="val" onclick="editNum('offMin')">${v.offMin} min</button>`)}
+        ` : ''}
+      </div></section>
+    <section class="sec">${secH('Card na corrida')}
+      <div class="card">
+        ${swRow('Mostrar o card na corrida', 'Valor, R$/h e o que está errado, por cima da 99 e da Uber.', v.card, "S.vis.card=!S.vis.card; render()")}
+        ${v.card ? `
+          ${row('Card fica na tela por', 'Quando o app já decidiu. Se você decide, fica até a oferta sumir.', `<button class="val" onclick="editNum('cardSec')">${v.cardSec} s</button>`)}
+          <div class="row col"><div class="row-t">Tamanho do card</div>
+            <div class="seg">${[['compact', 'Compacto'], ['normal', 'Normal'], ['large', 'Grande']].map(([k, l]) => `<button class="${v.cardSize === k ? 'on' : ''}" onclick="S.vis.cardSize='${k}'; render()">${l}</button>`).join('')}</div>
+            <div class="row-s">${sizeDesc}</div></div>
+          <div class="row col"><div class="row-t">Cores do card</div>
+            <div class="swatches">${SLOTS.map(s => `<button class="swatch" onclick="openSheet('cardColor',{slot:'${s.k}'})"><span class="sw-box" style="background:${v.colors[s.k]};box-shadow:inset 4px 0 0 ${s.acc};color:${s.acc}">${s.g}</span><span>${s.l}</span></button>`).join('')}</div>
+            <div class="row-s">A cor vira o tom do card. O fundo continua escuro para ler de dia e à noite.</div></div>
+          <div class="card-actions"><div class="btns two">
+            <button class="btn primary" onclick="toast('Mostra a prévia do card por cima da tela')">${icon('eye', 'i18')} Testar o card</button>
+            <button class="btn ghost" onclick="resetCardColors()">Voltar ao padrão</button>
+          </div></div>
+        ` : ''}
+      </div></section>`;
+}
+
+function blockDiagRows() {
+  return `<div class="card">
+    ${swRow('Salvar registros detalhados', null, S.sys.debug, "S.sys.debug=!S.sys.debug; render()")}
+    ${swRow('Raio-X da tela', 'Só se o suporte pedir.', S.sys.xray, "S.sys.xray=!S.sys.xray; render()")}
+    ${swRow('Enviar registros (logs) para ajudar', 'Só na versão instalada fora da Play.', S.sys.sendLogs, "S.sys.sendLogs=!S.sys.sendLogs; render()")}
+    ${row('Guardar no máximo', 'Corridas com foto no histórico.', `<button class="val" onclick="editNum('maxShots')">${S.sys.maxShots} fotos</button>`)}
+    ${row('Registros ao vivo', null, `<div class="btns"><button class="btn sm tonal" onclick="toast('Escolha com quem compartilhar os registros')">Compartilhar</button><button class="btn sm danger" onclick="confirmClearLogs()">Apagar</button></div>`)}
+  </div>`;
+}
+
+function blockAppAndDiag(includeProfile = false) {
+  const m = accountMeta();
+  const miss = S.missingPerms;
+  return `${includeProfile ? `<section class="sec">${secH('Conta')}
+      <div class="card">${navRow('Meu perfil', `<span class="badge ${m.tone}" style="margin-top:3px">${m.badge}</span>`, "goRoute('profile')", `<span class="avatar">${m.initial}</span>`)}</div>
+    </section>` : ''}
+    <section class="sec">${secH('App')}
+      <div class="card">
+        ${navRow('Assistente de permissões', miss ? `Falta ${miss} ajuste` : 'Tudo certo', "toast('Abre o Assistente de permissões')", `<span class="lead-ic ${miss ? 'warn' : ''}">${icon('shield', 'i18')}</span>`, miss ? `<span class="badge warn">Atenção</span>` : '')}
+        ${navRow('Novidades', 'O que mudou na versão 3.39', "toast('Abre a tela de Novidades')", `<span class="lead-ic">${icon('sparkles', 'i18')}</span>`)}
+        ${navRow('Voltar à configuração padrão', 'Propostas e ações automáticas. As zonas não mudam.', "confirmResetDefaults()", `<span class="lead-ic">${icon('refresh', 'i18')}</span>`)}
+      </div></section>
+    <section class="sec">
+      <button class="sec-h toggle" aria-expanded="${S.sys.diagOpen}" onclick="S.sys.diagOpen=!S.sys.diagOpen; render()">
+        <span><span class="sec-t">Diagnóstico</span><span class="sec-sub">Só para o suporte. No dia a dia, não precisa mexer.</span></span>
+        ${icon(S.sys.diagOpen ? 'chevronUp' : 'chevronDown', 'i18 mut')}
+      </button>
+      ${S.sys.diagOpen ? blockDiagRows() : ''}
+    </section>
+    <div class="version tnum">Ligeirinho 3.39 · 99 e Uber</div>`;
+}
+
+/* =====================================================================
+   Cartão do Perfil no topo de Ajustes (usado nas Opções 1, 2 e 3)
+   ===================================================================== */
+function profileHeroCard(style = 'full') {
+  const m = accountMeta();
+  const tint = m.tone === 'bad' ? 'bad-tint' : m.tone === 'warn' ? 'warn-tint' : '';
+  if (style === 'compact') {
+    return `<div class="card ${tint}">
+      <button class="prof-hero" style="padding:12px 16px" onclick="goRoute('profile')">
+        <span class="avatar">${m.initial}</span>
+        <span class="row-main">
+          <span class="prof-hero-n" style="font-size:15px">${esc(m.name)}${m.isAdmin ? '<span class="badge pri">Dono</span>' : ''}</span>
+          <span class="prof-hero-meta" style="margin-top:4px"><span class="badge ${m.tone}">${icon(m.icon, 'i12')} ${esc(m.badge)}</span></span>
+        </span>
+        ${icon('chevronRight', 'i18 mut')}
+      </button>
+    </div>`;
+  }
+  const extraFooter = style === 'quick'
+    ? `<div class="prof-quick">
+        <button onclick="syncNow()">${icon('refresh', 'i16')} Sincronizar</button>
+        <button onclick="openSheet('plans')">${icon('crown', 'i16')} Planos e cupom</button>
+      </div>`
+    : `<div class="prof-strip">
+        <span class="tnum"><b>${vehicleLabel(S.vehicle)} · ${numBr(S.fuel.kmPerL[S.vehicle])} km/${fuelUnit(S.fuel.type)}</b> · ${esc(S.syncTxt)}</span>
+        <span class="pri" style="font-weight:700">Ver perfil</span>
+      </div>`;
+  return `<div class="card ${tint}">
+    <button class="prof-hero" onclick="goRoute('profile')">
+      <span class="avatar md">${m.initial}</span>
+      <span class="row-main">
+        <span class="prof-hero-n">${esc(m.name)}${m.isAdmin ? '<span class="badge pri">Dono</span>' : ''}</span>
+        <span class="prof-hero-mail">${esc(m.email)}</span>
+        <span class="prof-hero-meta"><span class="badge ${m.tone}">${icon(m.icon, 'i12')} ${esc(m.badge)}</span></span>
+      </span>
+      ${icon('chevronRight', 'i18 mut')}
+    </button>
+    ${extraFooter}
+  </div>`;
+}
+
+/* =====================================================================
+   As 4 visões principais de Ajustes (Opção 1, Opção 2, Opção 3 e Atual)
+   ===================================================================== */
+function viewRootOpt1() {
+  const miss = S.missingPerms;
+  return `${bannerHtml()}${pageHdr('Ajustes', 'Conta, filtro e visual')}
+  <div class="pad">
+    ${profileHeroCard('full')}
+
+    <section class="sec">${secH('Filtro e corridas')}
+      <div class="card">
+        ${navRow('Propostas', summaryPropostas(), "goRoute('propostas')", `<span class="lead-ic">${icon('sliders', 'i18')}</span>`)}
+        ${navRow('Combustível e consumo', summaryFuel(), "goRoute('combustivel')", `<span class="lead-ic ok">${icon('fuel', 'i18')}</span>`)}
+        ${navRow('Apps e automático', summaryAppsAuto(), "goRoute('apps')", `<span class="lead-ic inter">${icon('bolt', 'i18')}</span>`)}
+      </div>
+    </section>
+
+    <section class="sec">${secH('Visual e card')}
+      <div class="card">
+        ${swRow('Modo escuro', 'Grafite, para rodar à noite.', S.dark, 'setDark(!S.dark)', false, `<span class="lead-ic mut">${icon('moon', 'i18')}</span>`)}
+        ${navRow('Botão flutuante e card', summaryVisual(), "goRoute('visual')", `<span class="lead-ic">${icon('layers', 'i18')}</span>`)}
+      </div>
+    </section>
+
+    <section class="sec">${secH('App e suporte')}
+      <div class="card">
+        ${navRow('Assistente de permissões', miss ? `Falta ${miss} ajuste para o filtro funcionar` : 'Tudo certo', "toast('Abre o Assistente de permissões')", `<span class="lead-ic ${miss ? 'warn' : 'ok'}">${icon('shield', 'i18')}</span>`, miss ? '<span class="badge warn">Falta 1</span>' : '')}
+        ${navRow('Novidades', 'O que mudou na versão 3.39', "toast('Abre a tela de Novidades')", `<span class="lead-ic">${icon('sparkles', 'i18')}</span>`)}
+        ${navRow('Voltar à configuração padrão', 'Propostas e ações automáticas. As zonas não mudam.', "confirmResetDefaults()", `<span class="lead-ic mut">${icon('refresh', 'i18')}</span>`)}
+        ${navRow('Diagnóstico', 'Registros e raio-x · só para o suporte', "goRoute('diag')", `<span class="lead-ic mut">${icon('info', 'i18')}</span>`)}
+      </div>
+    </section>
+
+    <div class="version tnum">Ligeirinho 3.39 · 99 e Uber</div>
+  </div>`;
+}
+
+function viewRootOpt2() {
+  const subs = [['propostas', 'Propostas'], ['motor', 'Motor'], ['visual', 'Visual'], ['app', 'App']];
+  if (!subs.some(([k]) => k === S.subTab)) S.subTab = 'propostas';
+  const body = {
+    propostas: () => blockPropostas(),
+    motor: () => blockFuel() + blockAppsAndAuto(),
+    visual: () => blockVisual(true),
+    app: () => blockAppAndDiag(false)
+  }[S.subTab]();
+  return `${bannerHtml()}${pageHdr('Ajustes', 'Cada coisa num lugar só')}
+  <div class="pad">
+    ${profileHeroCard('compact')}
+    <div class="seg" role="tablist">${subs.map(([k, l]) => `<button role="tab" aria-selected="${S.subTab === k}" class="${S.subTab === k ? 'on' : ''}" onclick="S.subTab='${k}'; render()">${l}</button>`).join('')}</div>
+    ${body}
+  </div>`;
+}
+
+function viewRootOpt3() {
+  const miss = S.missingPerms;
+  const p = activePreset();
+  return `${bannerHtml()}${pageHdr('Ajustes', 'Conta e preferências')}
+  <div class="pad">
+    ${profileHeroCard('quick')}
+
+    <div class="hub-grid">
+      <button class="hub-tile" onclick="goRoute('propostas')">
+        <span class="hub-tile-top"><span class="lead-ic">${icon('sliders', 'i18')}</span>${icon('chevronRight', 'i16 mut')}</span>
+        <span class="hub-tile-t">Propostas</span>
+        <span class="hub-tile-s tnum">${esc(p.name)} · ${moneyInt(p.minHour)}/h</span>
+      </button>
+      <button class="hub-tile" onclick="goRoute('motor')">
+        <span class="hub-tile-top"><span class="lead-ic inter">${icon('bolt', 'i18')}</span>${icon('chevronRight', 'i16 mut')}</span>
+        <span class="hub-tile-t">Motor e apps</span>
+        <span class="hub-tile-s tnum">${S.cfg.m99 && S.cfg.uber ? '99 e Uber' : S.cfg.m99 ? 'Só 99' : S.cfg.uber ? 'Só Uber' : 'Nenhum app'} · ${numBr(S.fuel.kmPerL[S.vehicle])} km/${fuelUnit(S.fuel.type)}</span>
+      </button>
+      <button class="hub-tile" onclick="goRoute('visual')">
+        <span class="hub-tile-top"><span class="lead-ic ok">${icon('layers', 'i18')}</span>${icon('chevronRight', 'i16 mut')}</span>
+        <span class="hub-tile-t">Visual e card</span>
+        <span class="hub-tile-s">${S.vis.card ? 'Card ' + ({ compact: 'Compacto', normal: 'Normal', large: 'Grande' }[S.vis.cardSize]) : 'Card desligado'} · ${S.vis.cardSec} s</span>
+      </button>
+      <button class="hub-tile ${miss ? 'alert-tile' : ''}" onclick="goRoute('app')">
+        <span class="hub-tile-top"><span class="lead-ic ${miss ? 'warn' : 'mut'}">${icon('shield', 'i18')}</span>${miss ? '<span class="badge warn">Falta 1</span>' : icon('chevronRight', 'i16 mut')}</span>
+        <span class="hub-tile-t">App e suporte</span>
+        <span class="hub-tile-s">${miss ? 'Permissão pendente' : 'Permissões ok · v3.39'}</span>
+      </button>
+    </div>
+
+    <section class="sec">${secH('Acesso rápido')}
+      <div class="card">
+        ${swRow('Modo escuro', 'Grafite, para rodar à noite.', S.dark, 'setDark(!S.dark)', false, `<span class="lead-ic mut">${icon('moon', 'i18')}</span>`)}
+        ${navRow('Combustível', summaryFuel(), "goRoute('combustivel')", `<span class="lead-ic ok">${icon('fuel', 'i18')}</span>`)}
+      </div>
+    </section>
+
+    <div class="version tnum">Ligeirinho 3.39 · 99 e Uber</div>
+  </div>`;
+}
+
+function viewRootAtual() {
+  const subs = [['propostas', 'Propostas'], ['motor', 'Motor'], ['visual', 'Visual'], ['sistema', 'Sistema']];
+  if (!subs.some(([k]) => k === S.subTab)) S.subTab = 'propostas';
+  const body = {
+    propostas: () => blockPropostas(),
+    motor: () => blockFuel() + blockAppsAndAuto(),
+    visual: () => blockVisual(true),
+    sistema: () => blockAppAndDiag(true)
+  }[S.subTab]();
+  return `${bannerHtml()}${pageHdr('Ajustes', 'Cada coisa num lugar só')}
+  <div class="pad">
+    <div class="seg" role="tablist">${subs.map(([k, l]) => `<button role="tab" aria-selected="${S.subTab === k}" class="${S.subTab === k ? 'on' : ''}" onclick="S.subTab='${k}'; render()">${l}</button>`).join('')}</div>
+    ${body}
+  </div>`;
+}
+
+/* =====================================================================
+   Sub-telas e Meu perfil (AccountActivity.kt)
+   ===================================================================== */
+function viewProfile() {
+  const m = accountMeta();
+  return `<div class="view-anim">
+    ${subHdr('Meu perfil', 'Voltar')}
+    <div class="pad">
+      <div class="card">
+        <div class="prof">
+          <span class="avatar lg">${m.initial}</span>
+          <div class="row-main">
+            <div class="prof-n">${esc(m.name)}</div>
+            <div class="row-s">${esc(m.email)}</div>
+            <span class="badge ${m.tone}">${icon(m.icon, 'i14')} ${esc(m.badge)}</span>
+          </div>
+        </div>
+        <div class="stats">
+          <div><span>Veículo</span><b class="tnum">${vehicleLabel(S.vehicle)} · ${numBr(S.fuel.kmPerL[S.vehicle])} km/${fuelUnit(S.fuel.type)}</b></div>
+          <div><span>Áreas</span><b class="tnum">3</b></div>
+          <div><span>Fixos</span><b class="tnum">3</b></div>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <button class="tile" onclick="syncNow()">${icon('refresh', 'i22 pri')}<b>Sincronizar</b><span>${esc(S.syncTxt)}</span></button>
+        <button class="tile" onclick="toast('Compartilha o app com um amigo')">${icon('gift', 'i22 pri')}<b>Indicar</b><span>Mande o app para um amigo</span></button>
+      </div>
+
+      <section class="sec">${secH('Assinatura e acesso')}
+        <div class="card">
+          ${S.accountState === 'expired' ? `<div class="note-in">${icon('alert', 'i16')}<span>Plano vencido. Assine ou use um cupom para continuar.</span></div>` : ''}
+          ${!m.isAdmin ? navRow('Planos e assinatura', m.planSub, "openSheet('plans')", `<span class="lead-ic">${icon('crown', 'i18')}</span>`) : ''}
+          ${navRow('Inserir cupom', 'Ganhe dias extras ou desconto', "openSheet('coupon')", `<span class="lead-ic">${icon('ticket', 'i18')}</span>`)}
+        </div>
+      </section>
+
+      ${m.isAdmin ? `<section class="sec">${secH('Dono')}
+        <div class="card">
+          ${navRow('Painel do dono', 'Usuários, cupons, versões e logs', "toast('Abre o Painel do dono')", `<span class="lead-ic">${icon('shield', 'i18')}</span>`)}
+          ${navRow('Testar telas de novo usuário', 'Prévia do onboarding, login e teste grátis', "toast('Abre prévia das telas de entrada')", `<span class="lead-ic">${icon('eye', 'i18')}</span>`)}
+        </div>
+      </section>` : ''}
+
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn ghost block" onclick="toast('Salva uma cópia e sai da conta')">${icon('logout', 'i18')} Sair da conta</button>
+        <button class="btn text-danger block" onclick="toast(S.accountState==='admin' ? 'Conta de administrador protegida' : 'Pede confirmação em 2 passos para excluir')">Excluir minha conta</button>
+        <button class="version" style="font-weight:700" onclick="toast('Abre o resumo de Privacidade e dados')">Privacidade e dados</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderPhoneContent() {
+  if (S.route === 'profile') return viewProfile();
+  if (S.route === 'propostas') return `<div class="view-anim">${subHdr('Propostas')}<div class="pad">${blockPropostas()}</div></div>`;
+  if (S.route === 'combustivel') return `<div class="view-anim">${subHdr('Combustível')}<div class="pad">${blockFuel()}</div></div>`;
+  if (S.route === 'apps') return `<div class="view-anim">${subHdr('Apps e automático')}<div class="pad">${blockAppsAndAuto()}</div></div>`;
+  if (S.route === 'motor') return `<div class="view-anim">${subHdr('Motor e apps')}<div class="pad">${blockFuel()}${blockAppsAndAuto()}</div></div>`;
+  if (S.route === 'visual') return `<div class="view-anim">${subHdr('Botão e card')}<div class="pad">${blockVisual(S.layout !== 'opt1' && S.layout !== 'opt3')}</div></div>`;
+  if (S.route === 'app') return `<div class="view-anim">${subHdr('App e suporte')}<div class="pad">${blockAppAndDiag(false)}</div></div>`;
+  if (S.route === 'diag') return `<div class="view-anim">${subHdr('Diagnóstico')}<div class="pad">
+    <div class="note">${icon('info', 'i16')}<span>Só para o suporte. No dia a dia, não precisa mexer.</span></div>
+    ${blockDiagRows()}
+  </div></div>`;
+
+  return {
+    opt1: viewRootOpt1,
+    opt2: viewRootOpt2,
+    opt3: viewRootOpt3,
+    atual: viewRootAtual
+  }[S.layout]();
+}
+
+/* =====================================================================
+   Folhas (Bottom sheets) — teclado numérico, proposta, cores, planos, confirmar
+   ===================================================================== */
+const NUM_SPECS = {
+  fuelPrice: () => ({ title: `Preço por ${fuelUnitLong(S.fuel.type)}`, sub: S.fuel.type, prefix: 'R$ ', suffix: '', dec: 2, min: 0.3, max: 20, chips: [5.89, 6.29, 6.49, 6.99], val: S.fuel.price, save: x => { S.fuel.price = x; } }),
+  kmMoto: () => ({ title: 'Consumo da moto', sub: `Quantos km faz com 1 ${fuelUnitLong(S.fuel.type)}`, prefix: '', suffix: ` km/${fuelUnit(S.fuel.type)}`, dec: 1, min: 1, max: 99, chips: [35, 40, 45, 47], val: S.fuel.kmPerL.moto, save: x => { S.fuel.kmPerL.moto = x; } }),
+  kmCarro: () => ({ title: 'Consumo do carro', sub: `Quantos km faz com 1 ${fuelUnitLong(S.fuel.type)}`, prefix: '', suffix: ` km/${fuelUnit(S.fuel.type)}`, dec: 1, min: 1, max: 99, chips: [8, 10, 12, 14], val: S.fuel.kmPerL.carro, save: x => { S.fuel.kmPerL.carro = x; } }),
+  chainMin: () => ({ title: 'Limite do encaixe', sub: 'O que falta da corrida + a ida até o próximo passageiro.', prefix: '', suffix: ' min', dec: 0, min: 1, max: 15, chips: [2, 3, 4, 5], val: S.cfg.chainMin, save: x => { S.cfg.chainMin = Math.round(x); } }),
+  trafficKm: () => ({ title: 'Conferir o trânsito a partir de', sub: '0 = confere todas as corridas.', prefix: '', suffix: ' km', dec: 1, min: 0, max: 50, chips: [0, 2, 4, 6], val: S.cfg.trafficMinKm, save: x => { S.cfg.trafficMinKm = x; } }),
+  offMin: () => ({ title: 'Botão OFF fica na tela por', sub: 'Contagem depois de desligar. 0 = some na hora.', prefix: '', suffix: ' min', dec: 0, min: 0, max: 60, chips: [0, 5, 10, 15], val: S.vis.offMin, save: x => { S.vis.offMin = Math.round(x); } }),
+  cardSec: () => ({ title: 'Card fica na tela por', sub: 'Quando o app já decidiu (aceitando ou recusando).', prefix: '', suffix: ' s', dec: 0, min: 2, max: 30, chips: [3, 5, 7, 10], val: S.vis.cardSec, save: x => { S.vis.cardSec = Math.round(x); } }),
+  maxShots: () => ({ title: 'Guardar no máximo', sub: 'Corridas com foto no histórico (20 a 500).', prefix: '', suffix: ' fotos', dec: 0, min: 20, max: 500, chips: [50, 100, 250, 500], val: S.sys.maxShots, save: x => { S.sys.maxShots = Math.round(x); } })
+};
+
+function fmtSpec(t, x) {
+  return `${t.prefix}${t.dec === 0 ? Math.round(x) : dec(x, t.dec)}${t.suffix}`;
+}
+function editNum(key) {
+  const sp = NUM_SPECS[key]();
+  openSheet('keypad', { ...sp, str: sp.dec === 0 ? String(Math.round(sp.val)) : dec(sp.val, sp.dec), fresh: true });
+}
+function kpParse(t) {
+  if (!t.str) return null;
+  const n = Number(t.str.replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+function kpKey(k) {
+  const t = S.sheets[S.sheets.length - 1];
+  if (k === 'del') { t.str = t.fresh ? '' : t.str.slice(0, -1); t.fresh = false; }
+  else if (k === ',') { if (!t.dec) return; t.str = (t.fresh || !t.str) ? '0,' : (t.str.includes(',') ? t.str : t.str + ','); t.fresh = false; }
+  else {
+    if (t.fresh) { t.str = k; t.fresh = false; }
+    else {
+      const parts = t.str.split(',');
+      if (parts.length > 1 && parts[1].length >= t.dec) return;
+      if (parts.length === 1 && parts[0].length >= 4) return;
+      t.str = (t.str === '0' ? '' : t.str) + k;
+    }
+  }
+  renderSheet();
+}
+function kpChip(val) {
+  const t = S.sheets[S.sheets.length - 1];
+  t.str = t.dec === 0 ? String(Math.round(val)) : dec(val, t.dec);
+  t.fresh = true;
+  renderSheet();
+}
+function kpSave() {
+  const t = S.sheets[S.sheets.length - 1], n = kpParse(t);
+  if (n == null || n < t.min || n > t.max) return;
+  t.save(n);
+  closeSheet();
+  render();
+  toast(`${t.title}: ${fmtSpec(t, n)}`);
+}
+
+const SHEETS = {
+  keypad: t => {
+    const v = kpParse(t), ok = v != null && v >= t.min && v <= t.max;
+    return `<h3>${esc(t.title)}</h3>${t.sub ? `<p class="sub">${esc(t.sub)}</p>` : ''}
+      <div class="kp-display"><span class="kp-aff">${esc(t.prefix.trim())}</span><span class="kp-num">${esc(t.str || '0')}</span><span class="kp-aff">${esc(t.suffix.trim())}</span></div>
+      <div class="kp-hint ${ok || !t.str ? '' : 'bad'}">${ok || !t.str ? `De ${fmtSpec(t, t.min)} a ${fmtSpec(t, t.max)}` : `Use um valor entre ${fmtSpec(t, t.min)} e ${fmtSpec(t, t.max)}`}</div>
+      <div class="chips center">${t.chips.map(c => `<button class="chip ${v != null && Math.abs(v - c) < 0.001 ? 'on' : ''}" onclick="kpChip(${c})">${fmtSpec(t, c)}</button>`).join('')}</div>
+      <div class="kp-grid">${['1','2','3','4','5','6','7','8','9',',','0','del'].map(k =>
+        `<button class="kp-key" ${k === ',' && !t.dec ? 'disabled' : ''} onclick="kpKey('${k}')">${k === 'del' ? icon('backspace', 'i22') : k}</button>`
+      ).join('')}</div>
+      <div class="btns two"><button class="btn ghost" onclick="closeSheet()">Cancelar</button><button class="btn primary" ${ok ? '' : 'disabled'} onclick="kpSave()">Salvar</button></div>`;
+  },
+  presetEditor: t => {
+    const p = S.presets[t.v].find(x => x.id === t.id) || S.presets[t.v][0];
+    const active = S.activePreset[t.v] === p.id;
+    return `<h3>${esc(p.name)}</h3><p class="sub">${vehicleLabel(t.v)} · ${esc(p.tagline || 'Proposta sua')}</p>
+      <div class="grp-t">Valores</div>
+      <div class="card">
+        ${swRow('Ganho mínimo por hora', p.minHourOn ? moneyInt(p.minHour) + '/h' : 'Desligado', p.minHourOn, `togglePresetFlag('${t.v}','${p.id}','minHourOn')`)}
+        ${swRow('Valor mínimo por km', p.minKmOn ? money(p.minKm) + '/km' : 'Desligado', p.minKmOn, `togglePresetFlag('${t.v}','${p.id}','minKmOn')`)}
+        ${swRow('Distância máxima até o embarque', p.pickupOn ? dec(p.pickup) + ' km' : 'Desligado', p.pickupOn, `togglePresetFlag('${t.v}','${p.id}','pickupOn')`)}
+        ${swRow('Nota mínima do passageiro', p.ratingOn ? '★ ' + dec(p.rating, 2) : 'Qualquer nota', p.ratingOn, `togglePresetFlag('${t.v}','${p.id}','ratingOn')`)}
+      </div>
+      <div class="grp-t">Extras da proposta</div>
+      <div class="card">
+        ${swRow('Conferir o trânsito de verdade', null, p.traffic, `togglePresetFlag('${t.v}','${p.id}','traffic')`)}
+        ${swRow('Recusar corridas da Uber com paradas', null, p.noStops, `togglePresetFlag('${t.v}','${p.id}','noStops')`)}
+        ${swRow('Recusar conta nova', null, p.noNewPax, `togglePresetFlag('${t.v}','${p.id}','noNewPax')`)}
+      </div>
+      <div class="btns two" style="margin-top:16px">
+        <button class="btn ghost" onclick="closeSheet()">Fechar</button>
+        <button class="btn primary" ${active ? 'disabled' : ''} onclick="usePreset('${t.v}','${p.id}')">${active ? 'Já está escolhida' : 'Usar esta proposta'}</button>
+      </div>`;
+  },
+  newPreset: t => `<h3>Nova proposta</h3><p class="sub">Para ${vehicleLabel(t.v)}. Começa com os valores da Equilibrado.</p>
+    <div style="margin-top:14px"><label class="lbl">Nome da proposta</label><input class="field" placeholder="Ex.: Madrugada" value="${esc(t.name)}" oninput="S.sheets[S.sheets.length-1].name=this.value"></div>
+    <div class="btns two" style="margin-top:16px"><button class="btn ghost" onclick="closeSheet()">Cancelar</button><button class="btn primary" onclick="createPreset()">Criar</button></div>`,
+  cardColor: t => {
+    const sl = SLOTS.find(s => s.k === t.slot);
+    return `<h3>Cor do card: ${sl.l}</h3><p class="sub">A cor vira o tom do card. O fundo continua escuro para ler no sol e à noite.</p>
+      <div class="color-grid">${COLOR_PRESETS.map(([name, hex]) => {
+        const on = S.vis.colors[t.slot].toLowerCase() === hex.toLowerCase();
+        return `<button class="color-cell" title="${name}" style="background:${hex};border-color:${on ? 'var(--primary)' : 'rgba(255,255,255,.16)'}" onclick="S.vis.colors['${t.slot}']='${hex}'; closeSheet(); render(); toast('Cor de ${sl.l}: ${name}')">${on ? '✓' : ''}</button>`;
+      }).join('')}</div>
+      <button class="btn ghost block" style="margin-top:16px" onclick="closeSheet()">Fechar</button>`;
+  },
+  plans: () => `<h3>Escolha seu plano</h3><p class="sub">Os dois planos mensais do Ligeirinho. Cancele quando quiser.</p>
+    <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">
+      <div class="plan-card feat">
+        <div style="display:flex;justify-content:space-between;align-items:center"><b>Profissional</b><span class="badge pri">Mais completo</span></div>
+        <div class="plan-price tnum">R$ 29,90 <small>/mês</small></div>
+        <div class="row-s" style="margin-top:6px">Trânsito em tempo real, todas as propostas, 99 + Uber e sincronização na conta.</div>
+      </div>
+      <div class="plan-card">
+        <div style="display:flex;justify-content:space-between;align-items:center"><b>Essencial</b><span class="badge mut">Mensal</span></div>
+        <div class="plan-price tnum">R$ 14,90 <small>/mês</small></div>
+        <div class="row-s" style="margin-top:6px">Filtro de áreas no mapa, propostas e histórico completo.</div>
+      </div>
+    </div>
+    <button class="btn ghost block" style="margin-top:14px" onclick="closeSheet()">Fechar</button>`,
+  coupon: () => `<h3>Inserir cupom</h3><p class="sub">Ganhe dias extras ou desconto na sua assinatura.</p>
+    <div style="margin-top:14px"><label class="lbl">Código do cupom</label><input class="field" placeholder="Ex.: LIGEIRINHO7"></div>
+    <div class="btns two" style="margin-top:16px"><button class="btn ghost" onclick="closeSheet()">Cancelar</button><button class="btn primary" onclick="closeSheet(); toast('Cupom verificado!')">Aplicar</button></div>`,
+  confirm: t => `<h3>${esc(t.title)}</h3><p class="sub">${esc(t.msg)}</p>
+    <div class="btns two" style="margin-top:18px"><button class="btn ghost" onclick="closeSheet()">Cancelar</button><button class="btn ${t.danger ? 'danger-fill' : 'primary'}" onclick="confirmOk()">${esc(t.ok)}</button></div>`
+};
+
+/* =====================================================================
+   Ações
+   ===================================================================== */
+function setLayout(id) { S.layout = id; S.route = 'root'; S.sheets = []; render(); }
+function goRoute(r) { S.route = r; S.sheets = []; $('content').scrollTop = 0; render(); }
+function setDark(on) { S.dark = on; render(); }
+function setDual(i) {
+  S.cfg.dualChoice = i;
+  render();
+  toast(['Corrida do outro app: aparece e você decide', 'Corrida do outro app: recusada até você ficar livre', 'Sem trava: o outro app segue normal'][i]);
+}
+function togglePresetFlag(v, id, key) {
+  const p = S.presets[v].find(x => x.id === id);
+  if (p) p[key] = !p[key];
+  render();
+}
+function usePreset(v, id) {
+  S.activePreset[v] = id;
+  const p = S.presets[v].find(x => x.id === id);
+  closeSheet(); render();
+  toast(`${p.name} escolhida para ${vehicleLabel(v)}`);
+}
+function createPreset() {
+  const t = S.sheets[S.sheets.length - 1];
+  const name = (t.name || '').trim();
+  if (!name) { toast('Digite um nome para a proposta'); return; }
+  const id = 'custom_' + Date.now();
+  S.presets[t.v].push(P(id, name, 'star', 'Proposta sua', { custom: true }));
+  closeSheet(); render();
+  toast(`Proposta “${name}” criada`);
+}
+function syncNow() {
+  S.syncTxt = 'Salvando cópia na conta…'; render();
+  setTimeout(() => { S.syncTxt = 'Salvo agora mesmo'; render(); toast('Cópia salva na sua conta'); }, 450);
+}
+function resetCardColors() {
+  const prev = clone(S.vis.colors);
+  S.vis.colors = clone(DEFAULT_COLORS);
+  render();
+  toast('Cores do card no padrão', () => { S.vis.colors = prev; render(); });
+}
+function confirmResetDefaults() {
+  openSheet('confirm', {
+    title: 'Voltar à configuração padrão?',
+    msg: 'As propostas voltam aos valores padrão, com a Equilibrado ativa, e as ações automáticas e a trava da 99 e Uber também. Zonas, ruas, combustível, segurança e aparência não mudam.',
+    ok: 'Voltar ao padrão', danger: false,
+    onOk: () => {
+      const prevP = clone(S.presets), prevA = clone(S.activePreset), prevC = clone(S.cfg);
+      S.presets = clone(DEFAULT_PRESETS);
+      S.activePreset = { moto: 'equilibrado', carro: 'equilibrado' };
+      S.cfg = { ...S.cfg, dualChoice: 0, chain: true, chainMin: 3, autoAccept: true, autoReject: true, autoContinue: true, humanDelay: true, trafficMinKm: 4.0 };
+      render();
+      toast('Configuração padrão ativa', () => { S.presets = prevP; S.activePreset = prevA; S.cfg = prevC; render(); });
+    }
+  });
+}
+function confirmClearLogs() {
+  openSheet('confirm', {
+    title: 'Apagar os registros?',
+    msg: 'O suporte não vai conseguir ver o que aconteceu antes de agora.',
+    ok: 'Apagar', danger: true,
+    onOk: () => toast('Registros apagados')
+  });
+}
+
+function openSheet(type, data = {}) { S.sheets.push({ type, ...data }); S.sheetAnim = true; renderSheet(); }
+function closeSheet() { S.sheets.pop(); S.sheetAnim = false; renderSheet(); }
+function confirmOk() { const fn = S.sheets[S.sheets.length - 1]?.onOk; closeSheet(); if (fn) fn(); }
+
+let toastTimer = null, toastUndo = null;
+function toast(msg, undo = null) {
+  clearTimeout(toastTimer); toastUndo = undo;
+  $('toastHost').innerHTML = `<div class="toast"><span>${esc(msg)}</span>${undo ? `<button onclick="runUndo()">Desfazer</button>` : ''}</div>`;
+  toastTimer = setTimeout(() => { $('toastHost').innerHTML = ''; }, undo ? 5500 : 2800);
+}
+function runUndo() { const fn = toastUndo; toastUndo = null; $('toastHost').innerHTML = ''; if (fn) fn(); }
+
+/* =====================================================================
+   Painel explicativo da direita + barra de controles
+   ===================================================================== */
+const LAYOUT_INFO = {
+  opt1: {
+    tag: 'Recomendada · melhor organização geral',
+    tagCls: 'ok',
+    title: 'Opção 1 — Cartão do Perfil no topo + Hub com resumos vivos',
+    lead: 'Padrão clássico de configurações no celular (estilo iOS/Nubank), adaptado 100% às peças do V7Kit. O Perfil vira o primeiro elemento ao abrir Ajustes e cada categoria já mostra como está configurada.',
+    bullets: [
+      '<b>Perfil em 1 toque:</b> avatar, nome, e-mail, selo do plano e resumo de veículo/sync no topo — impossível não ver. Quando o teste está acabando ou o plano vence, o próprio cartão destaca.',
+      '<b>Acaba o paredão de “Motor”:</b> com o novo “99 e Uber juntos” do V8, Motor ficou bem comprido. Aqui <b>Combustível e consumo</b> ganha linha própria (com preço e km/L visíveis sem abrir) e <b>Apps e automático</b> fica bem mais leve.',
+      '<b>Modo escuro em 1 toque:</b> chave direta na lista de Ajustes — o motorista não precisa abrir outra sub-tela quando anoitece.',
+      '<b>Fim das 4 abas apertadas:</b> na fonte Comfortaa (que é mais larga), 4 abas lado a lado ficam apertadas em telas de 360 dp. A lista respira muito melhor.',
+      '<b>Diagnóstico continua fora do caminho:</b> fica lá embaixo em “App e suporte” e só abre para quem tocar.'
+    ],
+    quick: [
+      { l: 'Voltar para o Hub', fn: "goRoute('root')", pri: true },
+      { l: 'Abrir Meu perfil', fn: "goRoute('profile')" },
+      { l: 'Ver Combustível', fn: "goRoute('combustivel')" },
+      { l: 'Ver 99 e Uber (V8)', fn: "goRoute('apps')" }
+    ]
+  },
+  opt2: {
+    tag: 'Menor mudança no código',
+    tagCls: '',
+    title: 'Opção 2 — Perfil fixo acima das abas (Propostas · Motor · Visual · App)',
+    lead: 'Mantém exatamente a navegação em abas que você já construiu no V7Ajustes.kt, mas tira o Meu perfil de dentro de Sistema e fixa um cartão compacto dele no topo.',
+    bullets: [
+      '<b>Perfil sempre visível:</b> o cartão compacto aparece logo acima da barra de abas, não importa se você está em Propostas, Motor, Visual ou App.',
+      '<b>“Sistema” vira “App”:</b> nome mais curto (encaixa melhor na Comfortaa) e mais honesto, já que a Conta saiu de lá.',
+      '<b>Zero mudança de navegação:</b> não precisa entrar e voltar de sub-telas; continua tudo direto nas 4 abas.',
+      '<b>Ponto de atenção:</b> a aba <b>Motor</b> continua bem longa para rolar (Combustível + Apps + 99 e Uber + Ações automáticas juntos) e o Modo escuro ainda fica 2 toques adentro.'
+    ],
+    quick: [
+      { l: 'Ver topo de Ajustes', fn: "goRoute('root'); S.subTab='propostas'; render()", pri: true },
+      { l: 'Abrir Meu perfil', fn: "goRoute('profile')" },
+      { l: 'Ver aba App', fn: "goRoute('root'); S.subTab='app'; render()" },
+      { l: 'Ver aba Motor', fn: "goRoute('root'); S.subTab='motor'; render()" }
+    ]
+  },
+  opt3: {
+    tag: 'Toque grande para usar no suporte',
+    tagCls: '',
+    title: 'Opção 3 — Perfil com ações rápidas + Grade 2×2 de cartões',
+    lead: 'Usa a mesma linguagem tátil da grade de Propostas da aba Operar: 4 cartões grandes fáceis de acertar o dedo, com atalhos rápidos de Modo escuro e Combustível logo abaixo.',
+    bullets: [
+      '<b>Perfil com atalho de Sincronizar e Planos:</b> resolve o mais comum sem nem precisar abrir a tela inteira (e tocar no nome abre o Meu perfil completo).',
+      '<b>Alvos grandes (2×2):</b> Propostas, Motor e apps, Visual e card, App e suporte — cada cartão mostra o estado atual e acende em âmbar se faltar permissão.',
+      '<b>Acesso rápido abaixo:</b> Modo escuro em 1 toque e Combustível direto sem precisar procurar dentro de Motor.',
+      '<b>Ponto de atenção:</b> cada cartão cabe menos texto de resumo do que uma linha inteira do Hub (Opção 1).'
+    ],
+    quick: [
+      { l: 'Ver grade 2×2', fn: "goRoute('root')", pri: true },
+      { l: 'Abrir Meu perfil', fn: "goRoute('profile')" },
+      { l: 'Simular falta de permissão', fn: "S.missingPerms=1; goRoute('root')" }
+    ]
+  },
+  atual: {
+    tag: 'Como está hoje na 3.39',
+    tagCls: 'warn',
+    title: 'Atual (V7/V8) — Perfil dentro da 4ª aba “Sistema”',
+    lead: 'É o layout atual de V7Ajustes.kt. Repare que ao abrir Ajustes o motorista vê apenas Propostas — para chegar ao Perfil precisa lembrar de tocar em “Sistema” (4ª aba) e depois em “Meu perfil”.',
+    bullets: [
+      '<b>Onde o Perfil fica escondido:</b> Ajustes → Sistema → Meu perfil (3 toques, dentro de uma aba com nome técnico).',
+      '<b>Mistura de assuntos em Sistema:</b> junta Conta/Plano (que todo mundo usa) com Diagnóstico/Raio-X (que só o suporte usa).',
+      '<b>Motor cresceu bastante no V8:</b> com o ótimo redesenho do “99 e Uber juntos”, a aba Motor ficou com 4 seções grandes empilhadas.'
+    ],
+    quick: [
+      { l: 'Ver aba Sistema (onde está o Perfil)', fn: "goRoute('root'); S.subTab='sistema'; render()", pri: true },
+      { l: 'Comparar com Opção 1 (Hub)', fn: "setLayout('opt1')" }
+    ]
+  }
+};
+
+function renderControls() {
+  const btn = (l, on, onclick, extra = '') => `<button class="ctl ${on ? 'on' : ''} ${extra}" onclick="${onclick}">${l}</button>`;
+  $('controls').innerHTML = `
+    <div class="ctl-row">
+      <span class="ctl-label">Organização</span>
+      ${btn('Opção 1 · Hub limpo <span class="pill-mini">Rec.</span>', S.layout === 'opt1', "setLayout('opt1')", 'rec')}
+      ${btn('Opção 2 · Perfil fixo + abas', S.layout === 'opt2', "setLayout('opt2')")}
+      ${btn('Opção 3 · Perfil + grade 2×2', S.layout === 'opt3', "setLayout('opt3')")}
+      ${btn('Atual (hoje na 3.39)', S.layout === 'atual', "setLayout('atual')")}
+    </div>
+    <div class="ctl-row">
+      <span class="ctl-label">Tema e cenário</span>
+      ${btn('Claro (dia)', !S.dark, 'setDark(false)')}
+      ${btn('Escuro (noite)', S.dark, 'setDark(true)')}
+      <span style="width:8px"></span>
+      ${btn('Plano ativo', S.accountState === 'monthly', "S.accountState='monthly'; render()")}
+      ${btn('Teste (2 dias)', S.accountState === 'trial2', "S.accountState='trial2'; render()")}
+      ${btn('Plano vencido', S.accountState === 'expired', "S.accountState='expired'; render()")}
+      ${btn('Conta dono', S.accountState === 'admin', "S.accountState='admin'; render()")}
+      <span style="width:8px"></span>
+      ${btn(S.missingPerms ? 'Permissões: falta 1' : 'Permissões: tudo certo', S.missingPerms > 0, "S.missingPerms=S.missingPerms?0:1; render()")}
+    </div>`;
+}
+
+function renderSide() {
+  const info = LAYOUT_INFO[S.layout];
+  $('sideCol').innerHTML = `
+    <section class="panel ${S.layout === 'atual' ? 'warn-panel' : 'highlight'}">
+      <span class="panel-tag ${info.tagCls}">${info.tag}</span>
+      <h2>${info.title}</h2>
+      <p class="lead">${info.lead}</p>
+      <ul>${info.bullets.map(b => `<li>${b}</li>`).join('')}</ul>
+      <div class="quick-bar">${info.quick.map(q => `<button class="qbtn ${q.pri ? 'pri' : ''}" onclick="${q.fn}">${q.l}</button>`).join('')}</div>
+    </section>
+
+    <section class="panel">
+      <h2>Comparação rápida</h2>
+      <p class="lead">Todas as opções mantêm as mesmas 4 abas embaixo (<b>Operar · Zonas · Ganhos · Ajustes</b>), sem mexer em nenhuma regra do filtro e usando só os componentes que já existem no <code>V7Kit.kt</code>.</p>
+      <div class="cmp-wrap">
+        <table class="cmp">
+          <thead>
+            <tr><th>Critério</th><th>Atual</th><th>Opção 1 (Hub)</th><th>Opção 2 (Fixo)</th><th>Opção 3 (2×2)</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Acesso ao Perfil</td>
+              <td><span class="tag-s bad">Escondido (Sistema)</span></td>
+              <td><span class="tag-s ok">Destaque no topo</span></td>
+              <td><span class="tag-s ok">Fixo no topo</span></td>
+              <td><span class="tag-s ok">Topo + atalhos</span></td>
+            </tr>
+            <tr>
+              <td>Tamanho da tela “Motor”</td>
+              <td><span class="tag-s warn">Muito longa</span></td>
+              <td><span class="tag-s ok">Dividida (limpa)</span></td>
+              <td><span class="tag-s warn">Continua longa</span></td>
+              <td><span class="tag-s pri">Combustível fora</span></td>
+            </tr>
+            <tr>
+              <td>Modo escuro</td>
+              <td>Ajustes › Visual</td>
+              <td><span class="tag-s ok">1 toque direto</span></td>
+              <td>Ajustes › Visual</td>
+              <td><span class="tag-s ok">1 toque direto</span></td>
+            </tr>
+            <tr>
+              <td>Leitura na Comfortaa</td>
+              <td>4 abas apertadas</td>
+              <td><span class="tag-s ok">Linhas largas</span></td>
+              <td>4 abas (mais curtas)</td>
+              <td><span class="tag-s ok">Cartões grandes</span></td>
+            </tr>
+            <tr>
+              <td>Esforço em <code>V7Ajustes.kt</code></td>
+              <td>—</td>
+              <td>Médio (1 arquivo)</td>
+              <td><span class="tag-s ok">Mínimo (~20 linhas)</span></td>
+              <td>Médio (1 arquivo)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Observação sobre o restante do app</h2>
+      <div class="notes-grid">
+        <div class="note-card">
+          <h3>Por que deixar o Perfil em Ajustes (e não no topo de Operar)?</h3>
+          <p>O topo de <b>Operar</b> hoje está super equilibrado (logo <i>ligeirinho</i> à esquerda + pílula de veículo à direita). Colocar mais um botão lá apertaria em telas de 360 dp. Com o Perfil no topo de <b>Ajustes</b>, ele fica sempre a 1 aba de distância sem poluir a tela de dirigir.</p>
+        </div>
+        <div class="note-card">
+          <h3>Atalhos que já existem no app continuam iguais</h3>
+          <p>Em <b>Operar</b>, “Gerenciar” continua abrindo direto em <i>Propostas</i>, e a barra de ações automáticas abre direto em <i>Apps e automático</i> (com botão <b>← Ajustes</b> no topo). O motorista nem percebe degrau extra.</p>
+        </div>
+      </div>
+    </section>`;
+}
+
+function renderNav() {
+  const tabs = [['operar', 'Operar', 'bolt'], ['zonas', 'Zonas', 'map'], ['ganhos', 'Ganhos', 'wallet'], ['ajustes', 'Ajustes', 'gear']];
+  $('nav').innerHTML = tabs.map(([id, l, ic]) =>
+    `<button class="${id === 'ajustes' ? 'on' : ''}" onclick="${id === 'ajustes' ? "goRoute('root')" : `toast('Este esboço foca na aba Ajustes e no Meu perfil')`}">${icon(ic, 'i22')}<span>${l}</span></button>`
+  ).join('');
+}
+
+function renderSheet() {
+  const host = $('sheetHost');
+  if (!S.sheets.length) { host.innerHTML = ''; return; }
+  const top = S.sheets[S.sheets.length - 1];
+  host.innerHTML = `<div class="scrim" onclick="if(event.target===this) closeSheet()">
+    <div class="sheet ${S.sheetAnim ? 'enter' : ''}"><div class="handle"></div>${SHEETS[top.type](top)}</div>
+  </div>`;
+  S.sheetAnim = false;
+}
+
+function render() {
+  $('screen').className = 'screen ' + (S.dark ? 't-dark' : 't-light');
+  $('content').innerHTML = renderPhoneContent();
+  renderNav();
+  renderControls();
+  renderSide();
+  renderSheet();
+}
+
+render();
+</script>
+</body>
+</html>

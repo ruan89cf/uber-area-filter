@@ -34,8 +34,8 @@ object SyncManager {
     private const val STATE_PREFS = "sincronizacao"
     private const val SETTINGS_KEY = "settings_json"
 
-    /** O que forma "as zonas": areas do mapa, ruas conhecidas e lugares perigosos. */
-    private val ZONE_KEYS = listOf("map_zones_json", "polygon_points", "zone_street_index_json", "trusted_streets", "blocked_places_json")
+    /** O que forma "as zonas": areas do mapa, ruas conhecidas, locais aprendidos e lugares perigosos. */
+    private val ZONE_KEYS = listOf("map_zones_json", "polygon_points", "zone_street_index_json", "trusted_streets", "blocked_places_json", "learned_places_json")
     /** Historico de corridas (alem do banco de ganhos). */
     private val HISTORY_KEYS = listOf("ride_history_json", "favorite_rides_json")
 
@@ -76,6 +76,12 @@ object SyncManager {
 
     fun clearSyncState(context: Context) {
         state(context.applicationContext).edit { clear() }
+    }
+
+    /** Horario (ms) da ultima copia enviada com sucesso para a conta; 0 se nunca enviou neste celular. */
+    fun lastSyncAt(context: Context): Long {
+        val st = state(context.applicationContext)
+        return maxOf(st.getLong("zones_at", 0L), st.getLong("earn_at", 0L))
     }
 
     // ------------------------------------------------------------------ envio
@@ -181,7 +187,8 @@ object SyncManager {
     /** Registro atual (a cada 2 h, se mudou) e o arquivo anterior quando o registro vira (uma vez). */
     private fun uploadLogs(context: Context, force: Boolean): Boolean {
         if (com.ligeirinho.filtrocorridas.BuildConfig.IS_PLAY) return false
-        if (!force && !isLogsSyncEnabled(context)) return false
+        // Respeita sempre a escolha do motorista (inclusive em sincronizacao manual/saida da conta)
+        if (!isLogsSyncEnabled(context)) return false
         val dir = context.getExternalFilesDir(null) ?: context.filesDir
         val st = state(context)
         val now = System.currentTimeMillis()
@@ -217,7 +224,10 @@ object SyncManager {
     /** Pede o link ao servidor, envia o arquivo e avisa que chegou. */
     private fun upload(context: Context, kind: String, name: String, data: ByteArray, meta: String): Boolean {
         val session = AccountGate.session(context) ?: return false
-        val ask = ServerApi.post("/v1/sync/upload", AccountGate.baseBody(context).put("session", session).put("kind", kind).put("name", name))
+        val ask = ServerApi.post(
+            "/v1/sync/upload",
+            AccountGate.baseBody(context).put("session", session).put("kind", kind).put("name", name).put("size", data.size)
+        )
         val url = ask.json?.optString("url").orEmpty()
         val key = ask.json?.optString("key").orEmpty()
         if (!ask.ok || url.isBlank()) return false
@@ -287,7 +297,7 @@ object SyncManager {
                     val tmp = File(app.cacheDir, "volta-ganhos.db")
                     runCatching {
                         tmp.writeBytes(android.util.Base64.decode(json.getString("db"), android.util.Base64.NO_WRAP))
-                        val n = store.importFrom(tmp)
+                        val n = store.importFrom(tmp, onlyIfEmpty = true)
                         if (n > 0) back += "$n lançamentos de ganhos"
                     }.logFailure("sync:ganhos", "Recuperar os ganhos da conta", app)
                     tmp.delete()

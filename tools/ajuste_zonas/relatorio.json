@@ -1,0 +1,411 @@
+{
+ "lat0": -22.81594656188862,
+ "lng0": -43.27717288588335,
+ "report": {
+  "Zona 1": {
+   "ruas": [
+    "Avenida Brasil",
+    "Avenida Lobo Junior",
+    "Avenida Londres",
+    "Rua Aguiar Moreira",
+    "Rua Andre Pinto",
+    "Rua Belisario Pena",
+    "Rua Camponesa",
+    "Rua Cardoso de Morais",
+    "Rua Cascais",
+    "Rua Cuba",
+    "Rua Delfina Enes",
+    "Rua Dona Isabel",
+    "Rua Doutor Alfredo Barcelos",
+    "Rua Isabel",
+    "Rua Leopoldina Rego",
+    "Rua Mage",
+    "Rua Nicaragua",
+    "Rua Nossa Senhora das Gracas",
+    "Rua Pereira Landim",
+    "Rua Pesqueira",
+    "Rua Silva Sousa",
+    "Rua Tambau",
+    "Rua Tiboim",
+    "Rua Viuva Garcia"
+   ],
+   "motivos": {
+    "Avenida Brasil": [
+     "segue a borda"
+    ],
+    "Avenida Lobo Junior": [
+     "pontinha fora"
+    ],
+    "Avenida Londres": [
+     "pontinha fora"
+    ],
+    "Rua Aguiar Moreira": [
+     "pontinha fora"
+    ],
+    "Rua Andre Pinto": [
+     "pontinha fora"
+    ],
+    "Rua Belisario Pena": [
+     "pontinha fora"
+    ],
+    "Rua Camponesa": [
+     "pontinha fora"
+    ],
+    "Rua Cardoso de Morais": [
+     "pontinha fora",
+     "segue a borda"
+    ],
+    "Rua Cascais": [
+     "pontinha fora"
+    ],
+    "Rua Cuba": [
+     "pontinha fora"
+    ],
+    "Rua Delfina Enes": [
+     "pontinha fora"
+    ],
+    "Rua Dona Isabel": [
+     "segue a borda"
+    ],
+    "Rua Doutor Alfredo Barcelos": [
+     "pontinha fora"
+    ],
+    "Rua Isabel": [
+     "pontinha fora"
+    ],
+    "Rua Leopoldina Rego": [
+     "segue a borda"
+    ],
+    "Rua Mage": [
+     "segue a borda"
+    ],
+    "Rua Nicaragua": [
+     "segue a borda"
+    ],
+    "Rua Nossa Senhora das Gracas": [
+     "pontinha fora"
+    ],
+    "Rua Pereira Landim": [
+     "pontinha fora"
+    ],
+    "Rua Pesqueira": [
+     "pontinha fora",
+     "segue a borda"
+    ],
+    "Rua Silva Sousa": [
+     "pontinha fora"
+    ],
+    "Rua Tambau": [
+     "pontinha fora"
+    ],
+    "Rua Tiboim": [
+     "segue a borda"
+    ],
+    "Rua Viuva Garcia": [
+     "pontinha fora"
+    ]
+   },
+   "enderecos": 438,
+   "area_km2_antes": 7.525,
+   "area_km2_depois": 7.71,
+   "cresceu_%": 2.5,
+   "area_perdida_m2": 0.0,
+   "pontos_antes": 40,
+   "pontos_depois": 131
+  },
+  "Zona 2": {
+   "ruas": [
+    "Rua Euclides Faria",
+    "Rua Joel Nunes",
+    "Rua Leopoldina Rego",
+    "Rua Paranapanema",
+    "Rua Paranhos",
+    "Rua Professor Lace",
+    "Rua Sebastiao de Carvalho",
+    "Rua Tenente Pimentel",
+    "Travessa Loreto"
+   ],
+   "motivos": {
+    "Rua Euclides Faria": [
+     "pontinha fora"
+    ],
+    "Rua Joel Nunes": [
+     "segue a borda"
+    ],
+    "Rua Leopoldina Rego": [
+     "segue a borda"
+    ],
+    "Rua Paranapanema": [
+     "pontinha fora"
+    ],
+    "Rua Paranhos": [
+     "segue a borda"
+    ],
+    "Rua Professor Lace": [
+     "segue a borda"
+    ],
+    "Rua Sebastiao de Carvalho": [
+     "segue a borda"
+    ],
+    "Rua Tenente Pimentel": [
+     "pontinha fora",
+     "segue a borda"
+    ],
+    "Travessa Loreto": [
+     "segue a borda"
+    ]
+   },
+   "enderecos": 332,
+   "area_km2_antes": 1.063,
+   "area_km2_depois": 1.242,
+   "cresceu_%": 16.8,
+   "area_perdida_m2": 0.0,
+   "pontos_antes": 13,
+   "pontos_depois": 70
+  },
+  "Zona 3": {
+   "ruas": [
+    "Rua da Cevada",
+    "Rua da Soja",
+    "Rua do Arroz",
+    "Rua do Milho",
+    "Rua do Trigo"
+   ],
+   "motivos": {
+    "Rua da Cevada": [
+     "pontinha fora"
+    ],
+    "Rua da Soja": [
+     "pontinha fora"
+    ],
+    "Rua do Arroz": [
+     "pontinha fora"
+    ],
+    "Rua do Milho": [
+     "pontinha fora"
+    ],
+    "Rua do Trigo": [
+     "pontinha fora"
+    ]
+   },
+   "enderecos": 20,
+   "area_km2_antes": 0.871,
+   "area_km2_depois": 0.906,
+   "cresceu_%": 4.1,
+   "area_perdida_m2": 0.0,
+   "pontos_antes": 9,
+   "pontos_depois": 15
+  },
+  "Zona 4": {
+   "ruas": [
+    "Avenida Doutor Juscelino Kubitschek de Oliveira",
+    "Avenida General Rondom",
+    "Avenida General Rondon",
+    "Avenida Marechal Deodoro",
+    "Avenida Visconde de Cairu",
+    "Avenida Xavier Pinheiro",
+    "Rua Alberto Torres",
+    "Rua Alex Lundgren",
+    "Rua Almeida Nogueira",
+    "Rua Bage",
+    "Rua Capitao Damasceno",
+    "Rua Castro Alves",
+    "Rua Chico Mendes",
+    "Rua Cosme Velho",
+    "Rua Deputado Ampliato Cabral",
+    "Rua Florencio Lima",
+    "Rua Grajau",
+    "Rua Herman Lundgren",
+    "Rua Iridio",
+    "Rua Itatinga",
+    "Rua Juscelino Kubitschek de Oliveira",
+    "Rua Lauro Aragao",
+    "Rua Olegario Mariano",
+    "Rua Prefeito Braulino de Mattos Reis",
+    "Rua Prefeito Jose Carlos Lacerda",
+    "Rua Sao Vicente",
+    "Rua Tocantins",
+    "Rua Topazios",
+    "Rua Tuiuti",
+    "Rua Vereador Oscar Dias Oliveirllla",
+    "Rua do Chumbo",
+    "Rua do Ouro",
+    "Travessa Brasil",
+    "Travessa Flamengo",
+    "Travessa Padre Cicero"
+   ],
+   "motivos": {
+    "Avenida Doutor Juscelino Kubitschek de Oliveira": [
+     "pontinha fora",
+     "segue a borda"
+    ],
+    "Avenida General Rondom": [
+     "segue a borda"
+    ],
+    "Avenida General Rondon": [
+     "segue a borda"
+    ],
+    "Avenida Marechal Deodoro": [
+     "pontinha fora"
+    ],
+    "Avenida Visconde de Cairu": [
+     "pontinha fora"
+    ],
+    "Avenida Xavier Pinheiro": [
+     "pontinha fora"
+    ],
+    "Rua Alberto Torres": [
+     "pontinha fora"
+    ],
+    "Rua Alex Lundgren": [
+     "segue a borda"
+    ],
+    "Rua Almeida Nogueira": [
+     "pontinha fora"
+    ],
+    "Rua Bage": [
+     "pontinha fora"
+    ],
+    "Rua Capitao Damasceno": [
+     "segue a borda"
+    ],
+    "Rua Castro Alves": [
+     "pontinha fora"
+    ],
+    "Rua Chico Mendes": [
+     "pontinha fora"
+    ],
+    "Rua Cosme Velho": [
+     "segue a borda"
+    ],
+    "Rua Deputado Ampliato Cabral": [
+     "pontinha fora"
+    ],
+    "Rua Florencio Lima": [
+     "pontinha fora"
+    ],
+    "Rua Grajau": [
+     "segue a borda"
+    ],
+    "Rua Herman Lundgren": [
+     "pontinha fora"
+    ],
+    "Rua Iridio": [
+     "pontinha fora"
+    ],
+    "Rua Itatinga": [
+     "pontinha fora"
+    ],
+    "Rua Juscelino Kubitschek de Oliveira": [
+     "segue a borda"
+    ],
+    "Rua Lauro Aragao": [
+     "pontinha fora"
+    ],
+    "Rua Olegario Mariano": [
+     "pontinha fora"
+    ],
+    "Rua Prefeito Braulino de Mattos Reis": [
+     "segue a borda"
+    ],
+    "Rua Prefeito Jose Carlos Lacerda": [
+     "pontinha fora"
+    ],
+    "Rua Sao Vicente": [
+     "pontinha fora"
+    ],
+    "Rua Tocantins": [
+     "segue a borda"
+    ],
+    "Rua Topazios": [
+     "pontinha fora"
+    ],
+    "Rua Tuiuti": [
+     "pontinha fora"
+    ],
+    "Rua Vereador Oscar Dias Oliveirllla": [
+     "pontinha fora"
+    ],
+    "Rua do Chumbo": [
+     "pontinha fora"
+    ],
+    "Rua do Ouro": [
+     "pontinha fora"
+    ],
+    "Travessa Brasil": [
+     "pontinha fora"
+    ],
+    "Travessa Flamengo": [
+     "pontinha fora"
+    ],
+    "Travessa Padre Cicero": [
+     "pontinha fora"
+    ]
+   },
+   "enderecos": 292,
+   "area_km2_antes": 9.697,
+   "area_km2_depois": 10.027,
+   "cresceu_%": 3.4,
+   "area_perdida_m2": 0.0,
+   "pontos_antes": 28,
+   "pontos_depois": 145
+  },
+  "Zona 5": {
+   "ruas": [
+    "Avenida Monte Castelo",
+    "Praca Jose Bonifacio",
+    "Rua Mangaba"
+   ],
+   "motivos": {
+    "Avenida Monte Castelo": [
+     "pontinha fora"
+    ],
+    "Praca Jose Bonifacio": [
+     "pontinha fora"
+    ],
+    "Rua Mangaba": [
+     "pontinha fora"
+    ]
+   },
+   "enderecos": 3,
+   "area_km2_antes": 1.976,
+   "area_km2_depois": 2.009,
+   "cresceu_%": 1.7,
+   "area_perdida_m2": 0.0,
+   "pontos_antes": 10,
+   "pontos_depois": 23
+  },
+  "Zona 6": {
+   "ruas": [],
+   "obs": "círculo: mantido como está",
+   "area_km2_antes": 0.071,
+   "area_km2_depois": 0.071,
+   "cresceu_%": 0.0,
+   "area_perdida_m2": 0.0,
+   "pontos_antes": 0,
+   "pontos_depois": 0
+  }
+ },
+ "ganho_por_bairro": {
+  "Olaria": 192,
+  "Ramos": 109,
+  "Laureano": 96,
+  "Penha": 91,
+  "Doutor Laureano": 78,
+  "Centro": 66,
+  "Vila Leopoldina": 51,
+  "Bonsucesso": 46,
+  "Penha Circular": 43,
+  "Jardim Gramacho": 36,
+  "Parque Duque": 25,
+  "Vila Sarapui": 20,
+  "Bras de Pina": 17,
+  "Gramacho": 16,
+  "Dr Laureano": 15,
+  "General Rondon": 10,
+  "Vila Sao Luiz": 8,
+  "Jardim Vinte e Cinco de Agosto": 5,
+  "Rio de Janeiro": 3,
+  "Parque Beira Mar": 1
+ }
+}

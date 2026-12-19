@@ -21,7 +21,8 @@ class DriverPresetsTest {
 
     @Test
     fun motoAndCarroDefaultsHaveCalibratedConsumptionAndTargets() {
-        assertEquals(35.0, VehicleProfile.MOTO.defaultKmPerL, 0.01)
+        // Consumo da moto do dono (configuracao padrao de 30/11/2026)
+        assertEquals(47.0, VehicleProfile.MOTO.defaultKmPerL, 0.01)
         assertEquals(10.0, VehicleProfile.CARRO.defaultKmPerL, 0.01)
 
         val moto = PresetDefaults.defaultModePresets(VehicleProfile.MOTO)
@@ -34,6 +35,49 @@ class DriverPresetsTest {
         assertEquals(30.0, motoEq.minHourlyRate, 0.01)
         assertEquals(48.0, carroEq.minHourlyRate, 0.01)
         assertTrue(carroEq.minPricePerKm > motoEq.minPricePerKm)
+    }
+
+    /** Configuracao padrao (30/11/2026): as propostas de moto de fabrica sao as do app do dono. */
+    @Test
+    fun propostasDeMotoDeFabricaSaoAsDoDono() {
+        val moto = PresetDefaults.defaultModePresets(VehicleProfile.MOTO).associateBy { it.id }
+        val eq = moto.getValue("equilibrado")
+        assertEquals(30.0, eq.minHourlyRate, 0.001)
+        assertTrue(eq.useNetHourlyRate)
+        assertEquals(1.30, eq.minPricePerKm, 0.001)
+        assertEquals(2.0, eq.maxPickupDistanceKm, 0.001)
+        assertFalse(eq.filterByTotalDistEnabled)
+        assertFalse(eq.filterByMinPriceEnabled)
+        assertEquals(4.80, eq.minRating, 0.001)
+        assertFalse(eq.rejectNewPassenger)
+        assertTrue(eq.trafficCheckEnabled)
+        assertTrue(eq.rejectUberMultiStopRides)
+        assertTrue(eq.uberCustomHourlyEnabled && eq.negociaHourlyEnabled)
+        assertEquals(30.0, eq.uberMinHourlyRate, 0.001)
+        assertEquals(30.0, eq.negociaMinHourlyRate, 0.001)
+
+        val fluxo = moto.getValue("giro_rapido")
+        assertEquals(25.0, fluxo.minHourlyRate, 0.001)
+        assertEquals(1.10, fluxo.minPricePerKm, 0.001)
+        assertEquals(20.0, fluxo.maxTotalDistanceKm, 0.001)
+        assertEquals(5.0, fluxo.minRidePrice, 0.001)
+        assertTrue(fluxo.trafficCheckEnabled)
+
+        val seletivo = moto.getValue("so_file")
+        assertEquals(35.0, seletivo.minHourlyRate, 0.001)
+        assertEquals(1.40, seletivo.minPricePerKm, 0.001)
+        assertEquals(1.5, seletivo.maxPickupDistanceKm, 0.001)
+        assertEquals(6.0, seletivo.minRidePrice, 0.001)
+        assertTrue(seletivo.rejectNewPassenger)
+
+        val noite = moto.getValue("noite_segura")
+        assertEquals(35.0, noite.minHourlyRate, 0.001)
+        assertTrue(noite.filterByTotalDistEnabled)
+        assertEquals(25.0, noite.maxTotalDistanceKm, 0.001)
+        assertEquals(36.0, noite.uberMinHourlyRate, 0.001)
+        assertEquals(38.0, noite.negociaMinHourlyRate, 0.001)
+
+        assertEquals(6.49, VehicleProfile.MOTO.defaultFuelPrice, 0.001)
     }
 
     @Test
@@ -70,6 +114,43 @@ class DriverPresetsTest {
         val synced = soFile.syncFrom(edited)
         assertEquals(70.0, synced.minHourlyRate, 0.01)
         assertTrue(synced.rejectNewPassenger)
+    }
+
+    @Test
+    fun trocarDePropostaNaoMexeNasChavesGeraisDoMotor() {
+        // V7: aceitar sozinho, recusar sozinho, area de risco (99) e endereco incerto valem para todas as propostas
+        val presets = PresetDefaults.defaultModePresets(VehicleProfile.MOTO) +
+            PresetDefaults.defaultModePresets(VehicleProfile.CARRO)
+        for (ligadas in listOf(true, false)) {
+            val base = FilterConfig(
+                autoAcceptInsideArea = ligadas,
+                autoRejectEnabled = ligadas,
+                reject99RiskAreaBadge = ligadas,
+                rejectUncertainLocation = ligadas
+            )
+            for (p in presets) {
+                val applied = p.applyTo(base)
+                assertEquals(p.id, ligadas, applied.autoAcceptInsideArea)
+                assertEquals(p.id, ligadas, applied.autoRejectEnabled)
+                assertEquals(p.id, ligadas, applied.reject99RiskAreaBadge)
+                assertEquals(p.id, ligadas, applied.rejectUncertainLocation)
+            }
+        }
+
+        // Salvar a proposta a partir da tela tambem nao grava as chaves gerais nela
+        val p = presets.first()
+        val synced = p.syncFrom(
+            FilterConfig(
+                autoAcceptInsideArea = !p.autoAcceptInsideArea,
+                autoRejectEnabled = !p.autoRejectEnabled,
+                reject99RiskAreaBadge = !p.reject99RiskAreaBadge,
+                rejectUncertainLocation = !p.rejectUncertainLocation
+            )
+        )
+        assertEquals(p.autoAcceptInsideArea, synced.autoAcceptInsideArea)
+        assertEquals(p.autoRejectEnabled, synced.autoRejectEnabled)
+        assertEquals(p.reject99RiskAreaBadge, synced.reject99RiskAreaBadge)
+        assertEquals(p.rejectUncertainLocation, synced.rejectUncertainLocation)
     }
 
     @Test
@@ -177,5 +258,49 @@ class DriverPresetsTest {
 
         val (_, changedAgain) = ConfigRepository.sanitizeModePresetNames(migrated)
         assertFalse(changedAgain)
+    }
+
+    @Test
+    fun motoProfilesDefaultToRouteOnTimeOffAndCarroDefaultsToBothOn() {
+        val moto = PresetDefaults.defaultModePresets(VehicleProfile.MOTO)
+        val carro = PresetDefaults.defaultModePresets(VehicleProfile.CARRO)
+        assertTrue(moto.isNotEmpty() && carro.isNotEmpty())
+        moto.forEach { p ->
+            assertTrue("Moto ${p.id} deve ter trajeto real ligado por padrão", p.trafficCheckEnabled)
+            assertFalse("Moto ${p.id} deve ter tempo com trânsito desligado por padrão", p.trafficTimeCheckEnabled)
+        }
+        carro.forEach { p ->
+            assertTrue("Carro ${p.id} deve ter trajeto real ligado por padrão", p.trafficCheckEnabled)
+            assertTrue("Carro ${p.id} deve ter tempo com trânsito ligado por padrão", p.trafficTimeCheckEnabled)
+        }
+
+        // Trocar perfil aplica os dois controles do perfil (Moto -> Carro -> Moto)
+        val base = FilterConfig(trafficCheckEnabled = false, trafficTimeCheckEnabled = false)
+        val appliedCarro = carro.first().applyTo(base)
+        assertTrue(appliedCarro.trafficCheckEnabled)
+        assertTrue(appliedCarro.trafficTimeCheckEnabled)
+
+        val appliedMoto = moto.first().applyTo(appliedCarro)
+        assertTrue(appliedMoto.trafficCheckEnabled)
+        assertFalse(appliedMoto.trafficTimeCheckEnabled)
+
+        // Migração de JSON antigo (sem trafficTimeCheckEnabled) respeita o padrão por veículo
+        val legacyJson = JSONObject()
+            .put("id", "giro_rapido")
+            .put("name", "Fluxo Rápido")
+            .put("trafficCheckEnabled", false)
+        val migratedMoto = ModePreset.fromJson(legacyJson, defaultTrafficTime = false)!!
+        assertTrue(migratedMoto.trafficCheckEnabled)
+        assertFalse(migratedMoto.trafficTimeCheckEnabled)
+
+        val migratedCarro = ModePreset.fromJson(legacyJson, defaultTrafficTime = true)!!
+        assertTrue(migratedCarro.trafficCheckEnabled)
+        assertTrue(migratedCarro.trafficTimeCheckEnabled)
+
+        // JSON novo (com trafficTimeCheckEnabled) preserva a escolha manual do motorista
+        val customPreset = moto.first().copy(trafficCheckEnabled = false, trafficTimeCheckEnabled = true)
+        val restoredCustom = ModePreset.fromJson(customPreset.toJson(), defaultTrafficTime = false)!!
+        assertFalse(restoredCustom.trafficCheckEnabled)
+        assertTrue(restoredCustom.trafficTimeCheckEnabled)
     }
 }

@@ -9,6 +9,7 @@
 @font-face{font-family:'Inter';src:url('https://font.local/inter-medium.ttf') format('truetype');font-weight:500;font-style:normal;font-display:swap}
 @font-face{font-family:'Inter';src:url('https://font.local/inter-semibold.ttf') format('truetype');font-weight:600;font-style:normal;font-display:swap}
 @font-face{font-family:'Inter';src:url('https://font.local/inter-bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:'Comfortaa';src:url('https://font.local/comfortaa.ttf') format('truetype');font-weight:300 700;font-style:normal;font-display:swap}
 
 :root{
   color-scheme:light;
@@ -36,7 +37,7 @@
 }
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--text);font-family:'Inter',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14.5px;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:'Comfortaa','Inter',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14.5px;overflow-x:hidden;-webkit-font-smoothing:antialiased}
 body{padding-bottom:36px}
 
 header{position:sticky;top:0;z-index:10;background:var(--bg);padding:10px 16px 8px;border-bottom:1px solid var(--line)}
@@ -79,7 +80,7 @@ main{padding:14px 16px}
 /* Tira de 3 pilares vinculados: Bruto -> Gasolina -> Outros */
 .tri-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
 .tri-box{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.11);border-radius:14px;padding:9px 10px}
-.tri-box .k{font-size:11.5px;color:rgba(244,247,252,.78);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.tri-box .k{font-size:12px;color:rgba(244,247,252,.78);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tri-box .v{font-size:15.5px;font-weight:700;font-variant-numeric:tabular-nums;color:#fff;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tri-box .v.fuel{color:#E8B21C}
 .tri-box .v.cost{color:#FF8B96}
@@ -225,7 +226,7 @@ button:active{transform:scale(.968)}
   --hero-a:#162642; --hero-b:#1D4ED8;
   --shadow:none;
 }
-html,body{font-family:'Inter',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:500;font-size:15px}
+html,body{font-family:'Comfortaa','Inter',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:500;font-size:15px}
 b,strong,h1,h2,h3,.tab.on,.chip.on{font-weight:700}
 /* numeros: Inter, com algarismos de largura fixa */
 .hero .big,.tri-box .v,.tile .v,.row .amt,.hbar .n,.donut-row .val,.balance .ln,.margin-badge,.tri-leg span,table,input,svg text{font-family:'Inter',system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -248,6 +249,18 @@ header{border-bottom:1px solid var(--line)}
 input,select,textarea{border-radius:14px;background:var(--surface-2)}
 .sheet{border-top:1px solid var(--line);border-radius:28px 28px 0 0}
 .verdict{border:1px solid var(--line);border-radius:14px}
+.wd-row{display:flex;flex-direction:column;gap:5px;padding:9px 10px;border-radius:12px;border:1px solid transparent;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.wd-row:hover,.wd-row.on{background:var(--sel);border-color:var(--accent)}
+.wd-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.wd-name{font-weight:700;min-width:52px}
+.wd-meta{flex:1;min-width:0;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wd-val{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wd-track{height:6px;background:var(--surface-2);border-radius:999px;overflow:hidden}
+.wd-fill{height:100%;border-radius:999px;background:var(--accent)}
+.wd-fill.best{background:var(--net)}
+.day-grp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 2px 6px;margin-top:6px;font-size:12.5px;font-weight:700;color:var(--text-2);border-bottom:1.5px solid var(--line)}
+.day-grp-head:first-child{margin-top:0;padding-top:2px}
+.day-grp-head small{font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
 .fab{box-shadow:0 6px 18px rgba(37,99,235,.28)}
 </style>
 </head>
@@ -296,6 +309,21 @@ let period = VALID_PERIODS.includes(+qs.get('period')) ? +qs.get('period') : 7;
 let tab = ['resumo','semana','mes','lanc','ajustes'].includes(qs.get('tab')) ? qs.get('tab') : 'resumo';
 let chartMode = 'all'; // 'all' | 'net' | 'fuel' | 'gross'
 let weekOffset = 0, monthOffset = 0, lancFilter = 'all';
+let weekdayFilter = -1; // -1 = todos os dias, 0..6 = dom..sab
+const WD_ORDER = [[1,'Seg','Segundas'],[2,'Ter','Terças'],[3,'Qua','Quartas'],[4,'Qui','Quintas'],[5,'Sex','Sextas'],[6,'Sáb','Sábados'],[0,'Dom','Domingos']];
+function wdInfo(w){ return WD_ORDER.find(x=>x[0]===w) || null; }
+function weekdayChipsHtml(){
+  return `<div class="chips" style="margin-top:-4px">${[[-1,'Todos dias'], ...WD_ORDER.map(x=>[x[0],x[1]])].map(([w,lbl])=>`<button class="chip ${weekdayFilter===w?'on':''}" data-wd="${w}">${lbl}</button>`).join('')}</div>`;
+}
+function bindWeekdayChips(onPick){
+  main.querySelectorAll('[data-wd]').forEach(b=>b.onclick=()=>{
+    tick();
+    const w = +b.dataset.wd;
+    weekdayFilter = (weekdayFilter === w && w !== -1) ? -1 : w;
+    if (onPick) onPick(weekdayFilter);
+    render();
+  });
+}
 
 const EXPENSE_CATS = ['Combustível','Manutenção','Pneu','Troca de óleo','Lavagem','Alimentação','Pedágio/Estacionamento','Multa','Aluguel/Parcela do carro','Seguro','IPVA/Licenciamento','Celular/Internet','Outros'];
 const INCOME_CATS = ['Gorjeta','Bônus/Promoção','Corrida particular','Outros'];
@@ -339,13 +367,14 @@ function fmtDT(ts){ const d=new Date(ts); return fmtD(ts)+' '+String(d.getHours(
 const brl = v => 'R$ ' + (Math.round(v*100)/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const brl0 = v => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
 const hm = min => { min=Math.round(min); return Math.floor(min/60)+'h'+String(min%60).padStart(2,'0'); };
-const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function counts(e){ return e.status !== 'CANCELLED'; }
 
 // ---------------- calculos vinculados (Bruto -> Gasolina -> Outros -> Liquido) ----------------
-function summarize(from, to){
+function summarize(from, to, wdFilter = -1){
   const days = [];
   for (let t=startOfDay(from); t<to; t=addDays(t,1)){
+    if (wdFilter >= 0 && new Date(t).getDay() !== wdFilter) continue;
     days.push({
       ts:t, key:dayKey(t), rides:0, gross:0, rideGross:0, extra:0,
       fuelEst:0, fuelLog:0, fuel:0, fuelByType:{}, wear:0, otherExp:0, fixed:0, otherCost:0, totalCost:0, net:0,
@@ -751,15 +780,59 @@ function delta(cur, prev, label){
   return `<span class="${cls}">${d>=0?'▲':'▼'} ${brl(Math.abs(d))}${pct!=null?` (${pct>0?'+':''}${pct}%)`:''}</span> vs. ${label}`;
 }
 
+function weekdaySummaryCard(Rfull){
+  const stats = WD_ORDER.map(([w, shortLbl, fullLbl])=>{
+    const list = Rfull.days.filter(d=>new Date(d.ts).getDay()===w && (d.gross>0 || d.onlineMin>=10 || d.totalCost>0));
+    const netSum = list.reduce((a,d)=>a+d.net, 0);
+    const grossSum = list.reduce((a,d)=>a+d.gross, 0);
+    const ridesSum = list.reduce((a,d)=>a+d.rides, 0);
+    const minSum = list.reduce((a,d)=>a+d.onlineMin, 0);
+    const n = list.length;
+    return {
+      w, shortLbl, fullLbl, n, netSum, grossSum, ridesSum,
+      netAvg: n>0 ? netSum/n : 0,
+      netHour: minSum>10 ? netSum/(minSum/60) : null
+    };
+  });
+  if (!stats.some(s=>s.n>0)) return '';
+  const best = stats.filter(s=>s.n>0).sort((a,b)=>b.netAvg-a.netAvg)[0];
+  const maxAvg = Math.max(...stats.map(s=>Math.max(0,s.netAvg)), 1);
+  return `<div class="card">
+    <div class="card-h">
+      <h2>Ganhos por dia da semana</h2>
+      ${best && best.netAvg>0?`<span class="chart-pill">Melhor: ${best.shortLbl} (${brl0(best.netAvg)}/dia)</span>`:''}
+    </div>
+    <div class="sub">Média líquida por dia rodado. Toque em qualquer dia da semana para filtrar o painel inteiro.</div>
+    ${stats.map(s=>{
+      const isBest = best && best.w===s.w && s.netAvg>0;
+      const pct = s.n>0 && s.netAvg>0 ? Math.max(4, Math.round(s.netAvg/maxAvg*100)) : 0;
+      const meta = s.n>0 ? `${s.n} dia(s) · ${s.ridesSum} corr.${s.netHour!=null?` · ${brl0(s.netHour)}/h`:''} · total ${brl0(s.netSum)}` : 'sem rodagem no período';
+      return `<div class="wd-row ${weekdayFilter===s.w?'on':''}" data-wd="${s.w}">
+        <div class="wd-top">
+          <span class="wd-name" style="color:${isBest?'var(--good)':'var(--text)'}">${s.shortLbl}${isBest?' ★':''}</span>
+          <span class="wd-meta">${meta}</span>
+          <span class="wd-val ${s.n===0?'':s.netAvg<0?'neg':'pos'}">${s.n>0?brl(s.netAvg):'—'}</span>
+        </div>
+        <div class="wd-track">${pct>0?`<div class="wd-fill ${isBest?'best':''}" style="width:${pct}%"></div>`:''}</div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
 function renderResumo(){
+  if (period === 1 && weekdayFilter >= 0) period = 30;
   const end = addDays(startOfDay(Date.now()),1), from = addDays(end,-period);
-  const R = summarize(from, end), P = summarize(addDays(from,-period), from);
+  const Rfull = summarize(from, end, -1);
+  const R = weekdayFilter >= 0 ? summarize(from, end, weekdayFilter) : Rfull;
+  const P = summarize(addDays(from,-period), from, weekdayFilter);
   const T = R.T;
   const hasData = DB.entries.length>0 || DB.days.length>0;
-  const pLabel = period===1 ? 'hoje' : `últimos ${period} dias`;
+  const wdObj = wdInfo(weekdayFilter);
+  const pLabel = (period===1 ? 'hoje' : `últimos ${period} dias`) + (wdObj ? ` · só ${wdObj[2]}` : '');
   const prevLabel = period===1 ? 'ontem' : `${period} dias anteriores`;
 
   let h = `<div class="chips">${[[1,'Hoje'],[7,'7 dias'],[15,'15 dias'],[30,'30 dias'],[90,'90 dias']].map(([p,lbl])=>`<button class="chip ${p===period?'on':''}" data-p="${p}">${lbl}</button>`).join('')}</div>`;
+  h += weekdayChipsHtml();
 
   // Cartao principal com Bruto, Gasolina gasta, Outros e Liquido
   h += `<div class="card hero-card">
@@ -815,6 +888,9 @@ function renderResumo(){
     })}
   </div>`;
 
+  // Separacao de ganhos por dia da semana (comparativo Seg..Dom clicavel)
+  if (period >= 7) h += weekdaySummaryCard(Rfull);
+
   // Indicadores Bento completos
   h += `<div class="card"><h2>Indicadores detalhados</h2><div class="sub">Eficiência real de ganho, combustível por km e ritmo no período</div>${tiles(T)}</div>`;
 
@@ -857,7 +933,8 @@ function renderResumo(){
   h += dailyTable(R);
 
   main.innerHTML = h;
-  main.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ tick(); period=+b.dataset.p; render(); });
+  main.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ tick(); period=+b.dataset.p; if (period===1) weekdayFilter=-1; render(); });
+  bindWeekdayChips(w=>{ if (w>=0 && period===1) period=30; });
   main.querySelectorAll('#chartModes button').forEach(b=>b.onclick=()=>{ tick(); chartMode=b.dataset.m; render(); });
   document.getElementById('toggleFuelMode').onclick = ()=>{
     tick();
@@ -936,15 +1013,19 @@ function renderMes(){
   const now = new Date(); const first = new Date(now.getFullYear(), now.getMonth()+monthOffset, 1).getTime();
   const next = new Date(now.getFullYear(), now.getMonth()+monthOffset+1, 1).getTime();
   const end = Math.min(next, addDays(startOfDay(Date.now()),1));
-  const R = summarize(first, next), T = R.T;
+  const Rfull = summarize(first, next, -1);
+  const R = weekdayFilter >= 0 ? summarize(first, next, weekdayFilter) : Rfull;
+  const T = R.T;
+  const wdObj = wdInfo(weekdayFilter);
   const mName = MONTHS[new Date(first).getMonth()]+' de '+new Date(first).getFullYear();
-  const fixed = DB.entries.filter(e=>e.recurring && e.kind==='EXPENSE' && startOfDay(e.ts) < next);
+  const fixed = weekdayFilter >= 0 ? [] : DB.entries.filter(e=>e.recurring && e.kind==='EXPENSE' && startOfDay(e.ts) < next);
   const fixedTotal = fixed.reduce((a,e)=>a+e.amount,0);
   const variableOther = T.otherExp - T.fixed + T.wear;
   const totalOut = T.fuel + variableOther + fixedTotal;
   const net = T.gross - totalOut;
 
-  let h = `<div class="nav"><button id="prev">‹</button><div class="t">${mName}<small>balanço do mês</small></div><button id="next" ${monthOffset>=0?'disabled style="opacity:.35"':''}>›</button></div>`;
+  let h = `<div class="nav"><button id="prev">‹</button><div class="t">${mName}<small>${wdObj?`só ${wdObj[2]} do mês`:'balanço do mês'}</small></div><button id="next" ${monthOffset>=0?'disabled style="opacity:.35"':''}>›</button></div>`;
+  h += weekdayChipsHtml();
   h += `<div class="card balance"><h2>Recebeu, gastou e ficou</h2>
     <div class="ln"><span>Lucro bruto (recebido)</span><b>${brl(T.gross)}</b></div>
     <div class="ln sub"><span>Corridas (${T.rides})</span><span>${brl(T.rideGross)}</span></div>
@@ -964,11 +1045,13 @@ function renderMes(){
     h += `<div class="note">Projeção no ritmo atual: bruto ≈ ${brl0(projGross)}, líquido ≈ <b>${brl0(projGross-projVar-fixedTotal)}</b> no fim do mês.</div>`;
   }
   h += verdict(T, net) + `</div>`;
+  h += weekdaySummaryCard(Rfull);
   h += `<div class="card"><h2>Indicadores do mês</h2>${tiles(T)}</div>`;
   h += `<div class="card"><h2>Dia a dia do mês</h2>${legend([...SEG_LINKED,{color:'var(--good)',label:'Tendência líquido'}])}${stackedBars(R.days.map(d=>dayItem(d,true)), SEG_LINKED, {maxLabels:11, showAvg:true, trendKey:'net'})}</div>`;
   const cats = Object.entries(R.expCats).sort((a,b)=>b[1]-a[1]);
   if (cats.length) h += `<div class="card"><h2>Gastos por categoria</h2><div class="sub">Combustível e demais despesas do mês</div>${donutChart(cats, T.totalCost, 'CUSTOS')}</div>`;
   main.innerHTML = h;
+  bindWeekdayChips();
   document.getElementById('prev').onclick=()=>{tick();monthOffset--;render();};
   document.getElementById('next').onclick=()=>{ if(monthOffset<0){tick();monthOffset++;render();} };
 }
@@ -997,26 +1080,52 @@ function renderLanc(){
   if (lancFilter==='FUEL') list = list.filter(e=>e.kind==='EXPENSE' && isFuelCat(e.category));
   else if (lancFilter==='EXPENSE') list = list.filter(e=>e.kind==='EXPENSE' && !isFuelCat(e.category));
   else if (lancFilter!=='all') list = list.filter(e=>e.kind===lancFilter);
+  if (weekdayFilter >= 0) list = list.filter(e=>!e.recurring && new Date(e.ts).getDay()===weekdayFilter);
 
+  const todayK = dayKey(Date.now()), yestK = dayKey(addDays(Date.now(), -1));
   let h = `<div class="chips">${[['all','Tudo'],['RIDE','Corridas'],['FUEL','Combustível'],['EXPENSE','Outros gastos'],['INCOME','Extras']].map(([k,l])=>`<button class="chip ${k===lancFilter?'on':''}" data-f="${k}">${l}</button>`).join('')}</div>`;
+  h += weekdayChipsHtml();
   h += `<div class="card">`;
   if (!list.length) h += `<div class="empty">Nenhum lançamento neste filtro nos últimos 90 dias.</div>`;
+  const groups = new Map();
   for (const e of list.slice(0,300)){
-    const isRide = e.kind==='RIDE', isExp = e.kind==='EXPENSE', isFuel = isExp && isFuelCat(e.category);
-    const app = e.app==='UBER'?'Uber':e.app;
-    const fuelBadgeLabel = isFuel ? (extractFuelType(e.note, null) || 'Combustível') : '';
-    const badge = isRide ? (e.status==='OPEN'?'<span class="badge open">em andamento</span>':e.status==='CANCELLED'?'<span class="badge canc">cancelada</span>':'') : (isFuel?`<span class="badge fuel">${esc(fuelBadgeLabel)}</span>`:(e.recurring?'<span class="badge">mensal</span>':''));
-    const title = isRide ? `${esc(app)} · ${esc(e.dropoff||e.pickup||'corrida')}` : esc(e.category||(isExp?'Gasto':'Extra'));
-    const det = isRide
-      ? `${fmtDT(e.ts)} · ${(e.km||0).toFixed(1)} km · ${Math.round(e.minutes||0)} min${e.fuelCost>0?` · comb. ${brl(e.fuelCost)}`:''}`
-      : `${fmtD(e.ts)}${e.note?' · '+esc(e.note):''}`;
-    const amtCls = isFuel ? 'fuel-col' : (isExp ? 'neg' : (isRide && e.status==='CANCELLED' ? '' : 'pos'));
-    h += `<div class="row" data-id="${e.id}"><div class="main"><div class="t">${badge}${title}</div><div class="d">${det}</div></div><div class="amt ${amtCls}">${isExp?'− ':''}${brl(e.amount)}</div></div>`;
+    const gk = e.recurring ? 'fixos' : dayKey(e.ts);
+    if (!groups.has(gk)) groups.set(gk, []);
+    groups.get(gk).push(e);
+  }
+  for (const [gk, items] of groups){
+    let hdr = 'Gastos fixos mensais';
+    if (gk !== 'fixos'){
+      const t0 = items[0].ts;
+      const wd = WD[new Date(t0).getDay()];
+      hdr = gk===todayK ? `Hoje · ${wd} ${fmtD(t0)}` : gk===yestK ? `Ontem · ${wd} ${fmtD(t0)}` : `${wd} · ${fmtD(t0)}`;
+    }
+    const dayGross = items.filter(x=>(x.kind==='RIDE'&&counts(x))||x.kind==='INCOME').reduce((a,x)=>a+x.amount,0);
+    const dayExp = items.filter(x=>x.kind==='EXPENSE').reduce((a,x)=>a+x.amount,0);
+    const dayRides = items.filter(x=>x.kind==='RIDE'&&counts(x)).length;
+    const sumParts = [];
+    if (dayRides>0) sumParts.push(`${dayRides} corr.`);
+    if (dayGross>0) sumParts.push(brl(dayGross));
+    if (dayExp>0) sumParts.push(`−${brl(dayExp)}`);
+    h += `<div class="day-grp-head"><span>${esc(hdr)}</span><small>${esc(sumParts.join(' · '))}</small></div>`;
+    for (const e of items){
+      const isRide = e.kind==='RIDE', isExp = e.kind==='EXPENSE', isFuel = isExp && isFuelCat(e.category);
+      const app = e.app==='UBER'?'Uber':e.app;
+      const fuelBadgeLabel = isFuel ? (extractFuelType(e.note, null) || 'Combustível') : '';
+      const badge = isRide ? (e.status==='OPEN'?'<span class="badge open">em andamento</span>':e.status==='CANCELLED'?'<span class="badge canc">cancelada</span>':'') : (isFuel?`<span class="badge fuel">${esc(fuelBadgeLabel)}</span>`:(e.recurring?'<span class="badge">mensal</span>':''));
+      const title = isRide ? `${esc(app)} · ${esc(e.dropoff||e.pickup||'corrida')}` : esc(e.category||(isExp?'Gasto':'Extra'));
+      const det = isRide
+        ? `${fmtDT(e.ts)} · ${(e.km||0).toFixed(1)} km · ${Math.round(e.minutes||0)} min${e.fuelCost>0?` · comb. ${brl(e.fuelCost)}`:''}`
+        : `${fmtD(e.ts)}${e.note?' · '+esc(e.note):''}`;
+      const amtCls = isFuel ? 'fuel-col' : (isExp ? 'neg' : (isRide && e.status==='CANCELLED' ? '' : 'pos'));
+      h += `<div class="row" data-id="${e.id}"><div class="main"><div class="t">${badge}${title}</div><div class="d">${det}</div></div><div class="amt ${amtCls}">${isExp?'− ':''}${brl(e.amount)}</div></div>`;
+    }
   }
   h += `</div><div class="note">Toque em qualquer item para editar, cancelar ou apagar.</div>`;
   h += `<div class="btns"><button class="btn" id="quickFuel2"><svg class="ic" style="color:var(--fuel)"><use href="#i-fuel"/></svg> Abastecer</button><button class="btn" id="exp"><svg class="ic"><use href="#i-share"/></svg> Relatório</button></div>`;
   main.innerHTML = h;
   main.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{tick();lancFilter=b.dataset.f;render();});
+  bindWeekdayChips();
   main.querySelectorAll('.row[data-id]').forEach(r=>r.onclick=()=>{
     tick();
     const e=DB.entries.find(x=>String(x.id)===r.dataset.id);
@@ -1059,8 +1168,8 @@ function toast(m){ if (hasBridge) Ledger.toast(m); }
 
 // ---------------- formularios (com nova opcao dedicada de Abastecimento!) ----------------
 const sheet = document.getElementById('sheet'), sheetBg = document.getElementById('sheetBg');
-function openSheet(html){ sheet.innerHTML='<div class="sheet-handle"></div>'+html; sheet.style.display='block'; sheetBg.style.display='block'; hideTip(); }
-function closeSheet(){ sheet.style.display='none'; sheetBg.style.display='none'; }
+function openSheet(html){ sheet.innerHTML='<div class="sheet-handle"></div>'+html; sheet.classList.add('on'); sheet.style.display='block'; sheetBg.style.display='block'; hideTip(); }
+function closeSheet(){ sheet.classList.remove('on'); sheet.style.display='none'; sheetBg.style.display='none'; }
 sheetBg.onclick = closeSheet;
 window.handleBack = ()=>{ if (sheet.style.display==='block'){ closeSheet(); return true; } return false; };
 

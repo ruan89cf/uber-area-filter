@@ -1,5 +1,7 @@
 package com.ligeirinho.filtrocorridas.ui
 
+import com.ligeirinho.filtrocorridas.BuildConfig
+
 /**
  * Lista de novidades por atualizacao. A cada nova versao: suba versionCode no build.gradle.kts
  * e adicione um Release NO TOPO com o mesmo versionCode. A tela de Novidades abre sozinha uma vez
@@ -11,6 +13,108 @@ object Changelog {
     data class Release(val versionCode: Int, val versionName: String, val date: String, val items: List<Item>)
 
     val releases: List<Release> = listOf(
+        Release(
+            versionCode = 73, versionName = "3.51", date = "11/12/2026",
+            items = listOf(
+                Item("🚧", "Passarela e voltas também na viagem", "O Trajeto real agora detecta desvios longos de passarela ou retorno também na perna da viagem (embarque → destino) e no trajeto total, preservando 100% o modo Moto sem alertas falsos de trânsito de carro."),
+                Item("🚦", "Card cinza “Conferindo trajeto real” no modo manual", "Em corridas Entre Zonas manuais e Retorno à área, o card nasce cinza enquanto confere o trajeto real — evitando aceitar no dedo antes do alerta vermelho, com aviso claro caso a internet oscile."),
+                Item("👁️", "Leitura mais limpa em pop-up e Mapa Aprendido", "O leitor ignora valores de outros apps no fundo em janelas pop-up (evitando consultas desnecessárias), remove ruídos de borda nos endereços e impede salvar nomes de estabelecimentos cortados no Mapa Aprendido."),
+                Item("🔔", "Avisos oficiais mais confiáveis", "Melhorias internas no cadastro e diagnóstico das notificações do app, além de um convite discreto para ativar avisos no Android 13+.")
+            )
+        ),
+        Release(
+            versionCode = 72, versionName = "3.50", date = "10/12/2026",
+            items = buildList {
+                add(Item("🧭", "Trajeto real separado do Tempo com trânsito", "Agora existem 2 controles independentes em Ajustes › Apps e em cada perfil: \"Verificar trajeto real (rota)\" (km reais, passarela, barreira e zonas) e \"Verificar tempo com trânsito\" (recalcula o R$/h pelo trânsito de carro)."))
+                add(Item("🏍️", "Padrão certo para Moto e para Carro", "Na Moto, todos os perfis vêm por padrão com Trajeto real LIGADO e Tempo com trânsito DESLIGADO (sem falso alerta de trânsito de carro). No Carro, os dois vêm LIGADOS."))
+                add(Item("🚧", "Passarela e BRT sempre conferidos", "Com Trajeto real ligado, corridas envolvendo passarela, BRT, estação de trem ou Av. Brasil conferem o trajeto real sempre — mesmo abaixo do km mínimo escolhido."))
+                add(
+                    Item(
+                        "🎁",
+                        "Indique e ganhe",
+                        if (BuildConfig.IS_PLAY) {
+                            "Compartilhe seu código pessoal em Ajustes › Indique e ganhe: seus amigos ganham +3 dias extras no teste grátis e você acumula créditos para trocar por dias grátis no app."
+                        } else {
+                            "Compartilhe seu código pessoal em Ajustes › Indique e ganhe: seus amigos ganham +3 dias extras no teste grátis e você ganha 30% na 1ª assinatura paga — troque por dias grátis ou peça saque via Pix."
+                        }
+                    )
+                )
+                add(Item("💬", "Comunidade Ligeirinho", "Nova área em Ajustes › Comunidade com links dos grupos oficiais, suporte direto e mural de avisos."))
+                add(Item("🔔", "Avisos oficiais e novidades", "Receba notificações instantâneas sobre novidades, melhorias e comunicados importantes do Ligeirinho."))
+                if (!BuildConfig.IS_PLAY) {
+                    add(Item("🏷️", "Cupom de desconto no pagamento", "Agora você pode aplicar cupons de desconto direto na tela de pagamento antes de gerar o Pix ou abrir o checkout."))
+                }
+            }
+        ),
+        Release(
+            versionCode = 71, versionName = "3.49", date = "09/12/2026",
+            items = listOf(
+                Item("🛡️", "Rota ruim nunca fecha corrida boa sozinha", "Quando uma corrida toca dentro das regras (ou incerta) e a rota real/trânsito piora, o card fica vermelho avisando o problema (\"ROTA REAL PIOR · VOCÊ DECIDE\") para você decidir — nunca fecha no X sozinho."),
+                Item("👁️", "Leitor ignora a área do próprio card do Ligeirinho", "O leitor de tela agora ignora a faixa ocupada pelo nosso próprio card, evitando que uma leitura acidental do texto do card gere leitura falsa ou recusa errada."),
+                Item("🔒", "Trava firme enquanto a oferta estiver aberta", "A trava anti-releitura agora acompanha a corrida enquanto o card da 99/Uber continuar visível na tela (sem vencer aos 7 s), e zera na hora ao aceitar, recusar ou mudar de tela."),
+                Item("⚡", "Cache só quando é ruim ou quando você recusa", "Corridas que já tocam vermelhas de cara entram direto no cache. Se virou vermelha por rota ruim (ou ficou em Você decide), só vai pro cache se você recusar — se não decidiu, reavalia normalmente se tocar de novo.")
+            )
+        ),
+        Release(
+            versionCode = 70, versionName = "3.48", date = "09/12/2026",
+            items = listOf(
+                Item("🔒", "Trava anti-releitura (7 s) e cache de ofertas repetidas", "Quando a rota real piora e o card vira vermelho, ele não volta mais para verde/roxo enquanto a oferta continua na tela. A trava zera na hora ao aceitar, recusar ou fechar a oferta, e o cache reaproveita a avaliação se a 99 tocar a mesma corrida de novo."),
+                Item("📏", "KM mínimo personalizado para verificar a rota", "Agora você escolhe em Ajustes › Apps a partir de quantos km totais a rota real (3 pontos) é consultada (0 km = todas as corridas; Av. Brasil continua verificando sempre)."),
+                Item("🛠️", "Correções de leitura e ciclo de corridas", "Abrir o perfil do passageiro (\"Avalie após o término\") não encerra mais a corrida antes da hora, o atalho de cancelamento sobre a navegação não cancela viagem em andamento, cancelamentos de 99 Entrega são reconhecidos e o OCR/Ganhos preservam melhor preço e km.")
+            )
+        ),
+        Release(
+            versionCode = 69, versionName = "3.47", date = "07/12/2026",
+            items = listOf(
+                Item("📍", "Aprender ponto exato de locais incertos no seu mapa", "Quando você aceitar uma corrida com embarque ou destino incerto/na divisa, o app captura o GPS exato (≤ 30 m) no embarque real (passageiro a bordo) e no fim da corrida e oferece o botão “📍 Salvar ponto exato” na tela de avaliação — ao lado de Favoritar e Marcar erro."),
+                Item("☁️", "Banco pessoal local + cópia automática na sua conta", "Cada local específico (rua+número ou estabelecimento/condomínio) salvo por você passa a resolver em 0 ms offline nas próximas corridas, continuando sujeito às suas zonas verdes, zonas proibidas e rota real — e sincroniza na sua conta para não perder se trocar de celular."),
+                Item("🗺️", "Gerenciar locais aprendidos em Zonas", "Nova lista “Locais aprendidos no mapa” na aba Zonas para visualizar ou remover qualquer ponto salvo com 1 toque.")
+            )
+        ),
+        Release(
+            versionCode = 68, versionName = "3.46", date = "07/12/2026",
+            items = listOf(
+                Item("📱", "Card de notificação responsivo em qualquer tela", "O card agora se adapta automaticamente à resolução do celular, à fonte do sistema e aos 3 tamanhos (Compacto, Normal e Grande), evitando textos cortados, botão ✓ por cima do endereço ou informações sumindo na lateral."),
+                Item("🔴", "Card vermelho quando a rota real piora em Você Decide", "Em corridas Entre Zonas ou Retorno à área, se a rota real (3 pontos) ficar pior que suas regras, o card agora muda para vermelho com “ROTA REAL PIOR · VOCÊ DECIDE” (com R$/h e R$/km reais completos), sem manter a cor da zona."),
+                Item("🏷️", "Status longos em faixa própria", "Avisos maiores como “CONFERINDO ROTA (3 PONTOS)”, “ROTA REAL PIOR · VOCÊ DECIDE” e “PAUSADO · SÓ LEITURA” descem sozinhos para uma linha limpa abaixo do título quando não cabem ao lado."),
+                Item("⚡", "Mais estabilidade na voz e economia nas consultas de rota", "Oscilações de vírgula/espaço no OCR não interrompem mais o comando de voz nem gastam consultas repetidas, graças ao cache local de rotas por coordenadas (90 s) e ao aviso claro caso a cota diária seja atingida.")
+            )
+        ),
+        Release(
+            versionCode = 67, versionName = "3.45", date = "07/12/2026",
+            items = listOf(
+                Item("🛣️", "Número vizinho na mesma pista em vias largas", "Quando o número exato de uma avenida larga (ex.: Av. Brasil) não estiver na base do IBGE, o app agora aceita usando o número vizinho oficial do IBGE na mesma pista (par/ímpar) dentro da sua área — mantendo a pista oposta bloqueada."),
+                Item("🛡️", "Sem recusa falsa em via larga se a internet oscilar", "Se o servidor demorar a responder numa avenida larga, o app não auto-recusa usando ponto aproximado sem número do Android: mostra em “Você decide” para não perder corrida boa."),
+                Item("✨", "Organizador de endereços por IA mais certeiro", "Correção no servidor para preservar sempre o número da porta e o bairro oficial do fim do endereço, evitando confusão com complementos escritos no meio da linha."),
+                Item("⚡", "Servidor mantido aquecido 24h", "Aquecimento automático do servidor a cada 4 minutos para reduzir atrasos de primeira resposta na rua.")
+            )
+        ),
+        Release(
+            versionCode = 66, versionName = "3.44", date = "06/12/2026",
+            items = listOf(
+                Item("🎙️", "Comando por voz offline (Aceitar / Recusar)", "Diga “Aceitar” ou “Recusar” quando uma corrida aguardar sua decisão ou no modo Cidade Livre — 100% offline, sem bip e com ícone discreto de microfone no card. Liberado no teste grátis de 7 dias e exclusivo do plano Profissional depois (ative em Ajustes → Comando por voz)."),
+                Item("🖼️", "Galeria em tela cheia no histórico de corridas", "Deslize para o lado para trocar de print sem precisar fechar o card, veja a captura em proporção real sem esticar, toque na foto para alternar a moldura e abra os detalhes pelo botão flutuante (i)."),
+                Item("🚦", "Mais precisão em passarelas, BRT, estações e vias largas", "Correção de desvios falsos na pista contrária de passarelas (ex.: Passarela 9), estações de BRT/trem e Av. Brasil, além da exibição do tempo de trânsito já descontado dos 2 min de folga."),
+                Item("⚙️", "Padrões de fábrica otimizados para Moto e Carro", "Novas instalações já chegam pré-ajustadas com configurações prontas para rodar no dia a dia em Moto e Carro.")
+            )
+        ),
+        Release(
+            versionCode = 65, versionName = "3.43", date = "05/12/2026",
+            items = listOf(
+                Item("🗺️", "Modo Cidade Livre pronto para usar", "Ative Cidade Livre para filtrar corridas só por nota, R$/km, R$/h e distância sem precisar desenhar mapa — recusa o que foge das suas regras, mostra o card normal e desliga auto-aceite e trânsito enquanto as zonas estiverem desligadas."),
+                Item("🚦", "Rotas mais precisas em BRT, passarelas e estações", "Correção de desvios falsos na pista contrária de vias expressas, passarelas e estações de trem no embarque e no destino, além de busca mais certeira de estações."),
+                Item("✨", "Leitura de endereços mais inteligente", "Leitor OCR aprimorado na 99 e Uber com organização híbrida por IA para endereços bagunçados, reduzindo falhas de número e bairro."),
+                Item("🛡️", "Aviso claro em regiões sem área desenhada", "Ao selecionar uma região personalizada ainda sem desenho no mapa, o card avisa para desenhar sua área ou alternar para Cidade Livre.")
+            )
+        ),
+        Release(
+            versionCode = 62, versionName = "3.40", date = "30/11/2026",
+            items = listOf(
+                Item("🎨", "Ajustes reorganizados com seu perfil no topo", "A aba Ajustes agora traz seu perfil, plano e atalhos rápidos organizados em um hub limpo logo no topo, sem precisar procurar na aba Sistema."),
+                Item("🗺️", "Mapa de zonas mais seguro e offline", "O mapa de zonas e favoritos agora carrega instantaneamente sem depender de servidor externo e avisa antes de sair se você tiver alterações não salvas."),
+                Item("🛡️", "Filtro mais confiável e app 67% mais leve", "Proteção reforçada contra auto-aceite com dados incompletos, fila dupla 99+Uber blindada, estabilidade aprimorada no leitor OCR e redução expressiva no tamanho do app.")
+            )
+        ),
         Release(
             versionCode = 61, versionName = "3.39", date = "28/11/2026",
             items = listOf(

@@ -5,6 +5,12 @@ plugins {
     id("com.android.application")
 }
 
+// Aplica Google Services (FCM) automaticamente quando app/google-services.json existir,
+// mantendo compilacao e testes funcionando mesmo sem o arquivo de configuracao local.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.ligeirinho.filtrocorridas"
     // compileSdk 37 (Android 17): exigido pelo androidx.core 1.19. O targetSdk continua 36 (regra atual da Play)
@@ -14,8 +20,8 @@ android {
         applicationId = "com.ligeirinho.filtrocorridas"
         minSdk = 30
         targetSdk = 36
-        versionCode = 61
-        versionName = "3.39"
+        versionCode = 77
+        versionName = "3.55"
 
 
         // ID do cliente Web do Google (login). google.properties na raiz, linha: webClientId=xxxx.apps.googleusercontent.com
@@ -34,11 +40,18 @@ android {
             }
             val ksFile = file(ksProps.getProperty("storeFile", "release-key.jks"))
             val storePass = ksProps.getProperty("storePassword") ?: System.getenv("FILTRO_STORE_PASSWORD")
+            val isReleaseBuild = gradle.startParameter.taskNames.any {
+                it.contains("Release", ignoreCase = true) && !it.contains("test", ignoreCase = true)
+            }
             if (ksFile.exists() && storePass != null) {
                 storeFile = ksFile
                 storePassword = storePass
                 keyAlias = ksProps.getProperty("keyAlias") ?: System.getenv("FILTRO_KEY_ALIAS")
                 keyPassword = ksProps.getProperty("keyPassword") ?: System.getenv("FILTRO_KEY_PASSWORD")
+            } else if (isReleaseBuild) {
+                throw GradleException(
+                    "Assinatura de release ausente: configure keystore.properties e release-key.jks na raiz do projeto."
+                )
             }
         }
     }
@@ -81,6 +94,12 @@ android {
         jniLibs {
             // Garante bibliotecas .so nao comprimidas alinhadas em 16 KB (exigencia Android 15+/Play Store)
             useLegacyPackaging = false
+            // JNA inclui ABIs obsoletas (armeabi/mips/mips64) incompativeis com Android 11+ / Google Play
+            excludes += listOf(
+                "lib/armeabi/**",
+                "lib/mips/**",
+                "lib/mips64/**"
+            )
         }
         resources {
             excludes += listOf(
@@ -142,16 +161,27 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // OCR unbundled via Google Play Services (mesma API, reduz ~18-40 MB do APK/AAB)
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    // Motor de voz offline PT-BR (Vosk 0.3.75 + JNA 5.17.0: alinhados em 16 KB para Android 15+ / Play Store)
+    implementation("com.alphacephei:vosk-android:0.3.75") {
+        exclude(group = "net.java.dev.jna", module = "jna")
+    }
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     implementation("org.conscrypt:conscrypt-android:2.9.0")
-    // Conta: login Google (Credential Manager) e assinatura pelo Google Play
+    // Conta: login Google (Credential Manager) e assinatura pelo Google Play (somente flavor play)
     implementation("androidx.credentials:credentials:1.6.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
-    implementation("com.android.billingclient:billing-ktx:9.1.0")
+    "playImplementation"("com.android.billingclient:billing-ktx:9.1.0")
+    "playImplementation"("com.android.installreferrer:installreferrer:2.2")
+    // Notificacoes push oficiais (FCM) e conversoes (Firebase Analytics / Google Ads)
+    implementation(platform("com.google.firebase:firebase-bom:33.10.0"))
+    implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.firebase:firebase-analytics")
     testImplementation("junit:junit:4.13.2")
     // org.json de verdade nos testes (no android.jar dos testes ele e so um esqueleto que nao le nada)
     testImplementation("org.json:json:20260814")

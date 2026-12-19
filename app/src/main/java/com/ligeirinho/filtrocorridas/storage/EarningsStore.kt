@@ -69,6 +69,7 @@ class EarningsStore private constructor(context: Context) :
     // ---------- copia na conta (servidor) ----------
 
     /** Quantos lancamentos existem (0 = celular novo / app reinstalado). */
+    @Synchronized
     fun entryCount(): Long = readableDatabase.rawQuery("SELECT COUNT(*) FROM entries", null).use { c ->
         if (c.moveToFirst()) c.getLong(0) else 0L
     }
@@ -90,7 +91,8 @@ class EarningsStore private constructor(context: Context) :
      * dias que ja existem aqui ficam como estao. Devolve quantos lancamentos entraram.
      */
     @Synchronized
-    fun importFrom(src: java.io.File): Int {
+    fun importFrom(src: java.io.File, onlyIfEmpty: Boolean = false): Int {
+        if (onlyIfEmpty && entryCount() > 0L) return 0
         val db = writableDatabase
         fun cols(schema: String, table: String): List<String> =
             db.rawQuery("PRAGMA $schema.table_info($table)", null).use { c ->
@@ -119,9 +121,22 @@ class EarningsStore private constructor(context: Context) :
     fun deleteBefore(dayKey: String): Int {
         val ts = runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dayKey)!!.time }.getOrNull() ?: return 0
         val db = writableDatabase
-        val n = db.delete("entries", "ts < ?", arrayOf(ts.toString()))
-        db.delete("days", "day < ?", arrayOf(dayKey))
+        var n = 0
+        db.transaction {
+            n = delete("entries", "ts < ?", arrayOf(ts.toString()))
+            delete("days", "day < ?", arrayOf(dayKey))
+        }
         return n
+    }
+
+    /** Apaga todos os lancamentos e dias locais (usado ao excluir a conta). */
+    @Synchronized
+    fun clearAll() {
+        val db = writableDatabase
+        db.transaction {
+            delete("entries", null, null)
+            delete("days", null, null)
+        }
     }
 
     // ---------- entries ----------
@@ -172,7 +187,7 @@ class EarningsStore private constructor(context: Context) :
     }
 
     @Synchronized
-    fun delete(id: Long): Boolean = writableDatabase.delete("entries", "id=?", arrayOf(id.toString())) > 0
+    override fun delete(id: Long): Boolean = writableDatabase.delete("entries", "id=?", arrayOf(id.toString())) > 0
 
     @Synchronized
     fun get(id: Long): Entry? = readableDatabase.rawQuery("SELECT * FROM entries WHERE id=?", arrayOf(id.toString())).use { c ->
@@ -372,6 +387,7 @@ class EarningsStore private constructor(context: Context) :
     }
 
     /** Resumo rapido sincronizado com o painel de Ganhos (vincula gasolina estimada/abastecida, bruto e liquido). */
+    @Synchronized
     fun summarizePeriod(
         daysCount: Int,
         nowMs: Long = System.currentTimeMillis(),
@@ -450,6 +466,7 @@ class EarningsStore private constructor(context: Context) :
         return n.startsWith("combust") || n.startsWith("gasol") || n == "etanol" || n == "gnv" || n.startsWith("abastec")
     }
 
+    @Synchronized
     fun toJson(fromTs: Long, fromDay: String): JSONObject {
         closeStaleOpenRides()
         val arr = JSONArray()
@@ -504,6 +521,7 @@ interface LedgerStore {
     fun insert(e: EarningsStore.Entry): Long
     fun setStatus(id: Long, status: String): Boolean
     fun setMinutes(id: Long, minutes: Double): Boolean
+    fun delete(id: Long): Boolean = setStatus(id, EarningsStore.STATUS_CANCELLED)
     fun addOnline(ts: Long, seconds: Long)
     fun countOffer(ts: Long)
     fun countRejected(ts: Long, reasonKeys: List<String>)

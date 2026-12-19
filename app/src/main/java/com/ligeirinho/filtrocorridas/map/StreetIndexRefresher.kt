@@ -50,7 +50,8 @@ object StreetIndexRefresher {
         if (allowed.isEmpty()) return false
         return allowed.any { z ->
             val idx = cfg.streetIndex[z.id]
-            idx == null || !idx.complete || idx.geometryHash != GeoMath.indexKeyFor(z, cfg.mapZones)
+            idx == null || !idx.complete || idx.geometryHash != GeoMath.indexKeyFor(z, cfg.mapZones) ||
+                idx.schemaVersion < ZoneStreetIndex.CURRENT_SCHEMA_VERSION
         }
     }
 

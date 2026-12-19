@@ -4,14 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Passageiros e Horarios Favoritos</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="leaflet/leaflet.css" />
+    <script src="leaflet/leaflet.js"></script>
     <style>
         /* Fonte do app (Inter), servida localmente pelo app */
         @font-face{font-family:'Inter';src:url('https://font.local/inter-regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
         @font-face{font-family:'Inter';src:url('https://font.local/inter-medium.ttf') format('truetype');font-weight:500;font-style:normal;font-display:swap}
         @font-face{font-family:'Inter';src:url('https://font.local/inter-semibold.ttf') format('truetype');font-weight:600;font-style:normal;font-display:swap}
         @font-face{font-family:'Inter';src:url('https://font.local/inter-bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
+        @font-face{font-family:'Comfortaa';src:url('https://font.local/comfortaa.ttf') format('truetype');font-weight:300 700;font-style:normal;font-display:swap}
         :root {
             color-scheme: light;
             --bg: #F7F9FC;
@@ -49,7 +50,7 @@
             padding: 0;
             width: 100%;
             height: 100%;
-            font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500; font-size: 14.5px;
+            font-family: 'Comfortaa', 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500; font-size: 14.5px;
             background: var(--bg);
             color: var(--text);
             display: flex;
@@ -106,6 +107,7 @@
             margin-bottom: 6px;
         }
         .fav-time {
+            font-family: 'Inter', system-ui, sans-serif;
             font-size: 18px;
             font-weight: 700;
             font-variant-numeric: tabular-nums;

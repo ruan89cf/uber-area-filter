@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ligeirinho — filtro de corridas para 99 e Uber</title>
+<meta name="description" content="O Ligeirinho lê cada oferta da 99 e da Uber em menos de 1 segundo, confere suas zonas, o ganho por hora e o trânsito, e aceita ou recusa por você. 7 dias grátis.">
+<meta name="theme-color" content="#2A4A7F">
+<meta property="og:title" content="Ligeirinho — corrida boa você pega, o resto ele recusa">
+<meta property="og:description" content="Filtro de corridas para quem roda na 99 e na Uber, de moto ou de carro. 7 dias grátis.">
+<link rel="icon" href="{{FAVICON}}">
+<style>
+  :root{
+    --navy:#2A4A7F;--navy-d:#1E3A66;--pink:#D6336F;--pink-l:#E14C86;
+    --bg:#F4F6FB;--card:#FFFFFF;--ink:#111114;--muted:#535C6E;--line:#3A3A40;--soft:#E3E8F2;
+    --ok:#15803D;--ok-bg:#E7F6EC;--bad:#B91C1C;--bad-bg:#FDECEC;
+    --grad:linear-gradient(135deg,#24406E 0%,#7A3270 55%,#E14C86 100%);
+    --grad-text:var(--grad);
+    --shadow:0 18px 40px rgba(30,58,102,.14);
+  }
+  @media (prefers-color-scheme:dark){
+    :root{--bg:#0E1117;--card:#171B24;--ink:#F2F4F8;--muted:#A9B2C3;--line:#3A4150;--soft:#232A37;
+      --ok:#4ADE80;--ok-bg:#12301E;--bad:#F87171;--bad-bg:#3A1717;--shadow:0 18px 40px rgba(0,0,0,.45);
+      --grad-text:linear-gradient(135deg,#A9C4F5 0%,#F26AA5 60%,#FF84B8 100%)}
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  a{color:inherit}
+  img,svg{display:block}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+  .noite{display:none}
+  @media (prefers-color-scheme:dark){.dia{display:none}.noite{display:block}}
+
+  header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--soft)}
+  .nav{display:flex;align-items:center;justify-content:space-between;height:62px;gap:12px}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none;min-width:0}
+  .brand .logo{width:38px;height:38px;border-radius:11px;overflow:hidden;flex:none;box-shadow:0 6px 16px rgba(214,51,111,.25)}
+  .brand .logo svg{width:100%;height:100%}
+  .brand .nome svg{height:20px;width:184px}
+  @media (max-width:380px){.brand .nome svg{height:16px;width:147px}}
+  .nav-links{display:flex;align-items:center;gap:18px;font-size:15px;color:var(--muted)}
+  .nav-links a{text-decoration:none}
+  .nav-links a:hover{color:var(--ink)}
+  .hide-m{display:none}
+  @media (min-width:760px){.hide-m{display:inline}}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 20px;border-radius:14px;font-family:inherit;font-weight:800;font-size:15px;border:2px solid transparent;cursor:pointer;text-decoration:none;transition:transform .15s,filter .15s}
+  .btn:hover{filter:brightness(1.06);transform:translateY(-1px)}
+  .btn:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--pink-l);outline-offset:2px}
+  .btn-main{background:var(--pink);color:#fff;box-shadow:0 10px 24px rgba(214,51,111,.32)}
+  .btn-line{background:var(--card);color:var(--ink);border-color:var(--line)}
+  .btn-sm{padding:9px 14px;font-size:14px;border-radius:12px}
+
+  .hero{padding:34px 0 26px;display:grid;gap:28px;align-items:center}
+  @media (min-width:900px){.hero{grid-template-columns:1.1fr .9fr;padding:64px 0 46px}}
+  .kicker{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 12px;border-radius:999px;background:var(--card);border:2px solid var(--line);font-size:12.5px;font-weight:800;letter-spacing:.02em;margin-bottom:16px}
+  .kicker b{color:var(--pink)}
+  h1{margin:0 0 14px;font-size:clamp(30px,7vw,52px);line-height:1.07;letter-spacing:-.03em;font-weight:900}
+  h1 .grad{background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{font-size:17px;color:var(--muted);margin:0 0 22px;max-width:560px}
+  .cta{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px}
+  .cta .btn{flex:1 1 220px}
+  @media (min-width:600px){.cta .btn{flex:0 0 auto}}
+  .trust{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--muted);padding:0;margin:0;list-style:none}
+  .trust li::before{content:"✓ ";color:var(--ok);font-weight:900}
+
+  .phone{max-width:380px;margin:0 auto;width:100%;background:var(--card);border:2px solid var(--line);border-radius:30px;padding:16px;box-shadow:var(--shadow)}
+  .phone-top{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;color:var(--muted);margin:2px 4px 12px}
+  .offer{border:2px solid var(--line);border-left:8px solid var(--ok);border-radius:18px;padding:14px;margin-bottom:12px;background:var(--card)}
+  .offer.no{border-left-color:var(--bad)}
+  .offer .tag{display:inline-block;font-size:11.5px;font-weight:900;padding:3px 9px;border-radius:999px;background:var(--ok-bg);color:var(--ok);margin-bottom:6px}
+  .offer.no .tag{background:var(--bad-bg);color:var(--bad)}
+  .offer .val{font-size:24px;font-weight:900;letter-spacing:-.02em}
+  .offer .val small{font-size:14px;font-weight:800;color:var(--ok)}
+  .offer.no .val small{color:var(--bad)}
+  .offer .why{font-size:13.5px;color:var(--muted);margin-top:4px}
+  .today{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted);padding:2px 4px 0}
+  .today b{color:var(--ok)}
+
+  .sec{padding:44px 0}
+  .head{text-align:center;max-width:660px;margin:0 auto 26px}
+  .head h2{margin:0 0 8px;font-size:clamp(24px,5vw,36px);letter-spacing:-.02em;line-height:1.15}
+  .head p{margin:0;color:var(--muted)}
+  .grid{display:grid;gap:14px}
+  @media (min-width:700px){.grid.c3{grid-template-columns:repeat(3,1fr)}.grid.c2{grid-template-columns:repeat(2,1fr)}}
+  .card{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:20px}
+  .card h3{margin:0 0 6px;font-size:17px;line-height:1.3}
+  .card p{margin:0;color:var(--muted);font-size:15px}
+  .ico{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;font-size:21px;background:var(--soft);margin-bottom:12px}
+  .step{position:relative;padding-top:24px}
+  .step .n{position:absolute;top:-14px;left:18px;width:32px;height:32px;border-radius:10px;background:var(--grad);color:#fff;font-weight:900;display:grid;place-items:center}
+
+  .privacy{background:var(--grad);color:#fff;border-radius:26px;padding:26px 22px;display:grid;gap:18px}
+  @media (min-width:860px){.privacy{grid-template-columns:1fr 1.1fr;padding:38px;align-items:center}}
+  .privacy h2{margin:0 0 8px;font-size:clamp(24px,5vw,34px);line-height:1.15}
+  .privacy p{margin:0;opacity:.92}
+  .privacy ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+  .privacy li{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.28);border-radius:14px;padding:12px 14px;font-size:15px}
+  .privacy a{font-weight:800}
+
+  .plans{display:grid;gap:16px;max-width:1020px;margin:0 auto}
+  @media (min-width:860px){.plans{grid-template-columns:repeat(3,1fr);align-items:stretch}}
+  .plan{background:var(--card);border:2px solid var(--line);border-radius:22px;padding:22px;position:relative;display:flex;flex-direction:column}
+  .plan.best{border:3px solid var(--pink);box-shadow:var(--shadow)}
+  .plan .name{font-weight:900;letter-spacing:.04em;color:var(--navy);font-size:13px}
+  @media (prefers-color-scheme:dark){.plan .name{color:#A9C4F5}}
+  .badge{position:absolute;top:-13px;right:16px;background:var(--pink);color:#fff;font-size:11.5px;font-weight:900;padding:5px 11px;border-radius:999px}
+  .price{font-size:34px;font-weight:900;margin:8px 0 2px;letter-spacing:-.02em}
+  .price small{font-size:15px;font-weight:600;color:var(--muted)}
+  .plan p.note{margin:0;color:var(--muted);font-size:14px}
+  .plan ul{list-style:none;padding:0;margin:14px 0 20px;display:grid;gap:7px;font-size:15px;flex:1}
+  .plan li::before{content:"✓ ";color:var(--ok);font-weight:900}
+
+  details{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:0 16px}
+  details+details{margin-top:10px}
+  summary{cursor:pointer;font-weight:700;padding:15px 0;list-style:none;display:flex;justify-content:space-between;gap:12px}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"+";color:var(--pink);font-size:22px;line-height:1}
+  details[open] summary::after{content:"–"}
+  details p{margin:0 0 15px;color:var(--muted)}
+
+  .lead{background:var(--card);border:2px solid var(--line);border-radius:26px;padding:24px 20px;display:grid;gap:22px}
+  @media (min-width:860px){.lead{grid-template-columns:1fr 1fr;padding:34px;align-items:center}}
+  .lead h2{margin:0 0 8px;font-size:clamp(22px,4.6vw,30px);line-height:1.2}
+  .lead p{color:var(--muted);margin:0 0 12px}
+  .lead .points{display:grid;gap:6px;font-size:15px;color:var(--muted)}
+  form{display:grid;gap:12px}
+  .row2{display:grid;gap:12px}
+  @media (min-width:520px){.row2{grid-template-columns:1fr 1fr}}
+  label{display:block;font-size:13px;font-weight:700;margin-bottom:5px}
+  input,select{width:100%;padding:12px 13px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:16px}
+  .msg{font-size:14px;min-height:20px;font-weight:800}
+  .msg.ok{color:var(--ok)}.msg.err{color:var(--bad)}
+
+  footer{border-top:1px solid var(--soft);margin-top:30px;padding:24px 0 40px;color:var(--muted);font-size:14px;display:grid;gap:12px}
+  footer nav{display:flex;flex-wrap:wrap;gap:10px 18px}
+  footer nav a{text-decoration:underline;text-underline-offset:3px}
+  footer .legal{font-size:12.5px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#" aria-label="Ligeirinho, início">
+      <span class="logo">{{LOGO_SVG}}</span>
+      <span class="nome dia" aria-hidden="true">{{NOME_SVG}}</span>
+      <span class="nome noite" aria-hidden="true">{{NOME_NOITE_SVG}}</span>
+    </a>
+    <nav class="nav-links" aria-label="Menu">
+      <a class="hide-m" href="#como">Como funciona</a>
+      <a class="hide-m" href="#planos">Planos</a>
+      <a class="hide-m" href="#duvidas">Dúvidas</a>
+      <a class="btn btn-main btn-sm" href="/download">Baixar</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="kicker"><b>7 dias grátis</b> · 99 e Uber · moto e carro</div>
+      <h1>Corrida boa você pega. <span class="grad">O resto, o Ligeirinho recusa.</span></h1>
+      <p class="sub">Ele lê cada oferta da 99 e da Uber em menos de 1 segundo, confere suas zonas no mapa, o valor por km e por hora (já com o combustível) e o trânsito de verdade. Depois aceita ou recusa por você.</p>
+      <div class="cta">
+        <a class="btn btn-main" href="/download">⬇ Baixar e testar 7 dias grátis</a>
+        <a class="btn btn-line" href="#como">Como funciona</a>
+      </div>
+      <ul class="trust">
+        <li>Sem cobrança nos 7 dias</li>
+        <li>Não pede senha da 99 nem da Uber</li>
+        <li>Liga e desliga com um toque</li>
+      </ul>
+    </div>
+    <div class="phone" aria-label="Exemplo dos cards do Ligeirinho">
+      <div class="phone-top"><span>Ligeirinho · ligado</span><span>agora</span></div>
+      <div class="offer">
+        <span class="tag">✔ ACEITA SOZINHO · 99</span>
+        <div class="val">R$ 18,40 <small>· R$ 52/h líquido</small></div>
+        <div class="why">Embarque e destino na sua zona verde · trânsito OK (14 min) · R$ 2,35/km</div>
+      </div>
+      <div class="offer no">
+        <span class="tag">✘ RECUSADA · UBER</span>
+        <div class="val">R$ 9,20 <small>· R$ 21/h líquido</small></div>
+        <div class="why">Destino em zona proibida · trânsito parado (+11 min) · embarque longe (3,4 km)</div>
+      </div>
+      <div class="today"><span>📊 Ganhos anotados sozinhos</span><b>Hoje: R$ 284,50 líquido</b></div>
+    </div>
+  </section>
+
+  <section class="sec" id="como">
+    <div class="head">
+      <h2>Como funciona</h2>
+      <p>Você ajusta uma vez. Depois é só rodar.</p>
+    </div>
+    <div class="grid c3">
+      <div class="card step"><span class="n">1</span><h3>Desenhe onde você quer rodar</h3><p>Zona verde: aceita. Zona vermelha: nunca. Dá para bloquear rua e lugar perigoso pelo nome.</p></div>
+      <div class="card step"><span class="n">2</span><h3>Diga quanto vale a pena</h3><p>Mínimo por km, por hora líquida, nota do passageiro e distância até o embarque. Você escolhe.</p></div>
+      <div class="card step"><span class="n">3</span><h3>Dirija tranquilo</h3><p>Chegou oferta na 99 ou na Uber: ele decide em menos de 1 segundo e mostra um card com o motivo.</p></div>
+    </div>
+  </section>
+
+  <section class="sec" id="recursos">
+    <div class="head">
+      <h2>Feito para quem roda na rua todo dia</h2>
+      <p>Pare de fazer conta no trânsito e aumente o seu ganho por hora.</p>
+    </div>
+    <div class="grid c3">
+      <div class="card"><div class="ico">🗺️</div><h3>Zonas no mapa</h3><p>Desenhe áreas liberadas e proibidas. Corrida para lugar ruim é recusada sozinha.</p></div>
+      <div class="card"><div class="ico">💰</div><h3>Ganho real por hora</h3><p>Desconta o combustível (gasolina, etanol, GNV ou elétrico) e compara com o seu mínimo.</p></div>
+      <div class="card"><div class="ico">🚦</div><h3>Trânsito de verdade</h3><p>Antes de aceitar sozinho, confere o trânsito da rota inteira. Se travou, não aceita.</p></div>
+      <div class="card"><div class="ico">🔄</div><h3>99 e Uber juntos</h3><p>Não deixa pegar duas corridas ao mesmo tempo e avisa quando dá para encaixar a próxima.</p></div>
+      <div class="card"><div class="ico">📈</div><h3>Ganhos anotados sozinhos</h3><p>Cada corrida vira lançamento: lucro por dia, semana e mês e seus melhores horários.</p></div>
+      <div class="card"><div class="ico">☁️</div><h3>Tudo salvo na sua conta</h3><p>Trocou de celular? Entrou na conta, suas zonas e seus ganhos voltam sozinhos.</p></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="privacy">
+      <div>
+        <h2>Seu celular, suas regras</h2>
+        <p>O Ligeirinho só faz o que você mandou, e você desliga quando quiser.</p>
+      </div>
+      <ul>
+        <li>🔒 Não pede sua senha da 99 nem da Uber.</li>
+        <li>👀 Lê só a tela das ofertas, pela Acessibilidade do Android, que você liga e desliga.</li>
+        <li>📱 Suas zonas e seus ganhos ficam no celular; a cópia na conta é só sua.</li>
+        <li>⏻ Botão OFF: para de ler a tela na hora (por exemplo, para usar o app do banco). <a href="/privacidade">Política de privacidade</a></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec" id="planos">
+    <div class="head">
+      <h2>Comece com 7 dias grátis</h2>
+      <p>Baixe, crie sua conta e use tudo por 7 dias. Depois escolha o plano que preferir.</p>
+    </div>
+    <div class="plans">
+      <div class="plan">
+        <div class="name">DIÁRIO</div>
+        <div class="price" id="pDaily">R$ 2,00 <small>/dia</small></div>
+        <p class="note">Pague só no dia em que for rodar. Acesso completo por 24 horas.</p>
+        <ul>
+          <li>7 dias grátis no cadastro</li>
+          <li>Tudo liberado</li>
+          <li>Bom para dias soltos</li>
+        </ul>
+        <a class="btn btn-line" href="/download">Começar 7 dias grátis</a>
+      </div>
+      <div class="plan best">
+        <span class="badge">MAIS ECONÔMICO</span>
+        <div class="name">TRIMESTRAL</div>
+        <div class="price" id="pQuarterly">R$ 19,90 <small>/mês</small></div>
+        <p class="note" id="pSave">Cobrado R$ 59,70 a cada 3 meses · Economize 20%.</p>
+        <ul>
+          <li>7 dias grátis somados ao plano</li>
+          <li>99 e Uber, moto e carro</li>
+          <li>Trânsito real e ganhos anotados</li>
+          <li>Cópia automática na conta</li>
+        </ul>
+        <a class="btn btn-main" href="/download">Testar 7 dias grátis</a>
+      </div>
+      <div class="plan">
+        <div class="name">MENSAL</div>
+        <div class="price" id="pMonthly">R$ 24,90 <small>/mês</small></div>
+        <p class="note">Sem fidelidade. Cancele quando quiser.</p>
+        <ul>
+          <li>7 dias grátis no cadastro</li>
+          <li>99 e Uber, moto e carro</li>
+          <li>Trânsito real e ganhos anotados</li>
+          <li>Cópia automática na conta</li>
+        </ul>
+        <a class="btn btn-line" href="/download">Começar 7 dias grátis</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="duvidas">
+    <div class="head"><h2>Dúvidas</h2></div>
+    <details><summary>Precisa de root ou desbloquear o celular?</summary><p>Não. Ele usa a Acessibilidade do Android, que você liga nas configurações do próprio celular.</p></details>
+    <details><summary>Funciona em qual celular?</summary><p>Em Android 11 ou mais novo.</p></details>
+    <details><summary>Funciona para moto e carro?</summary><p>Sim. Você escolhe o veículo e o combustível nos ajustes, e ele calcula o ganho líquido com isso.</p></details>
+    <details><summary>Gasta muita internet?</summary><p>Pouco. Ele só trabalha enquanto a 99 ou a Uber estão abertas, e cada consulta de trânsito usa poucos KB.</p></details>
+    <details><summary>O Ligeirinho é da 99 ou da Uber?</summary><p>Não. É um app independente, sem ligação com essas empresas.</p></details>
+    <details><summary>Como apago minha conta?</summary><p>Pelo seu perfil, dentro do app, ou pela página <a href="/excluir-conta">Excluir conta</a>.</p></details>
+  </section>
+
+  <section class="sec" id="contato">
+    <div class="lead">
+      <div>
+        <h2>Quer ajuda para começar?</h2>
+        <p>Deixe seu contato: a gente ajuda a configurar as zonas e liberar os 7 dias grátis no seu celular.</p>
+        <div class="points">
+          <span>• Ajuda na configuração</span>
+          <span>• Aviso quando sair na Google Play</span>
+          <span>• Seus dados não são passados para ninguém</span>
+        </div>
+      </div>
+      <form id="leadForm">
+        <div><label for="lName">Seu nome *</label><input id="lName" required autocomplete="name" placeholder="Ex.: Carlos Silva"></div>
+        <div class="row2">
+          <div><label for="lWhats">WhatsApp *</label><input id="lWhats" inputmode="tel" autocomplete="tel" placeholder="(21) 99999-9999"></div>
+          <div><label for="lEmail">E-mail</label><input id="lEmail" type="email" autocomplete="email" placeholder="voce@email.com"></div>
+        </div>
+        <div class="row2">
+          <div><label for="lCity">Cidade / Estado</label><input id="lCity" placeholder="Rio de Janeiro, RJ"></div>
+          <div><label for="lVeh">Veículo</label><select id="lVeh"><option value="moto">Moto</option><option value="carro">Carro</option></select></div>
+        </div>
+        <div><label for="lApps">Em quais apps você roda?</label><select id="lApps"><option value="99 e Uber">99 e Uber</option><option value="Só 99">Só 99</option><option value="Só Uber">Só Uber</option></select></div>
+        <button class="btn btn-main" type="submit" id="lBtn">Quero meus 7 dias grátis</button>
+        <div class="msg" id="lMsg" role="status" aria-live="polite"></div>
+      </form>
+    </div>
+  </section>
+
+  <footer>
+    <span>© 2026 Ligeirinho · feito no Rio para motoristas e motoboys de aplicativo.</span>
+    <nav aria-label="Links">
+      <a href="/download">Baixar o app</a>
+      <a href="/privacidade">Privacidade</a>
+      <a href="/excluir-conta">Excluir conta</a>
+      <a href="/admin">Área do administrador</a>
+    </nav>
+    <span class="legal">99 e Uber são marcas das suas empresas. O Ligeirinho é um app independente e não tem ligação com elas.</span>
+  </footer>
+</main>
+<script>
+const money = (v) => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
+fetch("/v1/app-config?v=0").then((r) => r.json()).then((d) => {
+  if (!d || !d.pricing) return;
+  const day = d.pricing.daily || 2.0, m = d.pricing.monthly || 24.9, q = d.pricing.quarterlyMonthly || 19.9;
+  document.getElementById("pDaily").innerHTML = money(day) + ' <small>/dia</small>';
+  document.getElementById("pMonthly").innerHTML = money(m) + ' <small>/mês</small>';
+  document.getElementById("pQuarterly").innerHTML = money(q) + ' <small>/mês</small>';
+  const save = m > 0 ? Math.round((1 - q / m) * 100) : 0;
+  document.getElementById("pSave").textContent = "Cobrado " + money(q * 3) + " a cada 3 meses" + (save > 0 ? " · Economize " + save + "%." : ".");
+}).catch(() => {});
+
+document.getElementById("leadForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("lBtn"), msg = document.getElementById("lMsg");
+  msg.className = "msg"; msg.textContent = "Enviando…"; btn.disabled = true;
+  try {
+    const r = await fetch("/v1/lead", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: document.getElementById("lName").value,
+        whatsapp: document.getElementById("lWhats").value,
+        email: document.getElementById("lEmail").value,
+        city: document.getElementById("lCity").value,
+        vehicle: document.getElementById("lVeh").value,
+        apps: document.getElementById("lApps").value,
+        source: "site"
+      })
+    });
+    const d = await r.json();
+    if (r.ok && d.ok) {
+      msg.className = "msg ok";
+      msg.textContent = "✓ " + (d.message || "Contato enviado!");
+      e.target.reset();
+    } else {
+      msg.className = "msg err";
+      msg.textContent = d.message || "Confira os campos e tente de novo.";
+    }
+  } catch {
+    msg.className = "msg err";
+    msg.textContent = "Sem conexão com o servidor.";
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

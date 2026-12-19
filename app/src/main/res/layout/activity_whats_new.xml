@@ -69,7 +69,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
                 android:background="@drawable/bg_pill"
-                android:fontFamily="@font/inter_bold"
+                android:fontFamily="@font/comfortaa_bold"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="6dp"
                 android:textAppearance="@style/TextAppearance.Filtro.Caption"

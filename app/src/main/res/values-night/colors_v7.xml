@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cores do V7, tema escuro (.screen.t-dark e .p-cobalt do prototipo). Transparencias iguais as do CSS. -->
+<resources>
+    <color name="v7_bg">#080A0F</color>
+    <color name="v7_card">#0E121B</color>
+    <color name="v7_elev">#181E2B</color>
+    <color name="v7_dock">#0B0E15</color>
+    <color name="v7_border">#1E2636</color>
+    <color name="v7_border_strong">#2C374C</color>
+    <color name="v7_text">#F4F7FC</color>
+    <color name="v7_muted">#93A0B8</color>
+
+    <color name="v7_ok">#34D399</color>
+    <color name="v7_ok_fill">#047857</color>
+    <color name="v7_ok_soft">#1F10B981</color>
+    <color name="v7_ok_border">#5934D399</color>
+
+    <color name="v7_warn">#FBBF24</color>
+    <color name="v7_warn_fill">#B45309</color>
+    <color name="v7_warn_soft">#1FF59E0B</color>
+    <color name="v7_warn_border">#59FBBF24</color>
+
+    <color name="v7_bad">#FB7185</color>
+    <color name="v7_bad_fill">#BE123C</color>
+    <color name="v7_bad_soft">#21F43F5E</color>
+    <color name="v7_bad_border">#61FB7185</color>
+
+    <color name="v7_inter">#C4B5FD</color>
+    <color name="v7_inter_soft">#298B5CF6</color>
+
+    <color name="v7_pink">#F45B90</color>
+    <color name="v7_track">#2A3447</color>
+    <color name="v7_scrim">#9E000000</color>
+    <color name="v7_toast_bg">#1B2231</color>
+    <color name="v7_toast_fg">#F4F7FC</color>
+    <color name="v7_toast_link">#93C5FD</color>
+
+    <color name="v7_primary">#60A5FA</color>
+    <color name="v7_primary_fill">#2563EB</color>
+    <color name="v7_primary_soft">#293B82F6</color>
+    <color name="v7_primary_border">#6B60A5FA</color>
+
+    <color name="v7_map_bg">#0B0F18</color>
+    <color name="v7_map_block">#121826</color>
+    <color name="v7_map_minor">#1C263B</color>
+    <color name="v7_map_major">#2A3958</color>
+    <color name="v7_map_river">#0D213D</color>
+    <color name="v7_map_park">#0F2922</color>
+    <color name="v7_map_label">#64748B</color>
+    <color name="v7_map_chip">#1B2231</color>
+    <color name="v7_radar_bg">#0D1320</color>
+    <color name="v7_radar_road">#202D44</color>
+</resources>

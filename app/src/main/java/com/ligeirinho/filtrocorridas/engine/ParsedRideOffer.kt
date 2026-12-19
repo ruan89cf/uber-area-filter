@@ -52,5 +52,9 @@ data class ParsedRideOffer(
     /** Valor que aparece no campo da tela "Sua oferta" (pode ser so a dica cinza com o valor do passageiro). */
     val editorValue: Double? = null,
     val editorPlusTap: Pair<Float, Float>? = null,
-    val editorConfirmTap: Pair<Float, Float>? = null
+    val editorConfirmTap: Pair<Float, Float>? = null,
+    /** R$/km impresso diretamente no card da 99 (ex.: "R$1,69/km") para conferencia cruzada de leitura OCR (C.3). */
+    val cardPricePerKm: Double? = null,
+    /** Textos do topo da tela (< 30% altura: ex. endereco do embarque/destino na barra da navegacao da 99). */
+    val stageHeaderTexts: List<String> = emptyList()
 )

@@ -317,4 +317,49 @@ class PoiAwsSearchTest {
         )
         assertEquals(com.ligeirinho.filtrocorridas.engine.AreaVerdictKind.OUTSIDE, homVerdict.kind)
     }
+
+    @Test
+    fun `estacao BRT com apelido entre parenteses preserva referencia e resolve no POI`() {
+        // Caso real da 99: "Estação de BRT Ibiapina Olaria(Cacique de Ramos), Rua Doutor Alfredo Barcelos, Olaria"
+        val cleaned = com.ligeirinho.filtrocorridas.engine.AddressParser.cleanPoiForSearch(
+            "Estação de BRT Ibiapina Olaria(Cacique de Ramos)"
+        )
+        assertEquals("Estação de BRT Ibiapina Olaria (Cacique de Ramos)", cleaned)
+        // Traducao em ingles dentro de parenteses continua sendo removida mesmo em estacao
+        assertEquals(
+            "Estação de Metrô Central",
+            com.ligeirinho.filtrocorridas.engine.AddressParser.cleanPoiForSearch("Estação de Metrô Central (Central Station)")
+        )
+        // POI comum (nao transporte) continua removendo parenteses descritivos
+        assertEquals(
+            "Praça do Parque União",
+            com.ligeirinho.filtrocorridas.engine.AddressParser.cleanPoiForSearch("Praça do Parque União(The Union Square Park)")
+        )
+
+        val parts = com.ligeirinho.filtrocorridas.engine.AddressParser.parse(
+            "Estação de BRT Ibiapina Olaria(Cacique de Ramos), Rua Doutor Alfredo Barcelos, Olaria"
+        )
+        assertTrue(
+            "poiWithStreetQuery deve preservar (Cacique de Ramos)",
+            parts.poiWithStreetQuery(restrictToRj = true)?.contains("Cacique de Ramos") == true
+        )
+        val osmHit = RemoteGeoHit(
+            lat = -22.84858,
+            lng = -43.26544,
+            street = null,
+            number = null,
+            district = null,
+            subDistrict = null,
+            locality = "Rio de Janeiro",
+            region = "RJ",
+            placeType = "PointOfInterest",
+            title = "Olaria (Cacique de Ramos)"
+        )
+        val fixes = com.ligeirinho.filtrocorridas.engine.GeoCandidateRules.classifyRemotePoiBatch(
+            listOf(osmHit), parts, true, null, null, emptyList()
+        )
+        assertEquals(1, fixes.size)
+        assertEquals(-22.84858, fixes.first().lat, 0.0001)
+        assertEquals(false, fixes.first().rejectOnly)
+    }
 }

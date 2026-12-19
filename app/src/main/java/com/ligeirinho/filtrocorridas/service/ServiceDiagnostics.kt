@@ -7,9 +7,9 @@ import com.ligeirinho.filtrocorridas.engine.ParsedRideOffer
 import com.ligeirinho.filtrocorridas.model.FilterConfig
 import kotlinx.coroutines.launch
 import java.util.Locale
+import com.ligeirinho.filtrocorridas.LigeirinhoApp
 import com.ligeirinho.filtrocorridas.util.suspendRunCatching
 import com.ligeirinho.filtrocorridas.util.logFailure
-import com.ligeirinho.filtrocorridas.service.UberAccessibilityService.CrashLogHandler
 
 // Parte do UberAccessibilityService (funcoes de extensao: mesmo comportamento, so em outro arquivo).
 
@@ -46,16 +46,9 @@ internal fun UberAccessibilityService.maybeLogStatus(now: Long, config: FilterCo
     statFrames = 0; statOcrMsTotal = 0L; statOffers = 0; statUnmatched = 0; statLastAt = now
 }
 
-/** Travamento: grava a pilha no log antes do Android encerrar o app. */
+/** Travamento: garante o handler global sincrono (ja instalado em LigeirinhoApp.onCreate). */
 internal fun UberAccessibilityService.installCrashLogger() {
-    val previous = Thread.getDefaultUncaughtExceptionHandler()
-    if (previous is CrashLogHandler) return
-    Thread.setDefaultUncaughtExceptionHandler(CrashLogHandler(previous) { t, e ->
-        runCatching {
-            log("💥 TRAVAMENTO na thread '${t.name}': ${e.javaClass.simpleName}: ${e.message}\n" +
-                e.stackTraceToString().lines().take(25).joinToString("\n"))
-        }
-    })
+    LigeirinhoApp.installGlobalCrashLogger(applicationContext)
 }
 
 internal fun UberAccessibilityService.exitReasonLabel(reason: Int): String = when (reason) {
@@ -83,14 +76,23 @@ internal fun UberAccessibilityService.exitReasonLabel(reason: Int): String = whe
  * junto com o km/min que a 99/Uber mostrou. Fica so no registro do celular; depois comparamos com a
  * rota de moto real. Roda em paralelo: nao atrasa a decisao nem o toque.
  */
-internal fun UberAccessibilityService.logRouteSample(parsed: ParsedRideOffer, config: FilterConfig, evalFix: DriverFix?, decision: String) {
+internal fun UberAccessibilityService.logRouteSample(
+    parsed: ParsedRideOffer,
+    config: FilterConfig,
+    evalFix: DriverFix?,
+    decision: String,
+    knownPickup: Pair<Double, Double>? = null,
+    knownDropoff: Pair<Double, Double>? = null
+) {
     val inRide = dualCoordinator.primaryRide != null || System.currentTimeMillis() - lastActiveRideScreenAt <= 90_000L
     val fix = evalFix ?: runCatching { DriverLocationProvider.current(applicationContext) }.logFailure("gps", "Ler a posição do celular").getOrNull()
     serviceScope.launch {
         fun pt(p: Pair<Double, Double>?) = p?.let { String.format(Locale.US, "%.5f,%.5f", it.first, it.second) } ?: "?"
         fun num(v: Double?, f: String) = v?.let { String.format(Locale.US, f, it) } ?: "?"
-        val pick = parsed.pickupAddress?.let { a -> suspendRunCatching { evaluator.pointOf(a, config) }.logFailure("motor:ponto", "Achar endereço da oferta no mapa").getOrNull() }
-        val drop = parsed.dropoffAddress?.let { a -> suspendRunCatching { evaluator.pointOf(a, config) }.logFailure("motor:ponto", "Achar endereço da oferta no mapa").getOrNull() }
+        val pick = knownPickup
+            ?: parsed.pickupAddress?.let { a -> suspendRunCatching { evaluator.pointOf(a, config) }.logFailure("motor:ponto", "Achar endereço da oferta no mapa").getOrNull() }
+        val drop = knownDropoff
+            ?: parsed.dropoffAddress?.let { a -> suspendRunCatching { evaluator.pointOf(a, config) }.logFailure("motor:ponto", "Achar endereço da oferta no mapa").getOrNull() }
         val me = fix?.let { String.format(Locale.US, "%.5f,%.5f ±%.0fm %ds", it.lat, it.lng, it.accuracyMeters, it.ageMs / 1000) } ?: "?"
         log(
             "[ROTA] ${parsed.appSource} | eu=$me | emb=${pt(pick)} ${num(parsed.pickupDistanceKm, "%.2f")}km " +

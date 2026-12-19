@@ -70,15 +70,20 @@ object SetupChecks {
             get() {
                 var n = 0
                 if (a11y != A11y.RUNNING) n++
+                if (!locationOk) n++
                 if (uberTapRequired && !uberTapReady) n++
                 return n
             }
 
-        val pendingRecommended: Int
+        /** Mantido por compatibilidade; notificacoes, bateria e sobrepor agora ficam em Permissoes opcionais. */
+        val pendingRecommended: Int get() = 0
+
+        val pendingOptional: Int
             get() {
                 var n = 0
                 if (!notificationsOk) n++
                 if (!batteryUnrestricted) n++
+                if (!overlayOk) n++
                 return n
             }
     }
@@ -232,6 +237,7 @@ object SetupChecks {
     private const val PREFS = "setup_prefs"
     private const val KEY_AUTO_RESTART = "auto_restart_engine"
     private const val KEY_WIZARD_SHOWN = "wizard_auto_shown_v1"
+    private const val KEY_FAV_NOTIF_PROMPT = "pending_fav_notif_prompt_v1"
     private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
 
     @Volatile
@@ -253,6 +259,19 @@ object SetupChecks {
 
     fun markWizardAutoOpened(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_WIZARD_SHOWN, true) }
+    }
+
+    /** Marca que um passageiro favorito foi salvo fora do painel (ex.: botao coracao na corrida) com notificacoes desligadas. */
+    fun markFavoriteNotifPrompt(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_FAV_NOTIF_PROMPT, true) }
+    }
+
+    /** Consome a flag pendente de aviso de notificacao para favorito salvo durante a corrida. */
+    fun consumeFavoriteNotifPrompt(context: Context): Boolean {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!sp.getBoolean(KEY_FAV_NOTIF_PROMPT, false)) return false
+        sp.edit { putBoolean(KEY_FAV_NOTIF_PROMPT, false) }
+        return true
     }
 
     /**
@@ -326,6 +345,15 @@ object SetupChecks {
                 Fix.ACCESSIBILITY
             )
         }
+        out += if (s.locationOk) {
+            Check(Level.OK, "Localização", "Liberada.")
+        } else {
+            Check(
+                Level.BAD, "Localização",
+                "Falta isso: liberar a localização. Ajuda a confirmar o embarque e as ruas na divisa da sua área.",
+                Fix.LOCATION, "Liberar"
+            )
+        }
         out += if (zonesOff) {
             Check(Level.OK, "Sua área no mapa", "Zonas desligadas: vale qualquer lugar.")
         } else if (hasArea) {
@@ -354,47 +382,6 @@ object SetupChecks {
                 else -> Check(Level.OFF, "Toque automático na Uber", "Não precisa: o aceite e a recusa automáticos estão desligados.")
             }
         }
-        out += if (s.batteryUnrestricted) {
-            Check(Level.OK, "Bateria", "Sem restrição.")
-        } else {
-            Check(
-                Level.WARN, "Bateria",
-                "Falta isso: deixar a bateria do app “Sem restrição”. Senão o Android fecha o filtro no meio do turno.",
-                Fix.BATTERY, "Liberar"
-            )
-        }
-        out += if (s.locationOk) {
-            Check(Level.OK, "Localização", "Liberada.")
-        } else {
-            Check(
-                Level.WARN, "Localização",
-                "Recomendado: liberar a localização. Ajuda quando a rua do passageiro fica na divisa da zona.",
-                Fix.LOCATION, "Liberar"
-            )
-        }
-        out += when {
-            s.overlayOk -> Check(Level.OK, "Aparecer sobre outros apps", "Liberado.")
-            // App instalado por arquivo: o Android trava tambem esta opcao ate "Permitir configuracoes restritas"
-            s.restrictedLikely -> Check(
-                Level.WARN, "Aparecer sobre outros apps",
-                "O Android travou esta opção. Toque em Resolver, depois nos 3 pontinhos e em “Permitir configurações restritas”.",
-                Fix.RESTRICTED
-            )
-            else -> Check(
-                Level.WARN, "Aparecer sobre outros apps",
-                "Recomendado: liberar. Mantém o botão OFF na tela e permite testar o card.",
-                Fix.OVERLAY, "Liberar"
-            )
-        }
-        out += if (s.notificationsOk) {
-            Check(Level.OK, "Notificações", "Liberadas.")
-        } else {
-            Check(
-                Level.WARN, "Notificações",
-                "Recomendado: liberar para receber os avisos dos passageiros fixos.",
-                Fix.NOTIFICATIONS, "Liberar"
-            )
-        }
         return out
     }
 
@@ -404,6 +391,11 @@ object SetupChecks {
             A11y.RUNNING -> Line(Level.OK, "Leitor de corridas: funcionando")
             A11y.ON_NOT_RUNNING -> Line(Level.BAD, "Leitor de corridas: ligado, mas parado pelo Android")
             A11y.OFF -> Line(Level.BAD, "Leitor de corridas: desligado na Acessibilidade")
+        }
+        lines += if (s.locationOk) {
+            Line(Level.OK, "Localização: liberada")
+        } else {
+            Line(Level.BAD, "Localização: falta liberar")
         }
         if (s.moduleUber) {
             lines += when {
@@ -419,12 +411,6 @@ object SetupChecks {
                 else -> Line(Level.OFF, "Toque na Uber: não precisa (aceite e recusa automáticos desligados)")
             }
         }
-        lines += if (s.batteryUnrestricted) {
-            Line(Level.OK, "Bateria: sem restrição")
-        } else {
-            Line(Level.WARN, "Bateria: o Android pode desligar o filtro")
-        }
-        if (!s.notificationsOk) lines += Line(Level.WARN, "Notificações: bloqueadas")
         return lines
     }
 

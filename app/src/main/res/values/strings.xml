@@ -81,7 +81,8 @@
     <string name="main_net_hourly">Descontar o combustível</string>
     <string name="main_uber_hourly">Mínimo por hora próprio na Uber</string>
     <string name="main_negocia_hourly">Mínimo por hora próprio na Negocia</string>
-    <string name="main_traffic_check">Conferir o trânsito antes de aceitar</string>
+    <string name="main_traffic_check">Verificar trajeto real (rota)</string>
+    <string name="main_traffic_time_check">Verificar tempo com trânsito (R$/h)</string>
     <string name="hero_mode_on">Ligado</string>
     <string name="hero_mode_pause">Pausa</string>
     <string name="hero_mode_off">Desligado</string>

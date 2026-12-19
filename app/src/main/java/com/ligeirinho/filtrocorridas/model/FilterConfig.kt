@@ -35,9 +35,13 @@ data class FilterConfig(
      * So vale com o passageiro da corrida atual a bordo (corrida iniciada).
      */
     val chainMaxWaitMin: Int = 3,
-    val rejectUberMultiStopRides: Boolean = false,
+    val rejectUberMultiStopRides: Boolean = true,
     val autoRejectEnabled: Boolean = true,
     val autoAcceptInsideArea: Boolean = true,
+    /** Segundos de espera antes de aceitar sozinho (0 = rapido padrao; 1..7 = contagem regressiva). */
+    val autoAcceptDelaySeconds: Int = AUTO_ACTION_DELAY_MIN_SECONDS,
+    /** Segundos de espera antes de recusar sozinho (0 = rapido padrao; 1..7 = contagem regressiva). */
+    val autoRejectDelaySeconds: Int = AUTO_ACTION_DELAY_MIN_SECONDS,
     val autoClickContinueEnabled: Boolean = true,
     val humanDelayEnabled: Boolean = true,
     val floatingButtonEnabled: Boolean = false,
@@ -63,8 +67,8 @@ data class FilterConfig(
     val yellowCardOutsideAreaEnabled: Boolean = true,
     /** Embarque fora/incerto mas destino DENTRO da area (nao proibido): conta como bom (leva o motorista para a area). */
     val acceptRidesIntoArea: Boolean = true,
-    val avBrasilOddSideOnly: Boolean = true,
-    val reject99RiskAreaBadge: Boolean = true,
+    val avBrasilOddSideOnly: Boolean = false,
+    val reject99RiskAreaBadge: Boolean = false,
     // Local incerto (rua de divisa sem numero, so bairro, GPS sem resposta...): NUNCA aceita sozinho.
     // false = mostra card laranja e voce decide | true = recusa automaticamente ("na duvida, recusa")
     val rejectUncertainLocation: Boolean = false,
@@ -82,46 +86,56 @@ data class FilterConfig(
     val blockedPlaces: List<BlockedPlace> = emptyList(),
     // Ruas que VOCE marcou como confiaveis pelo historico ("Adicionar a Area Permitida"): aprovam so pelo nome
     val trustedStreets: List<String> = emptyList(),
+    // Locais especificos com coordenada GPS exata confirmada pelo proprio motorista (salvo local + copia na conta)
+    val learnedPlaces: List<LearnedPlace> = emptyList(),
     // Indice de ruas internas x de divisa por zona (gerado do mapa; salvo separado das configuracoes)
     val streetIndex: Map<Long, ZoneStreetIndex> = emptyMap(),
 
     // Filtros extras
-    val filterByRatingEnabled: Boolean = false,
+    val filterByRatingEnabled: Boolean = true,
     val minRating: Double = 4.75,
     val rejectNewPassenger: Boolean = false,
 
     val filterByPickupDistEnabled: Boolean = true,
-    val maxPickupDistanceKm: Double = 2.5,
+    val maxPickupDistanceKm: Double = 3.0,
 
     val filterByTotalDistEnabled: Boolean = false,
-    val maxTotalDistanceKm: Double = 15.0,
+    val maxTotalDistanceKm: Double = 20.0,
 
     // Valor minimo da corrida (21/11): "tem gente que so aceita corrida acima de 10 ou 20 reais"
     val filterByMinPriceEnabled: Boolean = false,
-    val minRidePrice: Double = 10.0,
+    val minRidePrice: Double = 5.0,
 
-    val filterByHourlyRateEnabled: Boolean = true,
-    val minHourlyRate: Double = 30.0,
+    val filterByHourlyRateEnabled: Boolean = false,
+    val minHourlyRate: Double = 25.0,
     val uberCustomHourlyEnabled: Boolean = false,
-    val uberMinHourlyRate: Double = 30.0,
+    val uberMinHourlyRate: Double = 25.0,
     // Negocia (99): R$/h minimo proprio. Ligado, vale NO LUGAR do R$/h padrao so nas corridas Negocia
     // (aceitar e calcular a contraproposta); as outras regras (R$/km, area, nota...) continuam as mesmas.
     val negociaHourlyEnabled: Boolean = false,
-    val negociaMinHourlyRate: Double = 30.0,
-    // Ultima checagem antes de aceitar: tempo e km reais com o transito de agora, sempre pelo nosso servidor
-    // (so quem tem conta usa). Sem resposta a tempo = segue a estimativa da 99. 0 km = consulta todas.
-    val trafficCheckEnabled: Boolean = false,
-    val trafficMinTotalKm: Double = 4.0,
+    val negociaMinHourlyRate: Double = 25.0,
+    // Ultima checagem antes de aceitar (3 pontos: Onde estou -> Embarque -> Destino) separada em 2 controles
+    // de 3 niveis (reject = Recusar, decide = Decidir, accept = Aceitar) + margem configuravel:
+    // - trafficRouteAction / trafficRouteMarginMeters: Trajeto real (km reais, passarela, barreira, R$/km e zona proibida).
+    // - trafficTimeAction / trafficTimeMarginMinutes: Tempo com transito (atraso acima da margem e/ou R$/h).
+    // Os booleans legados trafficCheckEnabled e trafficTimeCheckEnabled permanecem sincronizados (!= accept).
+    val trafficCheckEnabled: Boolean = true,
+    val trafficTimeCheckEnabled: Boolean = true,
+    val trafficRouteAction: String = TRAFFIC_ACTION_DECIDE,
+    val trafficRouteMarginMeters: Int = TRAFFIC_ROUTE_MARGIN_DEFAULT_METERS,
+    val trafficTimeAction: String = TRAFFIC_ACTION_DECIDE,
+    val trafficTimeMarginMinutes: Int = TRAFFIC_TIME_MARGIN_DEFAULT_MINUTES,
+    val trafficMinTotalKm: Double = 0.0,
     /** Veiculo usado na consulta de transito: "moto" ou "car" (o tempo muda bastante entre os dois). */
     val trafficVehicle: String = "car",
-    val useNetHourlyRate: Boolean = false,
-    // R$ minimo por KM (ex.: 1,10): abaixo disso recusa. Desligado por padrao.
-    val filterByPricePerKmEnabled: Boolean = false,
-    val minPricePerKm: Double = 1.10,
+    val useNetHourlyRate: Boolean = true,
+    // R$ minimo por KM (ex.: 1,40): abaixo disso recusa.
+    val filterByPricePerKmEnabled: Boolean = true,
+    val minPricePerKm: Double = 1.40,
 
     // Personalizacao Visual (Tema, Tamanho, Tempo e Cores dos Cards)
     val darkThemeEnabled: Boolean = false,
-    val bannerScale: Int = 1, // 0 = Compacto, 1 = Medio, 2 = Grande
+    val bannerScale: Int = 2, // 0 = Compacto, 1 = Medio, 2 = Grande
     val showRideInfoBannerEnabled: Boolean = true,
     val bannerAutoHideSeconds: Int = 5,
     val colorInsideHex: String = "#0A2E1D",
@@ -136,15 +150,28 @@ data class FilterConfig(
     val fuelCostEnabled: Boolean = true,
     val fuelType: String = FUEL_GASOLINA,
     val fuelPricePerUnit: Double = 6.29,
-    val kmPerUnit: Double = 35.0,
+    val kmPerUnit: Double = 47.0,
+
+    // Comando por voz offline (100% opcional, desligado por padrao, exclusivo Plano Profissional)
+    val voiceCommandsEnabled: Boolean = false,
+    val voicePauseInRide: Boolean = false,
+    val voiceSpeakSummaryEnabled: Boolean = false,
 
     val rejectButtonHints: List<String> = DEFAULT_REJECT_HINTS,
-    val debugMode: Boolean = true,
-    val xrayDiagnosticEnabled: Boolean = true,
-    val saveRideScreenshotsEnabled: Boolean = true,
+    val debugMode: Boolean = false,
+    val xrayDiagnosticEnabled: Boolean = false,
+    val saveRideScreenshotsEnabled: Boolean = false,
     /** Opcao de desenvolvedor: quantas corridas (cada uma com a sua foto) o historico guarda (20 a 500). */
     val maxRideHistory: Int = 500
 ) {
+    /** Escolha da primeira configuração. Não altera a preferência de salvar prints. */
+    fun withInitialActions(automatic: Boolean): FilterConfig = copy(
+        autoAcceptInsideArea = automatic,
+        autoRejectEnabled = automatic,
+        autoClickContinueEnabled = automatic,
+        autoAcceptInterZone = false
+    )
+
     /** Valor hora minimo efetivo para o app da oferta (Uber pode usar valor separado da 99) */
     val runState: RunState
         get() = when {
@@ -160,6 +187,8 @@ data class FilterConfig(
         "uber" to uberModuleEnabled.toString(),
         "autoRecusa" to autoRejectEnabled.toString(),
         "autoAceite" to autoAcceptInsideArea.toString(),
+        "atrasoAceite" to "${effectiveAutoAcceptDelaySeconds()}s",
+        "atrasoRecusa" to "${effectiveAutoRejectDelaySeconds()}s",
         "autoContinuar" to autoClickContinueEnabled.toString(),
         "atrasoHumano" to humanDelayEnabled.toString(),
         "embEDest" to requireBothPickupAndDropoff.toString(),
@@ -185,15 +214,25 @@ data class FilterConfig(
         "rsHora" to if (filterByHourlyRateEnabled) "min $minHourlyRate liq=$useNetHourlyRate" else "off",
         "rsHoraUber" to if (uberCustomHourlyEnabled) "min $uberMinHourlyRate" else "off",
         "rsHoraNegocia" to if (negociaHourlyEnabled) "min $negociaMinHourlyRate" else "off",
-        "transito" to if (trafficCheckEnabled) "a partir de ${trafficMinTotalKm}km via servidor" else "off",
+        "trajetoReal" to when (val a = effectiveTrafficRouteAction()) {
+            TRAFFIC_ACTION_ACCEPT -> "off(aceitar)"
+            else -> "$a >=${effectiveTrafficRouteMarginMeters()}m a partir de ${trafficMinTotalKm}km"
+        },
+        "tempoTransito" to when (val a = effectiveTrafficTimeAction()) {
+            TRAFFIC_ACTION_ACCEPT -> "off(aceitar)"
+            else -> "$a >=${effectiveTrafficTimeMarginMinutes()}min a partir de ${trafficMinTotalKm}km"
+        },
         "rsKm" to if (filterByPricePerKmEnabled) "min $minPricePerKm" else "off",
         "combustivel" to if (fuelCostEnabled) "$fuelType R$$fuelPricePerUnit ${kmPerUnit}km" else "off",
+        "voz" to if (voiceCommandsEnabled) "on(pausaCorrida=$voicePauseInRide,tts=$voiceSpeakSummaryEnabled)" else "off",
+        "zonasAtivas" to zonesEnabled.toString(),
         "zonas" to "${mapZones.count { it.mode == ZoneMode.ALLOWED }} perm/${mapZones.count { it.mode == ZoneMode.BLOCKED }} proib",
         "corPorZona" to zoneCardColorsEnabled.toString(),
         "ruasPermitidas" to allowedKeywords.size.toString(),
         "bloqueadas" to blockedKeywords.size.toString(),
         "locaisBloqueados" to blockedPlaces.size.toString(),
         "ruasConfiaveis" to trustedStreets.size.toString(),
+        "locaisAprendidos" to learnedPlaces.size.toString(),
         "card" to "tam=$bannerScale ${bannerAutoHideSeconds}s mostra=$showRideInfoBannerEnabled",
         "botaoFlutuante" to "$floatingButtonEnabled tam=$floatingButtonSize sempre=$floatingButtonAlwaysOnTop",
         "botaoOffMin" to offButtonMinutes.toString(),
@@ -226,6 +265,65 @@ data class FilterConfig(
     val hasAllowedArea: Boolean
         get() = mapZones.any { it.mode == ZoneMode.ALLOWED } || allowedKeywords.isNotEmpty()
 
+    /** Atraso efetivo em segundos antes de aceitar automaticamente (0 = rapido padrao, 1..7 = contagem). */
+    fun effectiveAutoAcceptDelaySeconds(): Int = clampAutoActionDelaySeconds(autoAcceptDelaySeconds)
+
+    /** Atraso efetivo em segundos antes de recusar automaticamente (0 = rapido padrao, 1..7 = contagem). */
+    fun effectiveAutoRejectDelaySeconds(): Int = clampAutoActionDelaySeconds(autoRejectDelaySeconds)
+
+    /** Acao efetiva para trajeto real (rota): "reject", "decide" ou "accept". Compativel com configs legadas. */
+    fun effectiveTrafficRouteAction(): String {
+        val normalized = normalizeTrafficAction(trafficRouteAction)
+        return if (!trafficCheckEnabled && normalized == TRAFFIC_ACTION_DECIDE) {
+            TRAFFIC_ACTION_ACCEPT
+        } else {
+            normalized
+        }
+    }
+
+    /** Acao efetiva para tempo com transito: "reject", "decide" ou "accept". Compativel com configs legadas. */
+    fun effectiveTrafficTimeAction(): String {
+        val normalized = normalizeTrafficAction(trafficTimeAction)
+        return if (!trafficTimeCheckEnabled && normalized == TRAFFIC_ACTION_DECIDE) {
+            TRAFFIC_ACTION_ACCEPT
+        } else {
+            normalized
+        }
+    }
+
+    /** Margem efetiva de trajeto real em metros (100 m a 3000 m, padrao 700 m). */
+    fun effectiveTrafficRouteMarginMeters(): Int = clampTrafficRouteMarginMeters(trafficRouteMarginMeters)
+
+    /** Margem efetiva de tempo com transito em minutos (1 min a 20 min, padrao 2 min). */
+    fun effectiveTrafficTimeMarginMinutes(): Int = clampTrafficTimeMarginMinutes(trafficTimeMarginMinutes)
+
+    /** True se pelo menos um dos dois controles (trajeto real ou tempo com transito) precisar consultar /v1/traffic. */
+    fun needsTrafficCheck(): Boolean =
+        effectiveTrafficRouteAction() != TRAFFIC_ACTION_ACCEPT ||
+            effectiveTrafficTimeAction() != TRAFFIC_ACTION_ACCEPT
+
+    /** Atualiza acao de trajeto real mantendo trafficCheckEnabled sincronizado. */
+    fun withTrafficRouteAction(action: String): FilterConfig {
+        val normalized = normalizeTrafficAction(action)
+        return copy(
+            trafficRouteAction = normalized,
+            trafficCheckEnabled = normalized != TRAFFIC_ACTION_ACCEPT
+        )
+    }
+
+    /** Atualiza acao de tempo com transito mantendo trafficTimeCheckEnabled sincronizado. */
+    fun withTrafficTimeAction(action: String): FilterConfig {
+        val normalized = normalizeTrafficAction(action)
+        return copy(
+            trafficTimeAction = normalized,
+            trafficTimeCheckEnabled = normalized != TRAFFIC_ACTION_ACCEPT
+        )
+    }
+
+    /** True se pelo menos um dos dois controles de rota (trajeto real ou tempo com transito) estiver ligado. */
+    val anyRouteOrTrafficCheckEnabled: Boolean
+        get() = needsTrafficCheck()
+
     /** "Exigir embarque E destino na area" so vale com area definida (pedido do dono, 23/11/2026). */
     val effectiveRequireBoth: Boolean
         get() = requireBothPickupAndDropoff && hasAllowedArea
@@ -248,6 +346,40 @@ data class FilterConfig(
         }
 
     companion object {
+        const val AUTO_ACTION_DELAY_MIN_SECONDS = 0
+        const val AUTO_ACTION_DELAY_MAX_SECONDS = 7
+
+        fun clampAutoActionDelaySeconds(seconds: Int): Int =
+            seconds.coerceIn(AUTO_ACTION_DELAY_MIN_SECONDS, AUTO_ACTION_DELAY_MAX_SECONDS)
+
+        const val TRAFFIC_ACTION_REJECT = "reject"
+        const val TRAFFIC_ACTION_DECIDE = "decide"
+        const val TRAFFIC_ACTION_ACCEPT = "accept"
+
+        const val TRAFFIC_ROUTE_MARGIN_MIN_METERS = 100
+        const val TRAFFIC_ROUTE_MARGIN_MAX_METERS = 3000
+        const val TRAFFIC_ROUTE_MARGIN_STEP_METERS = 100
+        const val TRAFFIC_ROUTE_MARGIN_DEFAULT_METERS = 700
+
+        const val TRAFFIC_TIME_MARGIN_MIN_MINUTES = 1
+        const val TRAFFIC_TIME_MARGIN_MAX_MINUTES = 20
+        const val TRAFFIC_TIME_MARGIN_STEP_MINUTES = 1
+        const val TRAFFIC_TIME_MARGIN_DEFAULT_MINUTES = 2
+
+        fun normalizeTrafficAction(raw: String?, fallback: String = TRAFFIC_ACTION_DECIDE): String =
+            when (raw?.trim()?.lowercase()) {
+                TRAFFIC_ACTION_REJECT -> TRAFFIC_ACTION_REJECT
+                TRAFFIC_ACTION_DECIDE -> TRAFFIC_ACTION_DECIDE
+                TRAFFIC_ACTION_ACCEPT -> TRAFFIC_ACTION_ACCEPT
+                else -> fallback
+            }
+
+        fun clampTrafficRouteMarginMeters(meters: Int): Int =
+            meters.coerceIn(TRAFFIC_ROUTE_MARGIN_MIN_METERS, TRAFFIC_ROUTE_MARGIN_MAX_METERS)
+
+        fun clampTrafficTimeMarginMinutes(minutes: Int): Int =
+            minutes.coerceIn(TRAFFIC_TIME_MARGIN_MIN_MINUTES, TRAFFIC_TIME_MARGIN_MAX_MINUTES)
+
         const val FUEL_GASOLINA = "Gasolina"
         const val FUEL_ETANOL = "Etanol"
         const val FUEL_DIESEL = "Diesel"

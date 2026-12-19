@@ -14,9 +14,15 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.lifecycle.lifecycleScope
 import com.ligeirinho.filtrocorridas.R
 import com.ligeirinho.filtrocorridas.engine.FuelCalculator
+import com.ligeirinho.filtrocorridas.overlay.AddressSlot
+import com.ligeirinho.filtrocorridas.overlay.AlertSlot
 import com.ligeirinho.filtrocorridas.overlay.CardPalette
+import com.ligeirinho.filtrocorridas.overlay.MetricSlot
 import com.ligeirinho.filtrocorridas.overlay.OverlayManager
+import com.ligeirinho.filtrocorridas.overlay.RideCardBuilder
 import com.ligeirinho.filtrocorridas.overlay.RideCardModel
+import com.ligeirinho.filtrocorridas.overlay.SlotState
+import com.ligeirinho.filtrocorridas.overlay.StructuredRideData
 import com.ligeirinho.filtrocorridas.model.FilterConfig
 import com.ligeirinho.filtrocorridas.setup.SetupChecks
 import kotlinx.coroutines.launch
@@ -66,6 +72,7 @@ internal fun MainActivity.saveBannerScale(scale: Int) {
 }
 
 internal fun MainActivity.refreshVisualControls(config: FilterConfig) {
+    scheduleV7Render()
     // Tamanho escolhido: botao preenchido (mesmo estilo das outras escolhas do painel)
     val sizeButtons = listOf(binding.btnSizeCompact, binding.btnSizeNormal, binding.btnSizeLarge)
     sizeButtons.forEachIndexed { index, btn ->
@@ -100,7 +107,7 @@ internal fun MainActivity.tintColorButton(
     btn.backgroundTintList = ColorStateList.valueOf(bg)
     btn.strokeColor = ColorStateList.valueOf(accent)
     btn.strokeWidth = dp(2)
-    btn.setTextColor(Color.WHITE)
+    btn.setTextColor(if (CardPalette.relativeLuminance(bg) > 0.35) 0xFF09090B.toInt() else Color.WHITE)
 }
 
 internal fun MainActivity.safeColor(hex: String?, fallback: String): Int {
@@ -136,14 +143,14 @@ internal fun MainActivity.showColorPicker(slot: CardColorSlot) {
 
     var dialog: AlertDialog? = null
     colorPresets.forEach { (name, hex) ->
+        val (swBg, swAccent) = CardPalette.swatch(hex.toColorInt(), decisionFor(slot))
         val swatch = TextView(this).apply {
             text = if (hex.equals(current, ignoreCase = true)) "✓" else ""
             gravity = android.view.Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(if (CardPalette.relativeLuminance(swBg) > 0.35) 0xFF09090B.toInt() else Color.WHITE)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             contentDescription = name
-            val (swBg, swAccent) = CardPalette.swatch(hex.toColorInt(), decisionFor(slot))
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
                 setColor(swBg)
@@ -212,41 +219,86 @@ internal fun MainActivity.applySlotColor(slot: CardColorSlot, hex: String) {
     )
 }
 
-internal fun MainActivity.showPreview(decision: com.ligeirinho.filtrocorridas.engine.Decision, trafficHeavy: Boolean = false) {
-    if (!Settings.canDrawOverlays(this)) {
-        // So a previa usa "Sobrepor tela"; os cards em cima da 99/Uber vem da Acessibilidade
-        Toast.makeText(this, R.string.painel_para_ver_a_previa_aqui, Toast.LENGTH_LONG).show()
-        SetupChecks.open(this, SetupChecks.overlayIntents(this))
-        return
-    }
-    val overlay = previewOverlay ?: OverlayManager(applicationContext).also { previewOverlay = it }
-    val cfg = repository.load()
-    val est = FuelCalculator.estimate(6.7, 18.90, 42.0, cfg)
-    val profitLine = est?.let { listOfNotNull(it.profitText, it.netHourlyText).joinToString(" · ") }
+private fun MainActivity.ensureOverlayForPreview(): Boolean {
+    if (Settings.canDrawOverlays(this)) return true
+    if (isFinishing || isDestroyed) return false
+    MaterialAlertDialogBuilder(this)
+        .setTitle("Liberar prévia do card")
+        .setMessage(
+            "Para testar o card aqui no painel, libere a permissão “Aparecer sobre outros apps”.\n\n" +
+                "O card em cima das corridas já funciona normalmente sem isso."
+        )
+        .setPositiveButton("Liberar agora") { _, _ ->
+            SetupChecks.open(this, SetupChecks.overlayIntents(this))
+        }
+        .setNegativeButton("Agora não", null)
+        .show()
+    return false
+}
 
-    val (title, status, app, checklist) = if (trafficHeavy) listOf(
-        "Trânsito pesado agora",
-        "RECUSANDO",
+internal fun MainActivity.showPreview(
+    decision: com.ligeirinho.filtrocorridas.engine.Decision,
+    trafficHeavy: Boolean = false,
+    zoneColorHexOverride: String? = null,
+    checkingRoute: Boolean = false
+) {
+    if (!ensureOverlayForPreview()) return
+    val overlay = previewOverlay ?: OverlayManager(applicationContext).also { previewOverlay = it }
+    overlay.showRideCard(previewRideCard(repository.load(), decision, trafficHeavy, zoneColorHexOverride, checkingRoute))
+}
+
+internal fun previewRideCard(
+    cfg: FilterConfig,
+    decision: com.ligeirinho.filtrocorridas.engine.Decision,
+    trafficHeavy: Boolean = false,
+    zoneColorHexOverride: String? = null,
+    checkingRoute: Boolean = false
+): RideCardModel {
+
+    val isOutsideSample = !checkingRoute && !trafficHeavy &&
+        decision == com.ligeirinho.filtrocorridas.engine.Decision.OUTSIDE_AREA
+    val est = if (isOutsideSample) {
+        FuelCalculator.estimate(5.3, 6.60, 26.40, cfg)
+    } else {
+        FuelCalculator.estimate(if (trafficHeavy) 10.5 else 6.7, 18.90, if (trafficHeavy) 16.0 else 42.0, cfg)
+    }
+    val profitLine = est?.profitText
+
+    val priceText = if (isOutsideSample) "R$ 6,60" else "R$ 18,90"
+    val hourlyText = when {
+        isOutsideSample -> est?.netHourlyText ?: "R$ 26,40/h"
+        trafficHeavy -> "R$ 16/h"
+        else -> "R$ 42/h"
+    }
+
+    val (title, status, app, checklist) = if (checkingRoute) listOf(
+        "Conferindo rota real",
+        "CONFERINDO…",
         "99",
-        "✘ Trânsito agora: 25 min (a 99 dizia 11) → R$ 16/h\n✔ Nota 4,92  •  ✔ R$1,80/km  •  ✔ Emb 1,8km\n✔ Embarque: Rua Felizardo Fortes\n✔ Destino: Av. Brasil, Bonsucesso"
+        "🚦 Calculando trajeto real (GPS → Destino)…\n✔ Nota 4,95  •  ✔ R$42/h  •  ✔ 4/4 pré-ok\n✔ Embarque: Rua Pirangi, Bonsucesso\n✔ Destino: Av. Lobo Júnior, Penha"
+    ) else if (trafficHeavy) listOf(
+        "Trajeto real pior que o da 99",
+        "ROTA REAL PIOR · VOCÊ DECIDE",
+        "99",
+        "✘ Viagem real 4,4 km (a 99 dizia 1,8): volta/passarela → R$ 16/h\n✔ Nota 4,92  •  ✔ R$1,80/km  •  ✔ Emb 1,8km\n✔ Embarque: Rua Felizardo Fortes\n✔ Destino: Av. Nova York, Bonsucesso"
     ) else when (decision) {
         com.ligeirinho.filtrocorridas.engine.Decision.INSIDE_AREA -> listOf(
             "Dentro da área",
-            "ACEITANDO",
+            if (cfg.autoAcceptInsideArea) "ACEITANDO" else "VOCÊ DECIDE",
             "UBER",
-            "🚦 Trânsito ok: 12 min (a 99 dizia 11)\n✔ Nota 4,95  •  ✔ R$42/h  •  ✔ Emb 1,2km\n✔ Embarque: Rua Pirangi\n✔ Destino: Av. Lobo Júnior"
+            "🚦 Trânsito ok: 12 min (a Uber dizia 11)\n✔ Nota 4,95  •  ✔ R$42/h  •  ✔ Emb 1,2km\n✔ Embarque: Rua Pirangi\n✔ Destino: Av. Lobo Júnior"
         )
         com.ligeirinho.filtrocorridas.engine.Decision.OUTSIDE_AREA -> listOf(
             "Fora dos critérios",
-            "RECUSANDO",
+            if (cfg.autoRejectEnabled) "RECUSANDO" else "VOCÊ DECIDE",
             "99",
-            "✔ Nota 4,90  •  ✘ R$24/h (mín 30)\n✔ Embarque: Estrada do Laranjal\n✘ Destino fora: Belford Roxo"
+            "✘ R$23,47/h líq. (mín 40)  •  ✘ R$1,25/km (mín 1,30)  •  ✘ Emb 2,4km (máx 2,0)\n✔ Embarque: Rua João Silva, 150\n✘ Destino fora: Avenida Itaóca (1,1 km fora da área)"
         )
         com.ligeirinho.filtrocorridas.engine.Decision.INTER_ZONE -> listOf(
             "Corrida entre zonas",
             "VOCÊ DECIDE",
-            "UBER",
-            "✔ Embarque na Zona 1  •  ✔ Destino na Zona 2  •  ✔ 6,7 km"
+            "99",
+            "⇄ Embarque na Zona 1  •  ⇄ Destino na Zona 2  •  ✔ 6,7 km"
         )
         com.ligeirinho.filtrocorridas.engine.Decision.UNCERTAIN -> listOf(
             "Local incerto — confira",
@@ -256,44 +308,170 @@ internal fun MainActivity.showPreview(decision: com.ligeirinho.filtrocorridas.en
         )
         com.ligeirinho.filtrocorridas.engine.Decision.RETURN_TO_AREA -> listOf(
             "Retorno p/ Zona 2",
-            "VOCÊ DECIDE",
+            "IR P/ CASA",
             "99",
             "⇄ Embarque fora, leva p/ Zona 2: Rua Uranos\n✔ Destino: Rua Pirangi"
         )
         else -> listOf("Prévia", "INFO", "99", "Exemplo")
     }
 
-    overlay.showRideCard(
-        RideCardModel(
-            decision = decision,
-            appSource = app,
-            title = title,
-            statusLabel = status,
-            priceText = "R$ 18,90",
-            hourlyText = if (trafficHeavy) "R$ 16/h" else "R$ 42/h",
-            secondaryMetrics = listOf("R$ 2,82/km", "6,7 km", "★ 4,95"),
-            fuelText = est?.costText,
-            profitText = profitLine,
-            profitPositive = (est?.netProfit ?: 1.0) > 0.0,
-            checklist = checklist,
-            autoHideMs = 3500L
+    val rawStructured = when {
+        checkingRoute -> StructuredRideData(
+            priceText = priceText,
+            priceState = SlotState.OK,
+            hourlyText = hourlyText,
+            hourlyState = SlotState.OK,
+            pricePerKmSlot = MetricSlot("2,82/km", "R$/km bruto", SlotState.OK),
+            totalDistanceSlot = MetricSlot("6,7 km", "Total", SlotState.OK),
+            pickupDistanceSlot = MetricSlot("1,2 km", "Embarque", SlotState.OK),
+            ratingSlot = MetricSlot("★ 4,95", "Nota", SlotState.OK),
+            pickup = AddressSlot("Emb", "Rua Pirangi, Bonsucesso", SlotState.OK),
+            dropoff = AddressSlot("Dest", "Av. Lobo Júnior, Penha", SlotState.OK)
         )
+        trafficHeavy -> StructuredRideData(
+            priceText = priceText,
+            priceState = SlotState.OK,
+            hourlyText = hourlyText,
+            hourlyState = SlotState.BAD,
+            hourlyMeta = "mín 30",
+            pricePerKmSlot = MetricSlot("1,80/km", "R$/km bruto", SlotState.OK),
+            totalDistanceSlot = MetricSlot("10,5 km", "Total real", SlotState.BAD),
+            pickupDistanceSlot = MetricSlot("1,8 km", "Embarque", SlotState.OK),
+            ratingSlot = MetricSlot("★ 4,92", "Nota", SlotState.OK),
+            alert = AlertSlot("Trânsito agora: 25 min (a 99 dizia 11)", SlotState.BAD, "✕"),
+            pickup = AddressSlot("Emb", "Rua Felizardo Fortes", SlotState.OK),
+            dropoff = AddressSlot("Dest", "Av. Brasil, Bonsucesso", SlotState.OK)
+        )
+        isOutsideSample -> StructuredRideData(
+            priceText = priceText,
+            priceState = SlotState.BAD,
+            priceMeta = "mín R$ 7,00",
+            hourlyText = hourlyText,
+            hourlyState = SlotState.BAD,
+            hourlyMeta = "mín 40",
+            pricePerKmSlot = MetricSlot("1,25/km", "mín 1,30", SlotState.BAD),
+            totalDistanceSlot = MetricSlot("5,3 km", "Total", SlotState.NEUTRAL),
+            pickupDistanceSlot = MetricSlot("2,4 km", "Emb máx 2,0", SlotState.BAD),
+            ratingSlot = MetricSlot("★ 4,93", "Nota", SlotState.OK),
+            pickup = AddressSlot("Emb", "Rua João Silva, 150", SlotState.OK),
+            dropoff = AddressSlot("Dest", "Avenida Itaóca (1,1 km fora da área)", SlotState.BAD)
+        )
+        decision == com.ligeirinho.filtrocorridas.engine.Decision.INSIDE_AREA -> StructuredRideData(
+            priceText = priceText,
+            priceState = SlotState.OK,
+            hourlyText = hourlyText,
+            hourlyState = SlotState.OK,
+            pricePerKmSlot = MetricSlot("2,82/km", "R$/km bruto", SlotState.OK),
+            totalDistanceSlot = MetricSlot("6,7 km", "Total", SlotState.OK),
+            pickupDistanceSlot = MetricSlot("1,2 km", "Embarque", SlotState.OK),
+            ratingSlot = MetricSlot("★ 4,95", "Nota", SlotState.OK),
+            alert = AlertSlot("Trânsito ok: 12 min (a Uber dizia 11)", SlotState.OK, "🚦"),
+            pickup = AddressSlot("Emb", "Rua Pirangi, Bonsucesso", SlotState.OK),
+            dropoff = AddressSlot("Dest", "Av. Lobo Júnior, Penha", SlotState.OK)
+        )
+        decision == com.ligeirinho.filtrocorridas.engine.Decision.INTER_ZONE -> StructuredRideData(
+            priceText = priceText,
+            priceState = SlotState.OK,
+            hourlyText = hourlyText,
+            hourlyState = SlotState.OK,
+            pricePerKmSlot = MetricSlot("2,82/km", "R$/km bruto", SlotState.OK),
+            totalDistanceSlot = MetricSlot("6,7 km", "Total", SlotState.OK),
+            pickupDistanceSlot = MetricSlot("1,2 km", "Embarque", SlotState.OK),
+            ratingSlot = MetricSlot("★ 4,95", "Nota", SlotState.OK),
+            alert = AlertSlot("Zona 1 ➔ Zona 2", SlotState.INFO, "⇄"),
+            pickup = AddressSlot("Emb", "Rua Pirangi (Zona 1)", SlotState.OK),
+            dropoff = AddressSlot("Dest", "Av. Lobo Júnior (Zona 2)", SlotState.OK)
+        )
+        decision == com.ligeirinho.filtrocorridas.engine.Decision.UNCERTAIN -> StructuredRideData(
+            priceText = priceText,
+            priceState = SlotState.OK,
+            hourlyText = hourlyText,
+            hourlyState = SlotState.OK,
+            pricePerKmSlot = MetricSlot("2,82/km", "R$/km bruto", SlotState.OK),
+            totalDistanceSlot = MetricSlot("6,7 km", "Total", SlotState.OK),
+            pickupDistanceSlot = MetricSlot("1,2 km", "Embarque", SlotState.OK),
+            ratingSlot = MetricSlot("★ 4,95", "Nota", SlotState.OK),
+            pickup = AddressSlot("Emb", "Rua Pirangi", SlotState.OK),
+            dropoff = AddressSlot("Dest", "Rua Uranos (rua de divisa sem nº)", SlotState.WARN)
+        )
+        decision == com.ligeirinho.filtrocorridas.engine.Decision.RETURN_TO_AREA -> StructuredRideData(
+            priceText = priceText,
+            priceState = SlotState.OK,
+            hourlyText = hourlyText,
+            hourlyState = SlotState.OK,
+            pricePerKmSlot = MetricSlot("2,82/km", "R$/km bruto", SlotState.OK),
+            totalDistanceSlot = MetricSlot("6,7 km", "Total", SlotState.OK),
+            pickupDistanceSlot = MetricSlot("1,2 km", "Embarque", SlotState.OK),
+            ratingSlot = MetricSlot("★ 4,95", "Nota", SlotState.OK),
+            alert = AlertSlot("Embarque fora · leva p/ Zona 2", SlotState.INFO, "↩"),
+            pickup = AddressSlot("Emb", "Rua Uranos", SlotState.NEUTRAL),
+            dropoff = AddressSlot("Dest", "Rua Pirangi (Zona 2)", SlotState.OK)
+        )
+        else -> null
+    }
+    val structured = rawStructured?.let { it.copy(compactExtraReason = RideCardBuilder.compactExtraReason(it)) }
+
+    val sampleZoneName = when {
+        trafficHeavy -> "Bonsucesso"
+        decision == com.ligeirinho.filtrocorridas.engine.Decision.UNCERTAIN -> "Olaria"
+        else -> null
+    }
+    val sampleZoneColor = when {
+        trafficHeavy -> "#1D4ED8"
+        decision == com.ligeirinho.filtrocorridas.engine.Decision.UNCERTAIN -> "#1D4ED8"
+        else -> null
+    }
+    val effectiveZoneColorHex = if (trafficHeavy) CardPalette.WORSE_ROUTE_HEX else zoneColorHexOverride
+
+    return RideCardModel(
+        decision = decision,
+        appSource = app,
+        title = title,
+        statusLabel = status,
+        priceText = priceText,
+        hourlyText = hourlyText,
+        secondaryMetrics = if (isOutsideSample) listOf("R$ 1,25/km", "5,3 km", "★ 4,93") else listOf("R$ 2,82/km", "6,7 km", "★ 4,95"),
+        fuelText = est?.costText,
+        profitText = profitLine,
+        profitPositive = (est?.netProfit ?: 1.0) > 0.0,
+        checklist = checklist,
+        zoneColorHex = effectiveZoneColorHex,
+        autoHideMs = 3500L,
+        isCheckingRoute = checkingRoute,
+        destinationZoneName = sampleZoneName,
+        destinationZoneColorHex = sampleZoneColor,
+        worseRouteBannerText = if (trafficHeavy) "TRAJETO PIOR · 4,4 km reais (99: 1,8)" else null,
+        structured = structured
     )
 }
 
 internal fun MainActivity.showPreviewSequence() {
-    val order = listOf(
-        com.ligeirinho.filtrocorridas.engine.Decision.INSIDE_AREA,
-        com.ligeirinho.filtrocorridas.engine.Decision.OUTSIDE_AREA,
-        com.ligeirinho.filtrocorridas.engine.Decision.INTER_ZONE,
-        com.ligeirinho.filtrocorridas.engine.Decision.UNCERTAIN,
-        com.ligeirinho.filtrocorridas.engine.Decision.RETURN_TO_AREA
-    )
+    if (!ensureOverlayForPreview()) return
     lifecycleScope.launch {
-        for (d in order) {
-            showPreview(d)
-            kotlinx.coroutines.delay(2600L)
-        }
+        showPreview(
+            com.ligeirinho.filtrocorridas.engine.Decision.INSIDE_AREA,
+            zoneColorHexOverride = CardPalette.CHECKING_ROUTE_HEX,
+            checkingRoute = true
+        )
+        kotlinx.coroutines.delay(1500L)
+        showPreview(com.ligeirinho.filtrocorridas.engine.Decision.INSIDE_AREA)
+        kotlinx.coroutines.delay(1900L)
+        showPreview(com.ligeirinho.filtrocorridas.engine.Decision.OUTSIDE_AREA)
+        kotlinx.coroutines.delay(1900L)
+        showPreview(
+            com.ligeirinho.filtrocorridas.engine.Decision.INTER_ZONE,
+            zoneColorHexOverride = "#1D4ED8"
+        )
+        kotlinx.coroutines.delay(1600L)
+        showPreview(
+            com.ligeirinho.filtrocorridas.engine.Decision.INTER_ZONE,
+            zoneColorHexOverride = "#22D3EE"
+        )
+        kotlinx.coroutines.delay(1600L)
+        showPreview(com.ligeirinho.filtrocorridas.engine.Decision.UNCERTAIN)
+        kotlinx.coroutines.delay(1600L)
+        showPreview(com.ligeirinho.filtrocorridas.engine.Decision.RETURN_TO_AREA)
+        kotlinx.coroutines.delay(1800L)
         // Corrida que passou em tudo, mas o transito de agora derrubou o R$/h
         showPreview(com.ligeirinho.filtrocorridas.engine.Decision.OUTSIDE_AREA, trafficHeavy = true)
     }

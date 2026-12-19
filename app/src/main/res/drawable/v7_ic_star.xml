@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icone "star" do prototipo V7 (gerado por make_icons.py: mesmo desenho do HTML) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M 12 3 L 14.9 8.9 L 21.4 9.8 L 16.7 14.4 L 17.8 20.9 L 12 17.8 L 6.2 20.9 L 7.3 14.4 L 2.6 9.8 L 9.1 8.9 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

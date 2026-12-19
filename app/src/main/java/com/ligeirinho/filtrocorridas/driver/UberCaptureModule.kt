@@ -36,7 +36,7 @@ class UberCaptureModule : DriverCaptureModule {
 
     private val uberMinutesOnlyRegex = Regex("""^\s*(\d{1,3})\s*min(?:uto[s]?)?\s*$""", RegexOption.IGNORE_CASE)
     private val uberDistanceOnlyRegex = Regex("""^\s*\(?\s*(\d+(?:[.,]\d+)?)\s*(km|m)\s*\)?\s*$""", RegexOption.IGNORE_CASE)
-    private val uberEstPerKmRegex = Regex("""est\.?\s*(?:de\s*)?(?:r\$|rs|\$)\s*(\d+(?:[.,]\d+)?)\s*/\s*km""", RegexOption.IGNORE_CASE)
+    private val uberEstPerKmRegex = Regex("""est\.?\s*(?:de\s*)?(?:r\$|rs|\$)\s*(\d+(?:[.,]\d+)?)\s*/\s*(?:km|knm|kmn|kmr|krn)\b""", RegexOption.IGNORE_CASE)
     private val uberEstPrefixRegex = Regex("""^est\.?\s*(?:de\s*)?r?\$""", RegexOption.IGNORE_CASE)
     private val decimalPartRegex = Regex("""[.,]\d{1,2}\b""")
 
@@ -80,10 +80,12 @@ class UberCaptureModule : DriverCaptureModule {
     private val uberCancelledHints = listOf(
         "usuario cancelou",
         "passageiro cancelou",
+        "remetente cancelou",
         "cliente cancelou",
         "voce cancelou",
         "viagem cancelada",
         "corrida cancelada",
+        "entrega cancelada",
         "solicitacao cancelada"
     )
     private val uberRatingHints = listOf(
@@ -122,7 +124,9 @@ class UberCaptureModule : DriverCaptureModule {
             .filter { it.isNotEmpty() }
             .filterNot { raw ->
                 val norm = TextNormalizer.normalize(raw)
-                raw.contains("✔") || raw.contains("✘") || ownOverlayMarkers.any { norm.contains(it) }
+                raw.contains("✔") || raw.contains("✘") ||
+                    ownOverlayMarkers.any { norm.contains(it) } ||
+                    RideOfferParser.OWN_OVERLAY_FUEL_LINE_REGEX.containsMatchIn(norm)
             }
             .map { TextNormalizer.normalize(it) }
 
@@ -260,7 +264,14 @@ class UberCaptureModule : DriverCaptureModule {
                 norm.contains("detalhes da tarifa") ||
                 norm.contains("seus ganhos") ||
                 norm.contains("apos o pagamento") ||
-                norm.contains("tarifa do passageiro")
+                norm.contains("tarifa do passageiro") ||
+                norm.contains("a corrida foi pessima") ||
+                norm.contains("lista de bloqueio") ||
+                norm.contains("o que aconteceu") ||
+                norm.contains("central de ganhos") ||
+                norm.contains("filtrar viagens") ||
+                norm.contains("filtros de viagem") ||
+                norm.contains("aceitar dinheiro")
         }
 
         val nineNineTaxaRegex = Regex("""t?axa\s*99""")
@@ -272,6 +283,12 @@ class UberCaptureModule : DriverCaptureModule {
                 norm.contains("escolha uma") ||
                 norm.startsWith("moto nova") ||
                 norm.contains("99 abastece") ||
+                norm.contains("99abastece") ||
+                norm.contains("rota99") ||
+                norm.contains("conta99") ||
+                norm.contains("didi elite") ||
+                norm.contains("central de ganhos") ||
+                norm.contains("ganhos do dia") ||
                 norm.contains("nao afeta a ta") ||
                 norm.contains("perfil essencial") ||
                 norm.contains("cpf e cartao") ||
@@ -288,6 +305,7 @@ class UberCaptureModule : DriverCaptureModule {
                 norm.contains("xrecorder") ||
                 norm.contains("gravado por") ||
                 ownOverlayMarkers.any { norm.contains(it) } ||
+                RideOfferParser.OWN_OVERLAY_FUEL_LINE_REGEX.containsMatchIn(norm) ||
                 norm == "on" ||
                 norm == "pausa"
             ) {
@@ -299,10 +317,16 @@ class UberCaptureModule : DriverCaptureModule {
                 continue
             }
 
-            // Detecta telas de cobranca/recibo pos-corrida da 99 ANTES do corte Y>=24%
-            // (ex.: "Cobrar do passageiro" fica em Y13%, "Confirmar pagamento" em Y76%, "Pagamento recebido!" em Y44%)
+            // Detecta telas de cobranca/recibo pos-corrida da 99 e marcadores da 99 ANTES do corte Y>=24%
+            // (ex.: "Cobrar do passageiro" em Y13%, "0% de Taxa99" em Y15%..Y19%, "Central de ganhos" em Y7%)
             if (isPaymentOrReceiptLine(norm)) {
                 hasPaymentOrReceiptMarker = true
+            }
+            if (isNineNineLine(norm)) {
+                hasAny99Marker = true
+                if (box == null || box.top >= screenHeight * 0.48f) {
+                    hasCard99MarkerInBottom = true
+                }
             }
 
             // Ignora o topo da tela (< 24%: barra preta de navegacao GPS / notificacoes / cabecalho de app de fundo)
@@ -314,23 +338,19 @@ class UberCaptureModule : DriverCaptureModule {
                 has99NavScreenMarker = true
             }
 
-            if (isNineNineLine(norm)) {
-                hasAny99Marker = true
-                if (box == null || box.top >= screenHeight * 0.48f) {
-                    hasCard99MarkerInBottom = true
-                }
-            }
-
             filtered.add(IndexedLine(raw, norm, box))
 
             // Detecta a linha do cabecalho interno do card da Uber ("Moto", "Exclusivo", "UberX", "Flash").
-            // O selo da Uber nunca vem com valor na mesma linha: "R$15 | Moto" e cartao de Recompensas da 99 (22/11).
+            // Usa apenas nomes exatos do selo Uber (nunca endsWith(" moto"), que casava com "DiDi Elite Moto" e
+            // "Postura incorreta na moto" dentro da 99).
             if (headerBadgeBox == null &&
                 box != null &&
                 !currencyRegex.containsMatchIn(raw) &&
                 box.top in (screenHeight * 0.26f).toInt()..(screenHeight * 0.72f).toInt() &&
-                (norm == "moto" || norm.endsWith(" moto") || norm == "exclusivo" ||
-                    norm.contains("moto exclusivo") || norm == "uberx" || norm == "flash" || norm == "comfort")
+                (norm == "moto" || norm == "uber moto" || norm == "moto flash" || norm == "flash moto" ||
+                    norm == "exclusivo" || norm == "moto exclusivo" || norm == "uberx" || norm == "flash" ||
+                    norm == "uber flash" || norm == "comfort" || norm == "uber comfort" || norm == "black" ||
+                    norm == "uber black" || norm == "bag" || norm == "uber bag")
             ) {
                 headerBadgeBox = box
                 hasUberSpecificMarker = true
@@ -364,7 +384,16 @@ class UberCaptureModule : DriverCaptureModule {
                 priceBox = box
             }
 
-            if (uberAcceptHints.any { norm == it || norm.startsWith("aceitar") || norm.contains("tenho interesse") }) {
+            val isSettingAcceptToggle = norm.startsWith("aceitar ") && (
+                norm.contains("dinheiro") ||
+                    norm.contains("cartao") ||
+                    norm.contains("pix") ||
+                    norm.contains("solicitac") ||
+                    norm.contains("se tocar")
+                )
+            if (!isSettingAcceptToggle &&
+                uberAcceptHints.any { norm == it || norm.startsWith("aceitar") || norm.contains("tenho interesse") }
+            ) {
                 if (box == null || box.top > screenHeight * 0.50f) {
                     hasAcceptOrInterestBtn = true
                     if (norm == "aceitar" || norm.startsWith("aceitar") || norm.contains("tenho interesse")) {
@@ -378,9 +407,9 @@ class UberCaptureModule : DriverCaptureModule {
         }
 
         if (hasCard99MarkerInBottom) return null
-        if (hasPaymentOrReceiptMarker && !hasUberSpecificMarker && !hasLegHeader) return null
+        if (hasPaymentOrReceiptMarker && !hasLegHeader) return null
         if (has99NavScreenMarker && !hasAcceptOrInterestBtn && !hasUberSpecificMarker) return null
-        if (hasAny99Marker && !hasUberSpecificMarker && !hasStrongAcceptBtn) return null
+        if (hasAny99Marker && !hasUberSpecificMarker) return null
 
         // Clipa linhas acima do cabecalho real do card da Uber ("Moto", "Exclusivo", "UberX") para evitar vazamento
         // do historico/banner do proprio app ou textos de outros apps atras do card transparente da Uber
@@ -416,8 +445,10 @@ class UberCaptureModule : DriverCaptureModule {
         val estPerKm = extractEstimatedPerKm(cardLines)
         val rating = extractUberRating(cardLines)
 
-        // Tela sem enderecos, sem trechos e sem marcador da Uber nao e oferta da Uber (evita falsos UNKNOWN_KEEP)
-        if (legsResult.pickup == null && legsResult.dropoff == null && !hasLegHeader && !hasUberSpecificMarker) {
+        // Tela sem enderecos, sem trechos e sem preco nao e oferta da Uber (evita falsos UNKNOWN_KEEP / Preferencias)
+        if (legsResult.pickup == null && legsResult.dropoff == null && !hasLegHeader &&
+            (rawPriceInfo == null || !hasStrongAcceptBtn)
+        ) {
             return null
         }
 
@@ -593,6 +624,7 @@ class UberCaptureModule : DriverCaptureModule {
             pickupMinutes = legsResult.pickupMinutes,
             dropoffMinutes = legsResult.dropoffMinutes,
             pricePerKm = pricePerKm,
+            cardPricePerKm = estPerKm,
             hourlyRate = hourlyRate,
             passengerRating = rating,
             isNewPassenger = false,
@@ -720,6 +752,10 @@ class UberCaptureModule : DriverCaptureModule {
     internal fun normalizeLegOcrNoise(raw: String): String {
         // Icone do trecho colado nos minutos ("O6 min" -> "6 min"), igual ao visual novo da 99
         var s = RideOfferParser.stripLegIconNoise(raw)
+        // Normaliza pontuacao dupla ("20.,4 km" -> "20.4 km"), ponto inicial ("(.8 km)" -> "(0.8 km)") e "knm"/"kmn" -> "km"
+        s = s.replace(Regex("""(\d)\s*[.,]{2}\s*(\d)"""), "$1.$2")
+        s = s.replace(Regex("""(?<=[\s(\-•·*])[.,](\d)"""), "0.$1")
+        s = s.replace(Regex("""(?<=\d\s?)(?:knm|kmn|kmr|krn|krm|km[nr]|kn)\b""", RegexOption.IGNORE_CASE), "km")
         // Remove espaco espuriamente inserido ao redor do ponto/virgula decimal ("7. 6 km" -> "7.6 km")
         s = s.replace(Regex("""(\d)\s*([.,])\s*(\d)"""), "$1$2$3")
         // Remove letra/simbolo de marcador solto colado antes de digitos/min ("d 1l minutos", "? 1l min", "b 23 minutos")
@@ -741,19 +777,35 @@ class UberCaptureModule : DriverCaptureModule {
         s = s.replace(Regex("""\b(\d)\s+(\d)\s*(min(?:uto[s]?)?)""", RegexOption.IGNORE_CASE)) { m ->
             "${m.groupValues[1]}${m.groupValues[2]} ${m.groupValues[3]}"
         }
-        // Corrige numeros misturados com I/l dentro de "(21.l km)" ou "(l.2 km)"
-        s = s.replace(Regex("""\(\s*([0-9Il|!]+(?:[.,][0-9Il|!]+)?)\s*(km|m)\s*\)""", RegexOption.IGNORE_CASE)) { m ->
-            val fixedNum = m.groupValues[1].replace(Regex("""[Il|!]"""), "1")
-            "($fixedNum ${m.groupValues[2]})"
+        // Corrige numeros misturados com I/l/O dentro de "(21.l km)" ou "(l.2 km)" ou "(O.8 km)"
+        s = s.replace(Regex("""\(\s*([0-9Il|!Oo]+(?:[.,][0-9Il|!Oo]+)?)\s*(km|m)\s*\)""", RegexOption.IGNORE_CASE)) { m ->
+            val rawNum = m.groupValues[1]
+            if (rawNum.any { it.isDigit() } || rawNum.all { it in "Il|!" }) {
+                val fixedNum = rawNum.replace(Regex("""[Il|!]"""), "1").replace(Regex("""[Oo]"""), "0")
+                "($fixedNum ${m.groupValues[2]})"
+            } else {
+                m.value
+            }
         }
         return s
     }
 
-    private fun extractEstimatedPerKm(lines: List<String>): Double? {
-        for (line in lines) {
+    internal fun extractEstimatedPerKm(lines: List<String>): Double? {
+        for (rawLine in lines) {
+            val line = RideOfferParser.fixCurrencyOcr(rawLine)
             val match = uberEstPerKmRegex.find(line) ?: continue
-            val valKm = match.groupValues[1].replace(",", ".").toDoubleOrNull()
-            if (valKm != null && valKm > 0.2) return valKm
+            val rawToken = match.groupValues[1]
+            val hasDecimal = rawToken.contains('.') || rawToken.contains(',')
+            val rawVal = rawToken.replace(",", ".").toDoubleOrNull() ?: continue
+            val value = when {
+                !hasDecimal && rawToken.length in 3..4 && (rawVal > 30.0 || rawToken.startsWith("0")) -> {
+                    val recovered = kotlin.math.round((rawVal / 100.0) * 100.0) / 100.0
+                    if (recovered in 0.30..30.0) recovered else continue
+                }
+                rawVal in 0.30..30.0 -> rawVal
+                else -> continue
+            }
+            return value
         }
         return null
     }
@@ -813,6 +865,15 @@ class UberCaptureModule : DriverCaptureModule {
         val stopsCount: Int
     )
 
+    private val inlineUberWaitInfoRegex = Regex(
+        """\s*(?:[a-z]{1,2}\s+)?espera\s+m[eé]dia\s+na\s+retirada.*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val trailingRioNoiseRegex = Regex(
+        """(rio\s+de[\s.]+janeiro)\s+[a-z]{1,2}\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
     private fun isMetadataOrActionLine(raw: String, norm: String): Boolean {
         return uberRatingWithCountRegex.containsMatchIn(raw) ||
             norm == "verificado" ||
@@ -820,11 +881,29 @@ class UberCaptureModule : DriverCaptureModule {
             norm == "moto" ||
             norm.endsWith(" moto") ||
             norm.contains("incluido") ||
+            norm.contains("espera media") ||
+            norm.contains("na retirada") ||
             uberEstPerKmRegex.containsMatchIn(raw) ||
             uberEstPrefixRegex.containsMatchIn(norm) ||
             currencyRegex.containsMatchIn(raw) ||
             detectUberStopCount(norm) > 0 ||
             uberAcceptHints.any { norm == it || norm.startsWith("aceitar") || norm.contains("tenho interesse") }
+    }
+
+    private fun cleanUberAddressCandidate(raw: String): String =
+        raw.replace(inlineUberWaitInfoRegex, "")
+            .replace(trailingRioNoiseRegex, "$1")
+            .trim()
+
+    private fun endsWithKnownCityLoose(raw: String): Boolean {
+        val loose = com.ligeirinho.filtrocorridas.engine.AddressParser.normalizeLoose(raw)
+        return loose.endsWith("rio de janeiro") ||
+            loose.endsWith("ri janeiro") ||
+            loose.endsWith("duque de caxias") ||
+            loose.endsWith("nova iguacu") ||
+            loose.endsWith("sao joao de meriti") ||
+            loose.endsWith("belford roxo") ||
+            loose.endsWith("nilopolis")
     }
 
     private fun extractUberLegsAndStops(lines: List<String>): UberLegsData {
@@ -900,29 +979,51 @@ class UberCaptureModule : DriverCaptureModule {
 
                 val addrParts = mutableListOf<String>()
                 var j = i + 1
-                while (j < normalizedLines.size && addrParts.size < 2) {
-                    val cand = normalizedLines[j].trim()
-                    val normCand = TextNormalizer.normalize(cand)
+                while (j < normalizedLines.size && addrParts.size < 3) {
+                    val rawCand = normalizedLines[j].trim()
+                    val normRawCand = TextNormalizer.normalize(rawCand)
 
-                    if (uberLegHeaderRegex.containsMatchIn(cand) ||
-                        uberDistanceOnlyRegex.matches(cand) ||
-                        uberAcceptHints.any { normCand == it || normCand.startsWith("aceitar") || normCand.contains("tenho interesse") }
+                    if (uberLegHeaderRegex.containsMatchIn(rawCand) ||
+                        uberDistanceOnlyRegex.matches(rawCand) ||
+                        uberAcceptHints.any { normRawCand == it || normRawCand.startsWith("aceitar") || normRawCand.contains("tenho interesse") }
                     ) {
                         break
                     }
 
-                    if (isMetadataOrActionLine(cand, normCand)) {
+                    if (isMetadataOrActionLine(rawCand, normRawCand)) {
+                        // Apos ja ter coletado o endereco, "Espera media na retirada: 0 min" encerra o bloco do embarque
+                        if (addrParts.isNotEmpty() && (normRawCand.contains("espera media") || normRawCand.contains("na retirada"))) {
+                            j++
+                            break
+                        }
                         j++
                         continue
                     }
 
-                    if (cand.length >= 4) {
+                    val cand = cleanUberAddressCandidate(rawCand)
+                    val lastAddr = addrParts.lastOrNull().orEmpty().trimEnd()
+                    val isWrappedNum = addrParts.isNotEmpty() &&
+                        RideOfferParser.WRAPPED_HOUSE_NUMBER_LINE_REGEX.matches(cand) &&
+                        (lastAddr.endsWith(",") || !lastAddr.any { it.isDigit() })
+                    val isCommaCont = addrParts.isNotEmpty() &&
+                        lastAddr.endsWith(",") &&
+                        cand.length >= 3 &&
+                        cand.any { it.isLetterOrDigit() }
+                    val isThirdLineCityTail = addrParts.size == 2 && (
+                        endsWithKnownCityLoose(cand) ||
+                            com.ligeirinho.filtrocorridas.engine.AddressParser.normalizeLoose(cand) == "de janeiro" ||
+                            com.ligeirinho.filtrocorridas.engine.AddressParser.normalizeLoose(cand) == "janeiro" ||
+                            isWrappedNum ||
+                            isCommaCont
+                        )
+                    if (addrParts.size == 2 && !isThirdLineCityTail) {
+                        break
+                    }
+
+                    if (cand.length >= 4 || isWrappedNum || isCommaCont) {
                         addrParts.add(cand)
-                        // Se a linha ja fecha com cidade (ex: "Rio de Janeiro", "Duque de Caxias"), encerra esse endereco
-                        if (normCand.endsWith("rio de janeiro") || normCand.endsWith("duque de caxias") ||
-                            normCand.endsWith("nova iguacu") || normCand.endsWith("sao joao de meriti") ||
-                            normCand.endsWith("belford roxo") || normCand.endsWith("nilopolis")
-                        ) {
+                        // Se a linha ja fecha com cidade (incl. "Rio de.Janeiro"), encerra esse endereco
+                        if (endsWithKnownCityLoose(cand)) {
                             j++
                             break
                         }
@@ -942,14 +1043,22 @@ class UberCaptureModule : DriverCaptureModule {
         if (addresses.size == 1 && lastAddressEndIdx in 1 until normalizedLines.size) {
             val extraAddr = mutableListOf<String>()
             var k = lastAddressEndIdx
-            while (k < normalizedLines.size && extraAddr.size < 2) {
-                val cand = normalizedLines[k].trim()
-                val normCand = TextNormalizer.normalize(cand)
+            while (k < normalizedLines.size && extraAddr.size < 3) {
+                val rawCand = normalizedLines[k].trim()
+                val normCand = TextNormalizer.normalize(rawCand)
                 if (uberAcceptHints.any { normCand == it || normCand.startsWith("aceitar") || normCand.contains("tenho interesse") }) {
                     break
                 }
-                if (!isMetadataOrActionLine(cand, normCand) && cand.length >= 4) {
-                    extraAddr.add(cand)
+                if (!isMetadataOrActionLine(rawCand, normCand)) {
+                    val cand = cleanUberAddressCandidate(rawCand)
+                    val isWrappedNum = extraAddr.isNotEmpty() && RideOfferParser.WRAPPED_HOUSE_NUMBER_LINE_REGEX.matches(cand)
+                    if (cand.length >= 4 || isWrappedNum) {
+                        extraAddr.add(cand)
+                        if (endsWithKnownCityLoose(cand)) {
+                            k++
+                            break
+                        }
+                    }
                 }
                 k++
             }

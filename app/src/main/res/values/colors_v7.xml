@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cores do V7 (design/prototipo_v7_ligeirinho.html), tema claro.
+    Mesmos valores dos tokens CSS do prototipo (.screen.t-light e .p-cobalt).
+    Texto de estado (verde, amarelo, vermelho) mais escuro que no V6 para passar no contraste AA.
+-->
+<resources>
+    <color name="v7_bg">#F7F9FC</color>
+    <color name="v7_card">#FFFFFF</color>
+    <color name="v7_elev">#EEF2F8</color>
+    <color name="v7_dock">#FFFFFF</color>
+    <color name="v7_border">#E2E8F0</color>
+    <color name="v7_border_strong">#CBD5E1</color>
+    <color name="v7_text">#0F172A</color>
+    <color name="v7_muted">#5B677D</color>
+
+    <color name="v7_ok">#047857</color>
+    <color name="v7_ok_fill">#047857</color>
+    <color name="v7_ok_soft">#ECFDF5</color>
+    <color name="v7_ok_border">#A7F3D0</color>
+
+    <color name="v7_warn">#B45309</color>
+    <color name="v7_warn_fill">#B45309</color>
+    <color name="v7_warn_soft">#FFF8EB</color>
+    <color name="v7_warn_border">#FCD9A0</color>
+
+    <color name="v7_bad">#BE123C</color>
+    <color name="v7_bad_fill">#BE123C</color>
+    <color name="v7_bad_soft">#FFF1F2</color>
+    <color name="v7_bad_border">#FECDD3</color>
+
+    <color name="v7_inter">#6D28D9</color>
+    <color name="v7_inter_soft">#F3EEFF</color>
+
+    <color name="v7_pink">#D6336F</color>
+    <color name="v7_track">#CBD5E1</color>
+    <color name="v7_scrim">#850F172A</color>
+    <color name="v7_toast_bg">#0F172A</color>
+    <color name="v7_toast_fg">#F8FAFC</color>
+    <color name="v7_toast_link">#93C5FD</color>
+
+    <color name="v7_primary">#2563EB</color>
+    <color name="v7_primary_fill">#2563EB</color>
+    <color name="v7_primary_soft">#EAF1FF</color>
+    <color name="v7_primary_border">#BCD0FA</color>
+
+    <!-- Mapa ilustrado das zonas e mini radar -->
+    <color name="v7_map_bg">#E7ECF8</color>
+    <color name="v7_map_block">#DCE4F5</color>
+    <color name="v7_map_minor">#FFFFFF</color>
+    <color name="v7_map_major">#C8D5EE</color>
+    <color name="v7_map_river">#CFE3FF</color>
+    <color name="v7_map_park">#D5F0DF</color>
+    <color name="v7_map_label">#526075</color>
+    <color name="v7_map_chip">#0F172A</color>
+    <color name="v7_radar_bg">#EAF0FA</color>
+    <color name="v7_radar_road">#FFFFFF</color>
+</resources>

@@ -26,7 +26,8 @@
         android:paddingStart="16dp"
         android:paddingTop="12dp"
         android:paddingEnd="14dp"
-        android:paddingBottom="10dp">
+        android:paddingBottom="10dp"
+                    android:visibility="gone">
 
         <ImageView
             android:id="@+id/imgBrandBadge"
@@ -163,7 +164,8 @@
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:alpha="0"
-        android:background="?attr/colorOutlineVariant" />
+        android:background="?attr/colorOutlineVariant"
+                    android:visibility="gone" />
 
     <!-- Aviso fixo durante o teste grátis -->
     <LinearLayout
@@ -315,10 +317,41 @@
                 android:id="@+id/rootContentLayout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingTop="4dp"
-                android:paddingBottom="116dp">
+                android:orientation="vertical">
+
+                <!-- ============================================================== -->
+                <!-- V7: cada aba e montada por codigo (ui/V7Screens.kt) igual ao   -->
+                <!-- design/prototipo_v7_ligeirinho.html. As secoes antigas abaixo  -->
+                <!-- ficam escondidas, mas as chaves e campos delas continuam sendo -->
+                <!-- usados (salvar, validar, avisos).                              -->
+                <!-- ============================================================== -->
+                <LinearLayout
+                    android:id="@+id/v7Operar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:tag="tab_inicio" />
+
+                <LinearLayout
+                    android:id="@+id/v7Zonas"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:tag="tab_zonas" />
+
+                <LinearLayout
+                    android:id="@+id/v7Ganhos"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:tag="tab_historico" />
+
+                <LinearLayout
+                    android:id="@+id/v7Ajustes"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:tag="tab_ajustes" />
 
                 <!-- ================================================================ -->
                 <!-- ABA 1: OPERAR (tag="tab_inicio")                                -->
@@ -331,7 +364,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="16dp"
-                    android:tag="tab_inicio">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:id="@+id/heroContent"
@@ -500,7 +534,8 @@
                     style="@style/Widget.Filtro.Section"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:tag="tab_inicio">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout
                         style="@style/Widget.Filtro.SectionHeader"
@@ -606,7 +641,8 @@
                     style="@style/Widget.Filtro.Section"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:tag="tab_inicio">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -667,7 +703,8 @@
                     style="@style/Widget.Filtro.Section"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:tag="tab_inicio">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -843,7 +880,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:tag="tab_inicio">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/cardTelemetry"
@@ -1372,6 +1410,12 @@
                                         </com.google.android.material.textfield.TextInputLayout>
                                     </LinearLayout>
 
+                                    <com.google.android.material.materialswitch.MaterialSwitch
+                                        android:id="@+id/switchTrafficTimeCheck"
+                                        style="@style/Widget.Filtro.Switch"
+                                        android:layout_width="match_parent"
+                                        android:text="@string/main_traffic_time_check" />
+
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
@@ -1615,7 +1659,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="18dp"
-                    android:tag="tab_zonas">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout style="@style/Widget.Filtro.CardBody">
                         <LinearLayout
@@ -1686,7 +1731,8 @@
                     style="@style/Widget.Filtro.Section"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:tag="tab_zonas">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout style="@style/Widget.Filtro.SectionHeader">
                         <ImageView
@@ -1777,7 +1823,8 @@
                     style="@style/Widget.Filtro.Section"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:tag="tab_zonas">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout style="@style/Widget.Filtro.SectionHeader">
                         <ImageView
@@ -1870,7 +1917,8 @@
                     style="@style/Widget.Filtro.Section"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:tag="tab_zonas">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout style="@style/Widget.Filtro.SectionHeader">
                         <ImageView
@@ -1916,7 +1964,8 @@
                     style="@style/Widget.Filtro.Section"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:tag="tab_zonas">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:id="@+id/headerStreetLists"
@@ -2020,7 +2069,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="14dp"
                     android:orientation="vertical"
-                    android:tag="tab_historico">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -2125,7 +2175,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:tag="tab_historico">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <!-- Segmento 1: Resumo -->
                     <LinearLayout
@@ -2504,7 +2555,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:tag="tab_ajustes">
+                    android:tag="legacy"
+                    android:visibility="gone">
 
                     <!-- Barra de 4 sub-guias de Ajustes -->
                     <LinearLayout
@@ -3815,7 +3867,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:layout_marginBottom="90dp"
+            android:layout_marginBottom="12dp"
             android:clipToPadding="false"
             android:gravity="center_horizontal"
             android:orientation="vertical"
@@ -3836,24 +3888,7 @@
                 app:iconGravity="textStart" />
         </LinearLayout>
 
-        <!-- Dock flutuante das 4 abas -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/navDock"
-            style="@style/Widget.Filtro.NavDock"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginBottom="16dp">
 
-            <LinearLayout
-                android:id="@+id/navRow"
-                android:layout_width="wrap_content"
-                android:layout_height="60dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="6dp" />
-        </com.google.android.material.card.MaterialCardView>
 
         <com.google.android.material.bottomnavigation.BottomNavigationView
             android:id="@+id/bottomNav"
@@ -3863,5 +3898,29 @@
             android:visibility="gone"
             app:menu="@menu/main_tabs" />
     </FrameLayout>
+
+    <!-- Barra de abas V7: fixa no pe, linha fina em cima, as 4 abas com icone e nome -->
+    <LinearLayout
+        android:id="@+id/navDock"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/v7_dock"
+        android:orientation="vertical">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/v7_border" />
+
+        <LinearLayout
+            android:id="@+id/navRow"
+            android:layout_width="match_parent"
+            android:layout_height="73dp"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="14dp" />
+    </LinearLayout>
 
 </com.ligeirinho.filtrocorridas.SectionTabsLayout>

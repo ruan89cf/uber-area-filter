@@ -82,7 +82,7 @@
                 android:layout_marginHorizontal="6dp"
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="18dp"
-                android:fontFamily="@font/inter_bold"
+                android:fontFamily="@font/comfortaa_bold"
                 android:textAppearance="@style/TextAppearance.Filtro.Caption" />
 
             <LinearLayout

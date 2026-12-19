@@ -28,7 +28,8 @@ object AppCaptureRouter {
         screenHeight: Int,
         config: FilterConfig,
         preferredAppSource: String? = null,
-        uberWindowBounds: Rect? = null
+        uberWindowBounds: Rect? = null,
+        ownBannerRange: IntRange? = null
     ): ParsedRideOffer? {
         val orderedLines = visionText.textBlocks
             .flatMap { it.lines }
@@ -42,7 +43,8 @@ object AppCaptureRouter {
             screenHeight = screenHeight,
             config = config,
             preferredAppSource = preferredAppSource,
-            uberWindowBounds = uberWindowBounds
+            uberWindowBounds = uberWindowBounds,
+            ownBannerRange = ownBannerRange
         )
     }
 
@@ -53,8 +55,20 @@ object AppCaptureRouter {
         screenHeight: Int,
         config: FilterConfig,
         preferredAppSource: String? = null,
-        uberWindowBounds: Rect? = null
+        uberWindowBounds: Rect? = null,
+        ownBannerRange: IntRange? = null
     ): ParsedRideOffer? {
+        val cleanLines = if (ownBannerRange != null) {
+            orderedLines.filter { (raw, box) ->
+                if (box == null) return@filter true
+                val centerY = (box.top + box.bottom) / 2
+                if (centerY !in ownBannerRange) return@filter true
+                val norm = TextNormalizer.normalize(raw)
+                norm.contains("nao afeta") || norm.contains("afeta a ta")
+            }
+        } else {
+            orderedLines
+        }
         return when (CaptureMode.from(config)) {
             CaptureMode.NONE -> null
 
@@ -62,7 +76,7 @@ object AppCaptureRouter {
             // Com 1 app so, toda tela lida e desse app: as etapas da corrida (em viagem, "Voce cancelou a corrida",
             // tela inicial) tambem voltam, senao o painel de Ganhos nao ve cancelamentos nem aceites feitos na mao.
             CaptureMode.SINGLE_99 -> nineNineModule.parseOrderedLines(
-                orderedLines = orderedLines,
+                orderedLines = cleanLines,
                 bitmap = bitmap,
                 screenWidth = screenWidth,
                 screenHeight = screenHeight,
@@ -74,7 +88,7 @@ object AppCaptureRouter {
             // Especializacao total Uber: sem interferencia da 99 (cobre 1o plano e pop-up em 2o plano)
             CaptureMode.SINGLE_UBER -> {
                 val parsed = uberModule.tryParseOrderedLinesWithBounds(
-                    orderedLines = orderedLines,
+                    orderedLines = cleanLines,
                     bitmap = bitmap,
                     screenWidth = screenWidth,
                     screenHeight = screenHeight,
@@ -84,13 +98,13 @@ object AppCaptureRouter {
                 if (parsed != null && parsed.isRideOffer) {
                     parsed
                 } else {
-                    uberModule.parseLifecycleState(orderedLines, uberWindowBounds)
+                    uberModule.parseLifecycleState(cleanLines, uberWindowBounds)
                 }
             }
 
             // Modo simultaneo (99 + Uber ativos juntos)
             CaptureMode.DUAL -> parseDualSimultaneous(
-                orderedLines = orderedLines,
+                orderedLines = cleanLines,
                 bitmap = bitmap,
                 screenWidth = screenWidth,
                 screenHeight = screenHeight,
@@ -184,9 +198,10 @@ object AppCaptureRouter {
                 includeLifecycleStates = true
             )
             if (nineNineParsed != null) {
+                val nineNineOwnsLifecycle = preferredAppSource != "UBER" || hasStrong99
                 val isActionable = nineNineParsed.isRideOffer ||
-                    nineNineParsed.isContinuePrompt ||
-                    nineNineParsed.isRatingScreen ||
+                    (nineNineParsed.isContinuePrompt && (!nineNineParsed.isCancelledScreen || nineNineOwnsLifecycle)) ||
+                    (nineNineParsed.isRatingScreen && nineNineOwnsLifecycle) ||
                     nineNineParsed.isCounterOfferEditor
                 if (isActionable) {
                     return nineNineParsed

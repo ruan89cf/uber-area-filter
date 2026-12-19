@@ -58,12 +58,26 @@ object UiPolish {
     fun icon(ctx: Context, res: Int, colorRes: Int): Drawable? =
         ContextCompat.getDrawable(ctx, res)?.mutate()?.apply { setTint(color(ctx, colorRes)) }
 
-    /** Fontes do app para textos criados por codigo (familia Inter em todos os pesos). */
+    /**
+     * Fontes do app para textos criados por codigo: Comfortaa, a fonte redonda das imagens de referencia
+     * que o dono mandou (escolhida em 28/11/2026). Numeros (R$, km, minutos) ficam na Inter:
+     * [number], [numberBold] e [numberOf]. O card flutuante tem as fontes dele (OverlayManager) e nao muda.
+     */
     object Fonts {
-        fun regular(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.inter_regular) ?: Typeface.DEFAULT
-        fun medium(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.inter_medium) ?: Typeface.DEFAULT
-        fun semiBold(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.inter_semibold) ?: Typeface.DEFAULT_BOLD
-        fun bold(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.inter_bold) ?: Typeface.DEFAULT_BOLD
+        fun regular(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.comfortaa) ?: Typeface.DEFAULT
+        fun medium(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.comfortaa_medium) ?: Typeface.DEFAULT
+        fun semiBold(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.comfortaa_semibold) ?: Typeface.DEFAULT_BOLD
+        fun bold(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.comfortaa_bold) ?: Typeface.DEFAULT_BOLD
+        /** Numeros em qualquer peso (Inter, algarismos de largura fixa). */
+        fun numberOf(ctx: Context, weight: Int): Typeface = ResourcesCompat.getFont(
+            ctx,
+            when {
+                weight >= 700 -> R.font.inter_bold
+                weight >= 600 -> R.font.inter_semibold
+                weight >= 500 -> R.font.inter_medium
+                else -> R.font.inter_regular
+            }
+        ) ?: Typeface.DEFAULT
         /** Numeros (R$, km, minutos): Inter, com algarismos de largura fixa. */
         fun number(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.inter_semibold) ?: Typeface.DEFAULT_BOLD
         fun numberBold(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.inter_bold) ?: Typeface.DEFAULT_BOLD
@@ -73,8 +87,7 @@ object UiPolish {
 
     /**
      * Fontes do app para as paginas internas (WebView do mapa, favoritos e ganhos): a pagina pede
-     * https://font.local/inter-*.ttf e a resposta sai daqui, sem internet.
-     * Mantem compatibilidade caso alguma pagina antiga solicite comfortaa.ttf (entrega Inter Medium).
+     * https://font.local/comfortaa.ttf (textos) e inter-*.ttf (numeros); a resposta sai daqui, sem internet.
      * Retorna null para qualquer outro endereco (o WebView segue normal).
      */
     fun webFont(ctx: Context, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? {
@@ -82,7 +95,8 @@ object UiPolish {
         if (uri.host != "font.local") return null
         val resId = when (uri.lastPathSegment) {
             "inter-regular.ttf" -> R.font.inter_regular
-            "inter-medium.ttf", "comfortaa.ttf" -> R.font.inter_medium
+            "inter-medium.ttf" -> R.font.inter_medium
+            "comfortaa.ttf" -> R.font.comfortaa_variable
             "inter-semibold.ttf" -> R.font.inter_semibold
             "inter-bold.ttf" -> R.font.inter_bold
             else -> return null

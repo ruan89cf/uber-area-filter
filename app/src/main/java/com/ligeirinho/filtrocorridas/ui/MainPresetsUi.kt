@@ -50,6 +50,9 @@ import kotlin.math.roundToInt
 
 internal enum class TelemetryKind { MIN_HOUR, MIN_KM, MAX_PICKUP, FARE_AND_RATING }
 
+/** V7: as folhas antigas abrem as novas (mesmo resultado, visual do prototipo). */
+private const val V7_SHEETS = true
+
 internal fun MainActivity.setupV4Cockpit() {
     binding.btnVehiclePill.setOnClickListener {
         UiPolish.tick(it)
@@ -192,18 +195,8 @@ internal fun MainActivity.setupV4Cockpit() {
         })
     }
 
-    // 1º acesso discreto: só aparece se o usuário ainda não escolheu Moto/Carro e não há outro modal abrindo
-    if (!repository.isVehiclePicked() && !vehicleWizardPrompted &&
-        !WhatsNewActivity.shouldShowWhatsNew(this) &&
-        !(SetupChecks.shouldAutoOpenWizard(this) && SetupChecks.a11yState(this) != SetupChecks.A11y.RUNNING)
-    ) {
-        vehicleWizardPrompted = true
-        binding.root.post {
-            if (!isFinishing && !isDestroyed && !repository.isVehiclePicked()) {
-                showVehiclePickerSheet(isFirstLaunch = true)
-            }
-        }
-    }
+    // O 1º acesso (escolha Moto/Carro) e disparado de forma ordenada no onResume() da MainActivity,
+    // evitando colidir com o SetupWizard ou o pedido de localizacao.
 }
 
 internal fun MainActivity.refreshV4Cockpit() {
@@ -560,7 +553,8 @@ internal fun MainActivity.refreshV4Cockpit() {
     val activeSummaryFlags = buildList {
         if (cfg.autoAcceptInsideArea) add("Auto-aceite")
         if (cfg.autoRejectEnabled) add("Auto-recusa")
-        if (cfg.trafficCheckEnabled) add("Trânsito")
+        if (cfg.trafficCheckEnabled) add("Trajeto real")
+        if (cfg.trafficTimeCheckEnabled) add("Trânsito")
         if (cfg.rejectUberMultiStopRides) add("Sem paradas")
         if (cfg.reject99RiskAreaBadge) add("Risco 99")
         if (cfg.rejectNewPassenger) add("Sem conta nova")
@@ -580,6 +574,8 @@ internal fun MainActivity.refreshV4Cockpit() {
     applyGanhosSegmentUi()
     refreshGanhosOverview(cfg)
     refreshFavoritesPreview()
+    refreshV7Stats()
+    scheduleV7Render()
 }
 
 internal fun MainActivity.applyAjustesSubTabUi() {
@@ -923,7 +919,7 @@ private fun MainActivity.refreshFavoritesPreview() {
 
 /* ================= AÇÕES DE VEÍCULO, PROPOSTAS E ZONAS ================= */
 
-internal fun MainActivity.switchVehicleProfile(target: VehicleProfile) {
+internal fun MainActivity.switchVehicleProfile(target: VehicleProfile, showToast: Boolean = true) {
     val current = repository.loadVehicleProfile()
     val cfg = repository.load()
     repository.saveVehicleKmPerUnit(current, cfg.kmPerUnit)
@@ -941,10 +937,10 @@ internal fun MainActivity.switchVehicleProfile(target: VehicleProfile) {
     val updated = nextPreset.applyTo(cfg.copy(kmPerUnit = nextKmL))
     repository.save(updated)
     loadConfigIntoUi()
-    Toast.makeText(this, "${target.label} ativado (${fmtKm(nextKmL)} km/L · ${nextPreset.name})", Toast.LENGTH_SHORT).show()
+    if (showToast) v7Toast("${target.label} ativado (${fmtKm(nextKmL)} km/L · ${nextPreset.name})")
 }
 
-internal fun MainActivity.applyModePreset(preset: ModePreset) {
+internal fun MainActivity.applyModePreset(preset: ModePreset, showToast: Boolean = true) {
     val vehicle = repository.loadVehicleProfile()
     repository.saveActiveModePresetId(vehicle, preset.id)
     var updated = preset.applyTo(repository.load())
@@ -960,18 +956,18 @@ internal fun MainActivity.applyModePreset(preset: ModePreset) {
     }
     repository.save(updated)
     loadConfigIntoUi()
-    val msg = if (linkedZoneName != null) "Proposta ${preset.name} + zona $linkedZoneName" else "Proposta ${preset.name} ativada"
-    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    val msg = if (linkedZoneName != null) "${preset.name} ativada com a região $linkedZoneName." else "${preset.name} ativada."
+    if (showToast) v7Toast(msg)
 }
 
-internal fun MainActivity.applyZonePreset(zp: ZonePreset) {
+internal fun MainActivity.applyZonePreset(zp: ZonePreset, showToast: Boolean = true) {
     repository.setGoHomeActive(false)
     repository.saveActiveZonePresetId(zp.id)
     repository.savePreviousZonePresetId(zp.id)
     val updated = zp.applyTo(repository.load())
     repository.save(updated)
     loadConfigIntoUi()
-    Toast.makeText(this, "Região alterada: ${zp.name}", Toast.LENGTH_SHORT).show()
+    if (showToast) v7Toast("Região ativa: ${zp.name}")
 }
 
 internal fun MainActivity.saveAndSyncPreset(updated: FilterConfig) {
@@ -1012,43 +1008,28 @@ internal fun MainActivity.toggleGoHomePreset() {
         val prevId = repository.loadPreviousZonePresetId()
         val prev = repository.loadZonePresets().firstOrNull { it.id == prevId }
             ?: repository.loadZonePresets().first()
-        applyZonePreset(prev)
+        applyZonePreset(prev, showToast = false)
+        v7Toast("Saiu do modo Casa. Região: ${prev.name}")
         return
     }
-    val curId = repository.loadActiveZonePresetId()
-    repository.savePreviousZonePresetId(curId)
     val allZones = (repository.load().mapZones + repository.loadZonePresets().flatMap { it.mapZones })
         .distinctBy { it.id }
     val allowedZones = allZones.filter { it.mode == ZoneMode.ALLOWED }
     val savedHomeId = repository.loadHomeZoneId()
     val homeZone = allowedZones.firstOrNull { it.id == savedHomeId }
     if (homeZone != null) {
+        repository.savePreviousZonePresetId(repository.loadActiveZonePresetId())
         activateHomeZone(homeZone, allZones.filter { it.mode == ZoneMode.BLOCKED })
         return
     }
-    if (allowedZones.isEmpty()) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Definir zona de Casa")
-            .setMessage("Você ainda não tem uma área verde desenhada no mapa para usar como Casa.\n\nDesenhe seu bairro no mapa agora para ativar o botão Ir p/ Casa.")
-            .setPositiveButton("Abrir mapa") { _, _ -> binding.btnOpenMap.performClick() }
-            .setNegativeButton("Agora não", null)
-            .show()
-        return
+    v7HomePick(allowedZones) { picked ->
+        repository.savePreviousZonePresetId(repository.loadActiveZonePresetId())
+        repository.saveHomeZoneId(picked.id)
+        activateHomeZone(picked, allZones.filter { it.mode == ZoneMode.BLOCKED })
     }
-    val names = allowedZones.map { it.name }.toTypedArray()
-    MaterialAlertDialogBuilder(this)
-        .setTitle("Qual área é a sua Casa?")
-        .setItems(names) { _, which ->
-            val picked = allowedZones[which]
-            repository.saveHomeZoneId(picked.id)
-            activateHomeZone(picked, allZones.filter { it.mode == ZoneMode.BLOCKED })
-        }
-        .setNeutralButton("Desenhar nova") { _, _ -> binding.btnOpenMap.performClick() }
-        .setNegativeButton("Cancelar", null)
-        .show()
 }
 
-private fun MainActivity.activateHomeZone(homeZone: MapZone, blockedZones: List<MapZone>) {
+internal fun MainActivity.activateHomeZone(homeZone: MapZone, blockedZones: List<MapZone>) {
     val cfg = repository.load()
     val homeZones = listOf(homeZone) + blockedZones
     val combinedAllowed = (homeZone.streetNames + cfg.manualAllowedStreets).distinctBy { it.lowercase() }
@@ -1063,12 +1044,17 @@ private fun MainActivity.activateHomeZone(homeZone: MapZone, blockedZones: List<
     repository.setGoHomeActive(true)
     repository.save(updated)
     loadConfigIntoUi()
-    Toast.makeText(this, "Modo Casa ativo: destino para ${homeZone.name}", Toast.LENGTH_SHORT).show()
+    v7Toast("Modo Casa ativo: destino para ${homeZone.name}")
 }
 
 /* ================= BOTTOM SHEETS V4 ================= */
 
 internal fun MainActivity.showVehiclePickerSheet(isFirstLaunch: Boolean) {
+    if (V7_SHEETS) {
+        // Primeira vez: oferece a configuracao padrao (com moto ou carro), pedido do dono em 30/11/2026
+        if (isFirstLaunch) v7DefaultConfigSheet() else v7VehicleSheet(false)
+        return
+    }
     val ctx = this
     val sheet = BottomSheetDialog(ctx, R.style.ThemeOverlay_Filtro_HelpSheet)
     val cText = ContextCompat.getColor(ctx, R.color.fi_on_surface)
@@ -1536,6 +1522,10 @@ internal fun MainActivity.showFullProposalSheet() {
  * Menu completo de edição e correção de um preset (acessível por Operar ou Guias em Ajustes).
  */
 internal fun MainActivity.showPresetEditorSheet(targetVehicle: VehicleProfile, presetId: String) {
+    if (V7_SHEETS) {
+        v7PresetEditor(targetVehicle, presetId)
+        return
+    }
     val ctx = this
     val sheet = BottomSheetDialog(ctx, R.style.ThemeOverlay_Filtro_HelpSheet)
     val presets = repository.loadModePresets(targetVehicle).toMutableList()
@@ -1917,7 +1907,8 @@ internal fun MainActivity.showPresetEditorSheet(targetVehicle: VehicleProfile, p
         })
     }
     addSwitch("Descontar combustível no cálculo R$/h", cfg.useNetHourlyRate) { v -> persistEdit(cfg.copy(useNetHourlyRate = v)) }
-    addSwitch("Conferir trânsito em tempo real", cfg.trafficCheckEnabled) { v -> persistEdit(cfg.copy(trafficCheckEnabled = v)) }
+    addSwitch("Verificar trajeto real (rota)", cfg.trafficCheckEnabled) { v -> persistEdit(cfg.copy(trafficCheckEnabled = v)) }
+    addSwitch("Verificar tempo com trânsito (R$/h)", cfg.trafficTimeCheckEnabled) { v -> persistEdit(cfg.copy(trafficTimeCheckEnabled = v)) }
     addSwitch("Recusar corridas com parada (Uber)", cfg.rejectUberMultiStopRides) { v -> persistEdit(cfg.copy(rejectUberMultiStopRides = v)) }
     addSwitch("Recusar passageiro sem nota", cfg.rejectNewPassenger) { v -> persistEdit(cfg.copy(rejectNewPassenger = v)) }
     root.addView(boxSwitches)
@@ -1947,6 +1938,10 @@ internal fun MainActivity.showPresetEditorSheet(targetVehicle: VehicleProfile, p
 }
 
 internal fun MainActivity.showCreatePresetSheet(targetVehicle: VehicleProfile = repository.loadVehicleProfile()) {
+    if (V7_SHEETS) {
+        v7NewPreset(targetVehicle)
+        return
+    }
     val ctx = this
     val sheet = BottomSheetDialog(ctx, R.style.ThemeOverlay_Filtro_HelpSheet)
     val vehicle = targetVehicle
@@ -2098,6 +2093,10 @@ internal fun MainActivity.showCreatePresetSheet(targetVehicle: VehicleProfile = 
 }
 
 internal fun MainActivity.showCreateZonePresetSheet() {
+    if (V7_SHEETS) {
+        v7NewZone()
+        return
+    }
     val ctx = this
     val cfg = repository.load()
     val til = outlinedInputLayout(ctx, "Ex: Zona Norte / Centro")
@@ -2188,6 +2187,10 @@ private fun MainActivity.promptRenameTextDialog(title: String, initial: String, 
  * Menu de edição e correção de um preset de região (ativar, abrir mapa, regras, renomear, excluir).
  */
 private fun MainActivity.showZonePresetEditorSheet(initialZp: ZonePreset) {
+    if (V7_SHEETS) {
+        v7ManageZone(initialZp.id)
+        return
+    }
     val ctx = this
     val sheet = BottomSheetDialog(ctx, R.style.ThemeOverlay_Filtro_HelpSheet)
     var zp = initialZp

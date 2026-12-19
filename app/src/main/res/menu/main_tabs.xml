@@ -5,18 +5,18 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@+id/tab_inicio"
-        android:icon="@drawable/ic_bolt"
+        android:icon="@drawable/v7_ic_bolt"
         android:title="@string/tab_inicio" />
     <item
         android:id="@+id/tab_zonas"
-        android:icon="@drawable/ic_map"
+        android:icon="@drawable/v7_ic_map"
         android:title="@string/tab_zonas" />
     <item
         android:id="@+id/tab_historico"
-        android:icon="@drawable/ic_wallet"
+        android:icon="@drawable/v7_ic_wallet"
         android:title="@string/tab_historico" />
     <item
         android:id="@+id/tab_ajustes"
-        android:icon="@drawable/ic_settings"
+        android:icon="@drawable/v7_ic_gear"
         android:title="@string/tab_ajustes" />
 </menu>

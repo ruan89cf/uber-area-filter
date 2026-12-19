@@ -11,6 +11,8 @@ import hashlib
 import json
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 import urllib.request
 
@@ -37,10 +39,33 @@ def main():
     ap.add_argument("--apk", default=str(ROOT / "app/build/outputs/apk/sideload/release/app-sideload-release.apk"))
     a = ap.parse_args()
 
-    gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    gradle_file = ROOT / "app/build.gradle.kts"
+    gradle = gradle_file.read_text(encoding="utf-8")
     code = int(re.search(r"versionCode\s*=\s*(\d+)", gradle).group(1))
     name = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
     apk = pathlib.Path(a.apk)
+    if not apk.exists():
+        sys.exit(f"Erro: APK não encontrado em {apk}")
+    # Evita publicar um APK antigo gerado antes da ultima alteracao em build.gradle.kts
+    if apk.stat().st_mtime + 1 < gradle_file.stat().st_mtime:
+        sys.exit("Erro: o APK é mais antigo que app/build.gradle.kts! Compile novamente (assembleSideloadRelease) antes de publicar.")
+    # Se aapt2 existir no Android SDK, confere se o versionCode dentro do APK bate com o build.gradle.kts
+    aapt2_hits = sorted(pathlib.Path.home().glob("AppData/Local/Android/Sdk/build-tools/*/aapt2.exe"))
+    if aapt2_hits:
+        try:
+            out = subprocess.check_output([str(aapt2_hits[-1]), "dump", "badging", str(apk)], text=True, encoding="utf-8", errors="replace")
+            m = re.search(r"versionCode='(\d+)'", out)
+            if m and int(m.group(1)) != code:
+                sys.exit(f"Erro: APK tem versionCode={m.group(1)}, mas build.gradle.kts tem versionCode={code}! Recompile antes de publicar.")
+        except Exception:
+            pass
+    # Arquiva mapping.txt do R8 por versionCode (para desofuscar travamentos em producao)
+    mapping_src = ROOT / "app/build/outputs/mapping/sideloadRelease/mapping.txt"
+    if mapping_src.exists():
+        mapping_dir = ROOT / "dist/mappings"
+        mapping_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(mapping_src, mapping_dir / f"mapping-v{code}-{name}.txt")
+        print(f"Mapping R8 salvo em dist/mappings/mapping-v{code}-{name}.txt")
     data = apk.read_bytes()
     sha = hashlib.sha256(data).hexdigest()
     token = (ROOT / "server/secrets/admin_token.txt").read_text().strip()

@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ligeirinho — Esboço V10: Afiliados, Comunidade e Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* =====================================================================
+   Página (fora do celular) — mesma base visual dos esboços V7, V8 e V9
+   ===================================================================== */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{font-family:Comfortaa,Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#E7EBF1;color:#0F172A;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;margin:0;text-align:inherit}
+button:disabled{cursor:default}
+input,select,textarea{font:inherit}
+:focus-visible{outline:3px solid #60A5FA;outline-offset:2px}
+.tnum,.val,.kpi-v{font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+
+.page{max-width:1360px;margin:0 auto;padding:22px 18px 56px}
+.kicker{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#1D4ED8;background:#DBEAFE;border-radius:999px;padding:4px 11px;margin-bottom:8px}
+.top h1{font-size:25px;font-weight:700;letter-spacing:-.02em;margin:0}
+.top p{margin:6px 0 0;color:#475569;font-size:14px;line-height:1.55;max-width:880px}
+
+.controls{margin:16px 0 20px;background:#fff;border:1px solid #DCE2EA;border-radius:18px;padding:12px 14px;display:flex;flex-direction:column;gap:9px}
+.ctl-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ctl-label{font-size:11.5px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.06em;width:136px;flex:none}
+.ctl{height:34px;padding:0 12px;border-radius:10px;background:#F4F6FA;border:1px solid #D5DCE6;font-size:13px;font-weight:600;color:#1E293B;display:inline-flex;align-items:center;gap:6px}
+.ctl:hover{background:#EBEFF5}
+.ctl.on{background:#0F172A;color:#fff;border-color:#0F172A}
+.ctl.pri.on{background:#2563EB;border-color:#2563EB;color:#fff}
+.ctl .pill-mini{font-size:10px;font-weight:700;padding:2px 6px;border-radius:999px;background:#DBEAFE;color:#1D4ED8;letter-spacing:.03em;text-transform:uppercase}
+.ctl.on .pill-mini{background:rgba(255,255,255,.22);color:#fff}
+.ctl .dot-bad{width:7px;height:7px;border-radius:50%;background:#E11D48;display:inline-block}
+
+.layout{display:grid;grid-template-columns:420px minmax(0,1fr);gap:26px;align-items:start}
+@media (max-width:1080px){.layout{grid-template-columns:1fr}}
+.col-phone{position:sticky;top:14px}
+@media (max-width:1080px){.col-phone{position:static}}
+.col-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+.panel{background:#fff;border:1px solid #DCE2EA;border-radius:20px;padding:18px 20px}
+.panel.highlight{border:2px solid #93C5FD;background:#F8FBFF}
+.panel h2{font-size:16.5px;font-weight:700;margin:0;letter-spacing:-.01em}
+.panel .lead{margin:6px 0 0;color:#475569;font-size:13.5px;line-height:1.55}
+.panel-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#1D4ED8;background:#DBEAFE;border-radius:8px;padding:3px 8px;margin-bottom:8px}
+.panel-tag.ok{color:#166534;background:#DCFCE7}
+.panel-tag.warn{color:#9A3412;background:#FFEDD5}
+.panel-tag.inter{color:#5B21B6;background:#EDE9FE}
+.panel ul{margin:10px 0 0;padding-left:18px}
+.panel li{font-size:13.5px;line-height:1.55;color:#1E293B;margin:5px 0}
+
+.cmp-wrap{overflow-x:auto;margin-top:10px}
+table.cmp{width:100%;border-collapse:collapse;font-size:12.5px}
+table.cmp th,table.cmp td{padding:9px 10px;border-bottom:1px solid #E2E8F0;text-align:left;vertical-align:top;line-height:1.45}
+table.cmp th{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#64748B;background:#F8FAFC}
+table.cmp tr.active-row td{background:#EFF6FF}
+table.cmp td:first-child{font-weight:700;color:#0F172A;white-space:nowrap}
+
+.sim-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+@media (max-width:640px){.sim-grid{grid-template-columns:1fr}}
+.sim-box{background:#F8FAFC;border:1px solid #E2E8F0;border-radius:14px;padding:12px 14px}
+.sim-row{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;padding:3px 0}
+.sim-ctl{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:12.5px}
+.sim-ctl input[type=range]{width:100%;accent-color:#2563EB}
+.sim-ctl select{height:34px;border-radius:10px;border:1px solid #CBD5E1;padding:0 10px;background:#fff;font-size:12.5px}
+
+/* =====================================================================
+   Celular — tokens exatos de values/colors_v7.xml e values-night/colors_v7.xml
+   ===================================================================== */
+.device{width:404px;max-width:100%;margin:0 auto;padding:10px;border-radius:52px;background:#0A0D14;box-shadow:0 30px 60px rgba(15,23,42,.28);position:relative}
+.cam{position:absolute;top:21px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#000;z-index:90;box-shadow:inset 0 0 0 2px #1a1f2b}
+.screen{height:844px;border-radius:42px;overflow:hidden;position:relative;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font-size:14px;transition:background .2s,color .2s}
+.screen.t-light{
+  --bg:#F7F9FC;--card:#FFFFFF;--elev:#EEF2F8;--dock:#FFFFFF;--border:#E2E8F0;--border-strong:#CBD5E1;
+  --text:#0F172A;--muted:#5B677D;
+  --primary:#2563EB;--primary-fill:#2563EB;--primary-soft:#EAF1FF;--primary-border:#BCD0FA;
+  --ok:#047857;--ok-fill:#047857;--ok-soft:#ECFDF5;--ok-border:#A7F3D0;
+  --warn:#B45309;--warn-fill:#B45309;--warn-soft:#FFF8EB;--warn-border:#FCD9A0;
+  --bad:#BE123C;--bad-fill:#BE123C;--bad-soft:#FFF1F2;--bad-border:#FECDD3;
+  --inter:#6D28D9;--inter-soft:#F3EEFF;--inter-border:#DDD6FE;
+  --pink:#D6336F;--track:#CBD5E1;
+  --hero-a:#1E3A8A;--hero-b:#2563EB;--hero-inter-a:#4C1D95;--hero-inter-b:#6D28D9;--hero-ok-a:#065F46;--hero-ok-b:#047857;
+  --shadow:0 1px 2px rgba(15,23,42,.05);--scrim:rgba(15,23,42,.52);
+  --toast-bg:#0F172A;--toast-fg:#F8FAFC;--toast-link:#93C5FD
+}
+.screen.t-dark{
+  --bg:#080A0F;--card:#0E121B;--elev:#181E2B;--dock:#0B0E15;--border:#1E2636;--border-strong:#2C374C;
+  --text:#F4F7FC;--muted:#93A0B8;
+  --primary:#60A5FA;--primary-fill:#2563EB;--primary-soft:rgba(59,130,246,.16);--primary-border:rgba(96,165,250,.42);
+  --ok:#34D399;--ok-fill:#047857;--ok-soft:rgba(16,185,129,.14);--ok-border:rgba(52,211,153,.35);
+  --warn:#FBBF24;--warn-fill:#B45309;--warn-soft:rgba(245,158,11,.13);--warn-border:rgba(251,191,36,.35);
+  --bad:#FB7185;--bad-fill:#BE123C;--bad-soft:rgba(244,63,94,.14);--bad-border:rgba(251,113,133,.38);
+  --inter:#C4B5FD;--inter-soft:rgba(139,92,246,.18);--inter-border:rgba(167,139,250,.38);
+  --pink:#F45B90;--track:#2A3447;
+  --hero-a:#172554;--hero-b:#1D4ED8;--hero-inter-a:#2E1065;--hero-inter-b:#5B21B6;--hero-ok-a:#064E3B;--hero-ok-b:#047857;
+  --shadow:none;--scrim:rgba(0,0,0,.64);
+  --toast-bg:#1B2231;--toast-fg:#F4F7FC;--toast-link:#93C5FD
+}
+
+.statusbar{height:40px;padding:12px 26px 0;display:flex;justify-content:space-between;font-size:13px;font-weight:700;flex:none}
+.statusbar .sb-r{color:var(--muted);font-weight:600}
+.content{flex:1;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+.content::-webkit-scrollbar{display:none}
+.view-anim{animation:fadeSlide .16s ease-out}
+@keyframes fadeSlide{from{opacity:.5;transform:translateX(8px)}to{opacity:1;transform:none}}
+.nav{flex:none;height:74px;display:flex;gap:4px;padding:8px 10px 14px;background:var(--dock);border-top:1px solid var(--border)}
+.nav button{flex:1;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font-size:11.5px;font-weight:700}
+.nav button.on{color:var(--primary);background:var(--primary-soft)}
+
+.ic{width:20px;height:20px;flex:none}
+.i14{width:14px;height:14px}.i16{width:16px;height:16px}.i18{width:18px;height:18px}.i22{width:22px;height:22px}
+.mut{color:var(--muted)}.pri{color:var(--primary)}.okt{color:var(--ok)}.warnt{color:var(--warn)}.badt{color:var(--bad)}
+
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 16px 6px;min-height:52px}
+.hdr-t{font-size:16px;font-weight:700;text-align:center}
+.page-title{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.pill{height:40px;padding:0 12px;border-radius:20px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:700;white-space:nowrap}
+
+.pad{padding:6px 16px 26px;display:flex;flex-direction:column;gap:16px}
+.sec{display:flex;flex-direction:column;gap:8px}
+.sec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px}
+.sec-t{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+
+.card{background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
+.card.pri-tint{border-color:var(--primary-border)}
+.card.ok-tint{border-color:var(--ok-border)}
+.card.warn-tint{border-color:var(--warn-border)}
+.card.inter-tint{border-color:var(--inter-border)}
+.row{display:flex;align-items:center;gap:12px;padding:12px 15px;min-height:58px;width:100%}
+.row + .row,.row + .note-in,.note-in + .row{border-top:1px solid var(--border)}
+.row-main{flex:1;min-width:0}
+.row-t{display:block;font-size:14px;font-weight:700;line-height:1.3}
+.row-s{display:block;font-size:12px;color:var(--muted);margin-top:2px;line-height:1.4}
+.nav-row{text-align:left}
+.nav-row:active,.prof-hero:active{background:var(--elev)}
+
+.lead-ic{width:40px;height:40px;border-radius:12px;background:var(--primary-soft);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.lead-ic.ok{background:var(--ok-soft);color:var(--ok)}
+.lead-ic.warn{background:var(--warn-soft);color:var(--warn)}
+.lead-ic.bad{background:var(--bad-soft);color:var(--bad)}
+.lead-ic.inter{background:var(--inter-soft);color:var(--inter)}
+.lead-ic.mut{background:var(--elev);color:var(--muted)}
+.lead-ic.wpp{background:#DCFCE7;color:#15803D}
+.screen.t-dark .lead-ic.wpp{background:rgba(34,197,94,.16);color:#4ADE80}
+.lead-ic.tg{background:#E0F2FE;color:#0284C7}
+.screen.t-dark .lead-ic.tg{background:rgba(56,189,248,.16);color:#38BDF8}
+
+.note-in{display:flex;gap:8px;align-items:flex-start;padding:11px 15px;font-size:12px;line-height:1.45;color:var(--muted);background:var(--elev)}
+.note-in b{color:var(--text)}
+
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:8px;white-space:nowrap}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}
+.badge.bad{background:var(--bad-soft);color:var(--bad)}
+.badge.warn{background:var(--warn-soft);color:var(--warn)}
+.badge.pri{background:var(--primary-soft);color:var(--primary)}
+.badge.inter{background:var(--inter-soft);color:var(--inter)}
+.badge.mut{background:var(--elev);color:var(--muted)}
+
+.seg{display:flex;gap:4px;padding:4px;background:var(--elev);border:1px solid var(--border);border-radius:14px}
+.seg button{flex:1;min-height:38px;padding:0 6px;border-radius:10px;font-size:12.5px;font-weight:700;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;gap:5px;text-align:center}
+.seg button.on{background:var(--card);color:var(--primary);box-shadow:var(--shadow),inset 0 0 0 1.5px var(--primary-border)}
+
+.btn{min-height:46px;padding:0 16px;border-radius:14px;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:7px;text-align:center}
+.btn.sm{min-height:38px;padding:0 12px;font-size:12.5px;border-radius:11px}
+.btn.primary{background:var(--primary-fill);color:#fff}
+.btn.ok{background:var(--ok-fill);color:#fff}
+.btn.tonal{background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border)}
+.btn.ghost{background:var(--elev);color:var(--text);border:1px solid var(--border)}
+.btn.danger{background:var(--bad-soft);color:var(--bad);border:1px solid var(--bad-border)}
+.btn.block{width:100%}
+.btns{display:flex;gap:8px}
+.btns.two>*{flex:1}
+
+/* Cartão Hero (saldo / convite / parceiro) */
+.hero-card{border-radius:22px;padding:16px;color:#fff;position:relative;overflow:hidden;background:linear-gradient(135deg,var(--hero-a),var(--hero-b))}
+.hero-card.inter{background:linear-gradient(135deg,var(--hero-inter-a),var(--hero-inter-b))}
+.hero-card.ok{background:linear-gradient(135deg,var(--hero-ok-a),var(--hero-ok-b))}
+.hero-pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff}
+.hero-big{font-size:32px;font-weight:700;letter-spacing:-.02em;margin-top:6px;line-height:1.1}
+.hero-sub{font-size:12.5px;color:rgba(255,255,255,.84);margin-top:4px;line-height:1.4}
+.hero-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.hero-stat{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.14);border-radius:13px;padding:8px 9px}
+.hero-stat span{display:block;font-size:11px;color:rgba(255,255,255,.78);font-weight:600}
+.hero-stat b{display:block;font-size:14px;font-weight:700;margin-top:2px;color:#fff}
+
+/* Caixa de código / cupom */
+.code-box{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:var(--elev);border:1.5px dashed var(--primary-border);border-radius:16px}
+.code-str{font-family:Inter,monospace;font-size:18px;font-weight:700;letter-spacing:.08em;color:var(--primary)}
+
+/* Avatar & Perfil V9 */
+.avatar{width:46px;height:46px;border-radius:15px;background:var(--primary-fill);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;flex:none}
+.avatar.inter{background:#6D28D9}
+.avatar.ok{background:#047857}
+.avatar.dark{background:#1E293B}
+.prof-hero{display:flex;gap:12px;align-items:center;padding:14px 15px;width:100%;text-align:left}
+.prof-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 15px;background:var(--elev);border-top:1px solid var(--border);font-size:12px;font-weight:600;color:var(--muted)}
+.prof-strip b{color:var(--text)}
+
+/* Grade 2x2 de métricas */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kpi-box{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:12px 13px}
+.kpi-k{font-size:11.5px;color:var(--muted);font-weight:600}
+.kpi-v{font-size:19px;font-weight:700;margin-top:3px;color:var(--text)}
+.kpi-s{font-size:11px;color:var(--muted);margin-top:2px}
+
+/* Gráfico de barras no celular */
+.chart-wrap{padding:14px 15px}
+.chart-leg{display:flex;gap:12px;font-size:11.5px;color:var(--muted);margin-bottom:8px}
+.chart-leg span{display:inline-flex;align-items:center;gap:5px}
+.chart-leg i{width:9px;height:9px;border-radius:3px;display:inline-block}
+
+/* Enquete e Mural */
+.poll-item{padding:11px 14px;width:100%;text-align:left}
+.poll-item + .poll-item{border-top:1px solid var(--border)}
+.poll-bar{height:7px;border-radius:999px;background:var(--elev);overflow:hidden;margin-top:7px}
+.poll-fill{height:100%;border-radius:999px;background:var(--primary-fill)}
+
+/* Chat interno preview */
+.chat-box{display:flex;flex-direction:column;gap:8px;padding:12px 14px}
+.msg{background:var(--elev);border:1px solid var(--border);border-radius:15px;padding:10px 12px}
+.msg.me{background:var(--primary-soft);border-color:var(--primary-border)}
+.msg-h{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;margin-bottom:4px}
+.msg-p{font-size:13px;line-height:1.4;margin:0}
+.chat-bar{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border);background:var(--card)}
+.chat-bar input{flex:1;min-width:0;height:40px;border-radius:12px;border:1px solid var(--border-strong);background:var(--elev);color:var(--text);padding:0 12px;font-size:13px}
+
+/* Folhas (Bottom Sheets V9) */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:60;display:flex;align-items:flex-end}
+.sheet{width:100%;max-height:86%;overflow-y:auto;background:var(--card);color:var(--text);border-radius:26px 26px 0 0;padding:10px 16px 22px;scrollbar-width:none;border-top:1px solid var(--border-strong);animation:up .18s ease-out}
+.sheet::-webkit-scrollbar{display:none}
+@keyframes up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+.handle{width:40px;height:4px;border-radius:2px;background:var(--border-strong);margin:0 auto 12px}
+.sheet h3{font-size:17px;font-weight:700;margin:0}
+.sheet .sub{font-size:12.5px;color:var(--muted);margin:4px 0 12px;line-height:1.45}
+.lbl{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:10px 2px 5px}
+.field{width:100%;height:46px;border-radius:13px;border:1.5px solid var(--border-strong);background:var(--elev);color:var(--text);padding:0 13px;font-size:14px;font-weight:600}
+.field-area{width:100%;border-radius:13px;border:1.5px solid var(--border-strong);background:var(--elev);color:var(--text);padding:10px 13px;font-size:13.5px;font-weight:500;resize:none}
+.field:focus,.field-area:focus{outline:none;border-color:var(--primary)}
+.chips{display:flex;gap:7px;flex-wrap:wrap}
+.chip{height:38px;padding:0 12px;border-radius:19px;background:var(--elev);border:1px solid var(--border);font-size:12.5px;font-weight:700;color:var(--muted);display:inline-flex;align-items:center;gap:5px}
+.chip.on{background:var(--primary-soft);color:var(--primary);border-color:var(--primary)}
+
+/* Toast dentro do celular */
+#toastHost{position:absolute;left:12px;right:12px;bottom:84px;z-index:80;pointer-events:none}
+.toast{pointer-events:auto;background:var(--toast-bg);color:var(--toast-fg);border-radius:14px;padding:11px 14px;font-size:13px;font-weight:600;line-height:1.35;box-shadow:0 12px 30px rgba(0,0,0,.3);animation:up .18s ease-out}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span class="kicker">Esboço V10 · Visual real do app Ligeirinho</span>
+    <h1>Como ficam as telas no app para cada tipo de usuário</h1>
+    <p>Mesmo visual V9 do seu celular (Comfortaa + Inter, cartões arredondados, folhas de baixo e modo Dia/Noite). Troque o <b>Tipo de usuário</b> abaixo para ver exatamente o que cada pessoa enxerga no app — tudo dentro do celular é clicável.</p>
+  </header>
+
+  <div class="controls" id="controls"></div>
+
+  <div class="layout">
+    <div class="col-phone">
+      <div class="device"><div class="cam"></div>
+        <div id="screen" class="screen t-light">
+          <div class="statusbar"><span class="tnum">20:58</span><span class="sb-r">5G · <span class="tnum">84%</span></span></div>
+          <div id="content" class="content"></div>
+          <nav id="nav" class="nav" aria-label="Abas"></nav>
+          <div id="sheetHost"></div>
+          <div id="toastHost" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-side" id="sideCol"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = v => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
+const fmtDate = d => d.toLocaleDateString('pt-BR');
+
+const ICONS = {
+  bolt: '<path d="M13 2L4.5 13.5H12L11 22l8.5-11.5H12L13 2z"/>',
+  map: '<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5V6.5z"/><path d="M9 4v13.5M15 6.5V20"/>',
+  wallet: '<path d="M4 7.5A2.5 2.5 0 016.5 5H18v3"/><rect x="4" y="8" width="16" height="11" rx="2.5"/><circle cx="16" cy="13.5" r="1.2" fill="currentColor"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>',
+  chevronRight: '<path d="M9 6l6 6-6 6"/>',
+  chevronLeft: '<path d="M15 6l-6 6 6 6"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12"/><path d="M12 8c-1-3-3.5-4.5-5-3.2C5.6 6 7.5 8 12 8zM12 8c1-3 3.5-4.5 5-3.2C18.4 6 16.5 8 12 8z"/>',
+  ticket: '<path d="M3 8.5v-2A1.5 1.5 0 014.5 5h15A1.5 1.5 0 0121 6.5v2a2.5 2.5 0 000 5v2a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 15.5v-2a2.5 2.5 0 000-5z"/><path d="M14 5v14"/>',
+  users: '<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/>',
+  chat: '<path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/>',
+  send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>',
+  shield: '<path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.5-3.8"/>',
+  crown: '<path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  check: '<path d="M5 13l4 4L19 7"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  sliders: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="18" r="2" fill="currentColor"/>',
+  fuel: '<path d="M5 20V6a2 2 0 012-2h6a2 2 0 012 2v14"/><path d="M3 20h14"/><path d="M8 9h4"/>',
+  megaphone: '<path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1z"/><path d="M16 9a4 4 0 010 6"/><path d="M19 6.5a7.5 7.5 0 010 11"/>',
+  moon: '<path d="M20.5 14.5A8.5 8.5 0 019.5 3.5a8.5 8.5 0 1011 11z"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".7" fill="currentColor"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>'
+};
+const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
+
+/* =====================================================================
+   Estado vivo (compartilhado entre Motorista, YouTuber, Convidado e Admin)
+   ===================================================================== */
+const S = {
+  userType: 'driver',   // 'guest' | 'driver' | 'creator' | 'admin'
+  route: 'hub',         // 'hub' | 'referral' | 'community' | 'admin'
+  dark: false,
+  period: '30d',        // '7d' | '30d' | 'all'
+  commTab: 'oficial',   // 'oficial' | 'chat'
+  chatRoom: 'geral',
+  adminTab: 'pix',      // 'pix' | 'partners' | 'mural'
+  guestCoupon: null,    // null | { code, owner, bonusDays }
+  driver: {
+    name: 'Carlos Henrique',
+    mail: 'carlos.moto@gmail.com',
+    initials: 'CH',
+    code: 'CARLOSMOTO',
+    available: 40,
+    pending: 16,
+    daysEarned: 20,
+    expiry: new Date(2026, 11, 28),
+    funnel: {
+      '7d':  { clicks: 28, signups: 7,  paid: 2, bars: [['Seg',1,0],['Ter',1,1],['Qua',2,0],['Qui',1,1],['Sex',1,0],['Sáb',1,0]] },
+      '30d': { clicks: 112, signups: 24, paid: 7, bars: [['S1',5,1],['S2',6,2],['S3',6,1],['S4',7,3]] },
+      'all': { clicks: 245, signups: 52, paid: 14, bars: [['Out',12,3],['Nov',16,4],['Dez',24,7]] }
+    },
+    referrals: [
+      { name: 'Rafael S. · Moto', date: '09/12', status: 'Assinou Pro · Liberado', tone: 'ok', val: 'R$ 8,00' },
+      { name: 'Diego M. · Moto', date: '08/12', status: 'Garantia 7 dias', tone: 'warn', val: 'R$ 8,00' },
+      { name: 'Thiago P. · Carro', date: '07/12', status: 'Teste grátis (dia 3)', tone: 'mut', val: '—' },
+      { name: 'Bruno L. · Moto', date: '04/12', status: 'Trocou por dias', tone: 'pri', val: '+10 dias' }
+    ]
+  },
+  creator: {
+    name: 'Motoka na Pista',
+    mail: 'contato@motokanapista.com',
+    initials: 'MP',
+    code: 'MOTOKA10',
+    commission: 10,
+    available: 320,
+    pending: 140,
+    paidTotal: 680,
+    funnel: {
+      '7d':  { clicks: 410, signups: 92,  paid: 21, bars: [['Seg',14,3],['Ter',16,4],['Qua',19,5],['Qui',14,3],['Sex',17,4],['Sáb',12,2]] },
+      '30d': { clicks: 1620, signups: 340, paid: 74, bars: [['S1',72,15],['S2',96,21],['S3',81,18],['S4',91,20]] },
+      'all': { clicks: 3480, signups: 720, paid: 158, bars: [['Out',165,36],['Nov',215,48],['Dez',340,74]] }
+    },
+    referrals: [
+      { name: 'Lucas F. · Moto', date: '09/12', status: 'Assinou Pro · Liberado', tone: 'ok', val: 'R$ 10,00' },
+      { name: 'Felipe G. · Carro', date: '09/12', status: 'Assinou Pro · Liberado', tone: 'ok', val: 'R$ 10,00' },
+      { name: 'Marcos V. · Moto', date: '08/12', status: 'Garantia 7 dias', tone: 'warn', val: 'R$ 10,00' },
+      { name: 'André C. · Moto', date: '07/12', status: 'Não assinou', tone: 'bad', val: 'R$ 0,00' }
+    ]
+  },
+  payouts: [
+    { id: 201, owner: 'creator', ownerName: 'Motoka na Pista', amount: 140, subs: 14, pixType: 'CPF', pixKey: '142.***.***-09', holder: 'Rodrigo Almeida', status: 'pending', date: 'Hoje 11:05' },
+    { id: 202, owner: 'driver',  ownerName: 'Carlos Henrique', amount: 16,  subs: 2,  pixType: 'Celular', pixKey: '21998765432', holder: 'Carlos Henrique Silva', status: 'pending', date: 'Hoje 14:20' },
+    { id: 199, owner: 'creator', ownerName: 'Motoka na Pista', amount: 190, subs: 19, pixType: 'CPF', pixKey: '142.***.***-09', holder: 'Rodrigo Almeida', status: 'paid', date: '02/12' },
+    { id: 198, owner: 'driver',  ownerName: 'Carlos Henrique', amount: 32,  subs: 4,  pixType: 'Celular', pixKey: '21998765432', holder: 'Carlos Henrique Silva', status: 'paid', date: '01/12' }
+  ],
+  partners: [
+    { code: 'MOTOKA10', owner: 'Canal Motoka na Pista', reward: 10, bonusDays: 7, proCount: 74 },
+    { code: 'RJ99PRO',  owner: 'Insta @motorj99', reward: 10, bonusDays: 7, proCount: 23 },
+    { code: 'CARLOSMOTO', owner: 'Carlos Henrique (Motorista)', reward: 8, bonusDays: 7, proCount: 7 }
+  ],
+  notices: [
+    { title: 'Versão 3.50: Trajeto real separado do Trânsito', date: 'Hoje', body: 'Na Moto, Trajeto real vem ligado e Tempo com trânsito vem desligado por padrão. No Carro, ambos ligados.' },
+    { title: 'Indique amigos e ganhe Pix ou +10 dias', date: '08/12', body: 'Abra Ajustes › Indique e ganhe para copiar seu código. Cada amigo que assinar o Pro gera recompensa.' }
+  ],
+  poll: [
+    { id: 'a', label: 'Pacotes de Zonas prontos por cidade/bairro', votes: 68, voted: false },
+    { id: 'b', label: 'Som diferente para corrida acima de R$ 45/h', votes: 42, voted: false },
+    { id: 'c', label: 'Relatório semanal de lucros em PDF', votes: 27, voted: false }
+  ],
+  chat: {
+    geral: [
+      { user: 'Marcelo · Moto RJ', time: '20:41', text: 'Av. Brasil sentido Centro tá travada perto de Bonsucesso agora.' },
+      { user: 'Renato · Carro', time: '20:44', text: 'Aqui no Carro deixei o tempo de trânsito ligado e já segurou 2 frias.' }
+    ],
+    moto: [
+      { user: 'Junior · CG 160', time: '19:50', text: 'Com a 3.50 desliguei só o tempo e deixei trajeto real. Passarela barrou certinho.' }
+    ]
+  },
+  sim: { price: 29.9, feeRate: 0.15, aws: 4.5, comm: 10, users: 50 }
+};
+
+let toastTimer;
+function toast(msg) {
+  $('toastHost').innerHTML = `<div class="toast">${esc(msg)}</div>`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toastHost').innerHTML = ''; }, 2600);
+}
+
+function openSheet(html) {
+  $('sheetHost').innerHTML = `<div class="scrim" id="scrim"><div class="sheet" onclick="event.stopPropagation()"><div class="handle"></div>${html}</div></div>`;
+  $('scrim').addEventListener('click', closeSheet);
+}
+function closeSheet() { $('sheetHost').innerHTML = ''; }
+
+/* =====================================================================
+   Barra de controles fora do celular
+   ===================================================================== */
+function renderControls() {
+  const pendCount = S.payouts.filter(p => p.status === 'pending').length;
+  const users = [
+    ['guest',   '🆕 Convidado (novo)', 'Usa cupom'],
+    ['driver',  '🏍️ Motorista comum', 'Dias ou Pix'],
+    ['creator', '🎥 Parceiro / YouTuber', 'Comissão R$'],
+    ['admin',   '🛡️ Dono (Admin)', pendCount ? `${pendCount} Pix` : 'OK']
+  ];
+  const routes = [
+    ['hub',       'Ajustes (Hub)'],
+    ['referral',  S.userType === 'guest' ? 'Cupom de convite' : S.userType === 'creator' ? 'Painel Parceiro' : 'Indique e ganhe'],
+    ['community', 'Comunidade']
+  ];
+  if (S.userType === 'admin') routes.push(['admin', 'Painel Admin']);
+
+  $('controls').innerHTML = `
+    <div class="ctl-row">
+      <span class="ctl-label">Tipo de usuário</span>
+      ${users.map(([k, lbl, tag]) => `
+        <button class="ctl pri ${S.userType === k ? 'on' : ''}" onclick="setUserType('${k}')">
+          ${lbl} <span class="pill-mini">${tag}</span>
+        </button>
+      `).join('')}
+    </div>
+    <div class="ctl-row">
+      <span class="ctl-label">Tela no celular</span>
+      ${routes.map(([k, lbl]) => `
+        <button class="ctl ${S.route === k ? 'on' : ''}" onclick="go('${k}')">${lbl}</button>
+      `).join('')}
+      <span style="flex:1"></span>
+      <button class="ctl ${!S.dark ? 'on' : ''}" onclick="setDark(false)">☀️ Dia</button>
+      <button class="ctl ${S.dark ? 'on' : ''}" onclick="setDark(true)">🌙 Noite</button>
+    </div>
+  `;
+}
+
+window.setUserType = (t) => {
+  S.userType = t;
+  if (t === 'admin') S.route = 'admin';
+  else if (t === 'guest' || t === 'driver' || t === 'creator') S.route = 'referral';
+  closeSheet();
+  renderAll();
+};
+window.go = (r) => { S.route = r; closeSheet(); renderAll(); };
+window.setDark = (d) => { S.dark = d; renderAll(); };
+
+/* =====================================================================
+   Barra inferior real do Ligeirinho (Operar | Zonas | Ganhos | Ajustes)
+   ===================================================================== */
+function renderNav() {
+  const items = [
+    ['bolt', 'Operar', false],
+    ['map', 'Zonas', false],
+    ['wallet', 'Ganhos', false],
+    ['gear', 'Ajustes', true]
+  ];
+  $('nav').innerHTML = items.map(([iconName, lbl, on]) => `
+    <button class="${on ? 'on' : ''}" onclick="${on ? "go('hub')" : `toast('Aba ${lbl} não muda — os novos painéis ficam em Ajustes')`}">
+      ${ic(iconName, 'i22')}<span>${lbl}</span>
+    </button>
+  `).join('');
+}
+
+/* =====================================================================
+   Telas dentro do celular (padrão visual V9 real)
+   ===================================================================== */
+function headerBack(title, rightHtml = '') {
+  return `
+    <div class="hdr">
+      <button class="pill" onclick="go('hub')">${ic('chevronLeft', 'i16')} Ajustes</button>
+      <div class="hdr-t">${esc(title)}</div>
+      <div style="min-width:68px;display:flex;justify-content:flex-end">${rightHtml}</div>
+    </div>
+  `;
+}
+
+function renderHub() {
+  const pendCount = S.payouts.filter(p => p.status === 'pending').length;
+  const profileMap = {
+    guest:   { init: 'LM', cls: 'ok',    name: 'Lucas Mendes', mail: 'lucas.99@gmail.com', badge: S.guestCoupon ? `Teste grátis · +${S.guestCoupon.bonusDays}d bônus` : 'Teste grátis · 7 dias', badgeCls: 'ok', refSub: S.guestCoupon ? `Cupom ${S.guestCoupon.code} aplicado ✓` : 'Tem código de convite? Ganhe +7 dias', refBadge: S.guestCoupon ? `<span class="badge ok">Ativo</span>` : `<span class="badge pri">+7 dias</span>` },
+    driver:  { init: 'CH', cls: '',      name: S.driver.name, mail: S.driver.mail, badge: 'Plano Pro · até ' + fmtDate(S.driver.expiry), badgeCls: 'ok', refSub: `${money(S.driver.available)} disponíveis · Pix ou +10 dias`, refBadge: `<span class="badge ok tnum">${money(S.driver.available)}</span>` },
+    creator: { init: 'MP', cls: 'inter', name: S.creator.name, mail: S.creator.mail, badge: 'Parceiro Oficial · Pro', badgeCls: 'inter', refSub: `Cupom ${S.creator.code} · ${money(S.creator.available)} disponíveis`, refBadge: `<span class="badge inter tnum">${money(S.creator.available)}</span>` },
+    admin:   { init: 'RF', cls: 'dark',  name: 'Ruan (Dono)', mail: 'ruan89c@gmail.com', badge: 'Admin · Plano Pro', badgeCls: 'pri', refSub: `Painel de parceiros e indicações`, refBadge: `<span class="badge pri">Ver</span>` }
+  };
+  const p = profileMap[S.userType];
+
+  return `
+    <div class="view-anim">
+      <div class="hdr">
+        <div class="page-title">Ajustes</div>
+        <span class="badge mut">v3.50</span>
+      </div>
+      <div class="pad">
+        <!-- Cartão Meu Perfil (V9) -->
+        <div class="card">
+          <button class="prof-hero" onclick="toast('Abre Meu Perfil (plano, backup e conta)')">
+            <div class="avatar ${p.cls}">${p.init}</div>
+            <div class="row-main">
+              <div class="row-t">${esc(p.name)}</div>
+              <div class="row-s">${esc(p.mail)}</div>
+              <div style="margin-top:6px"><span class="badge ${p.badgeCls}">${esc(p.badge)}</span></div>
+            </div>
+            ${ic('chevronRight', 'i18 mut')}
+          </button>
+          <div class="prof-strip">
+            <span>Moto · <b>47 km/L</b></span>
+            <span>Salvo na conta · agora</span>
+          </div>
+        </div>
+
+        ${S.userType === 'admin' ? `
+        <div class="sec">
+          <div class="sec-h"><span class="sec-t">Exclusivo do dono</span></div>
+          <div class="card warn-tint">
+            <button class="row nav-row" onclick="go('admin')">
+              <div class="lead-ic warn">${ic('shield')}</div>
+              <div class="row-main">
+                <span class="row-t">Painel Admin (Pix e Parceiros)</span>
+                <span class="row-s">Aprovar saques Pix, dar dias grátis e criar cupons.</span>
+              </div>
+              ${pendCount ? `<span class="badge bad tnum">${pendCount} pend.</span>` : `<span class="badge ok">Em dia</span>`}
+              ${ic('chevronRight', 'i18 mut')}
+            </button>
+          </div>
+        </div>` : ''}
+
+        <!-- NOVA SEÇÃO: Indicação e Comunidade -->
+        <div class="sec">
+          <div class="sec-h"><span class="sec-t">Indicação e comunidade</span></div>
+          <div class="card pri-tint">
+            <button class="row nav-row" onclick="go('referral')">
+              <div class="lead-ic ${S.userType === 'creator' ? 'inter' : 'ok'}">${ic(S.userType === 'creator' ? 'crown' : 'gift')}</div>
+              <div class="row-main">
+                <span class="row-t">${S.userType === 'creator' ? 'Painel de Parceiro' : S.userType === 'guest' ? 'Cupom e convite' : 'Indique e ganhe'}</span>
+                <span class="row-s">${esc(p.refSub)}</span>
+              </div>
+              ${p.refBadge}
+              ${ic('chevronRight', 'i18 mut')}
+            </button>
+            <button class="row nav-row" onclick="go('community')">
+              <div class="lead-ic">${ic('users')}</div>
+              <div class="row-main">
+                <span class="row-t">Comunidade Ligeirinho</span>
+                <span class="row-s">Grupo WhatsApp, canal Telegram e mural de avisos.</span>
+              </div>
+              <span class="badge pri">Novo</span>
+              ${ic('chevronRight', 'i18 mut')}
+            </button>
+          </div>
+        </div>
+
+        <!-- Seções reais existentes do app (mantidas limpas) -->
+        <div class="sec">
+          <div class="sec-h"><span class="sec-t">Filtro e corridas</span></div>
+          <div class="card">
+            <button class="row nav-row" onclick="toast('Propostas de Moto/Carro (sem alteração)')">
+              <div class="lead-ic">${ic('sliders')}</div>
+              <div class="row-main"><span class="row-t">Propostas</span><span class="row-s">Equilibrado ativa · 4 propostas de Moto</span></div>
+              ${ic('chevronRight', 'i18 mut')}
+            </button>
+            <button class="row nav-row" onclick="toast('Apps e automático (Trajeto real + Tempo separados)')">
+              <div class="lead-ic">${ic('bolt')}</div>
+              <div class="row-main"><span class="row-t">Apps e automático</span><span class="row-s">99 e Uber · Trajeto real ON · Trânsito OFF</span></div>
+              ${ic('chevronRight', 'i18 mut')}
+            </button>
+            <button class="row nav-row" onclick="toast('Combustível e consumo')">
+              <div class="lead-ic warn">${ic('fuel')}</div>
+              <div class="row-main"><span class="row-t">Combustível</span><span class="row-s">Gasolina R$ 6,29 · 47 km/L</span></div>
+              ${ic('chevronRight', 'i18 mut')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- TELA: NOVO USUÁRIO / CONVIDADO ---------- */
+function renderGuestReferral() {
+  const c = S.guestCoupon;
+  return `
+    <div class="view-anim">
+      ${headerBack('Cupom de convite')}
+      <div class="pad">
+        ${c ? `
+          <div class="hero-card ok">
+            <span class="hero-pill">${ic('check', 'i14')} Convite aplicado</span>
+            <div class="hero-big tnum">+${c.bonusDays} dias grátis</div>
+            <div class="hero-sub">Você entrou com o código <b>${esc(c.code)}</b> (${esc(c.owner)}). Seus dias extras já foram somados no teste do Plano Pro.</div>
+          </div>
+        ` : `
+          <div class="hero-card">
+            <span class="hero-pill">${ic('ticket', 'i14')} Novo por aqui?</span>
+            <div class="hero-big">Ganhe +7 dias grátis</div>
+            <div class="hero-sub">Se um amigo ou canal do YouTube te indicou o Ligeirinho, digite o código abaixo para ganhar dias extras no teste.</div>
+          </div>
+
+          <div class="card">
+            <div style="padding:15px">
+              <label class="lbl" style="margin-top:0">Código ou cupom de quem convidou</label>
+              <input id="guestCodeInput" class="field tnum" placeholder="Ex.: MOTOKA10 ou CARLOSMOTO" style="text-transform:uppercase" />
+              <div style="margin-top:10px">
+                <button class="btn primary block" onclick="applyGuestCoupon()">Aplicar cupom e ganhar +7 dias</button>
+              </div>
+              <div style="margin-top:10px" class="chips">
+                <button class="chip" onclick="$('guestCodeInput').value='MOTOKA10'">Testar: MOTOKA10</button>
+                <button class="chip" onclick="$('guestCodeInput').value='CARLOSMOTO'">Testar: CARLOSMOTO</button>
+              </div>
+            </div>
+            <div class="note-in">
+              ${ic('info', 'i16')}
+              <span>O cupom pode ser inserido nos primeiros <b>3 dias</b> de conta, antes da primeira assinatura.</span>
+            </div>
+          </div>
+        `}
+
+        <div class="sec">
+          <div class="sec-h"><span class="sec-t">Depois que assinar o Pro</span></div>
+          <div class="card">
+            <div class="row">
+              <div class="lead-ic ok">${ic('gift')}</div>
+              <div class="row-main">
+                <span class="row-t">Você também ganha seu próprio link</span>
+                <span class="row-s">Convide amigos motoristas e troque cada indicação por <b>+10 dias grátis</b> ou <b>R$ 8,00 no Pix</b>.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+window.applyGuestCoupon = () => {
+  const code = ($('guestCodeInput')?.value || '').trim().toUpperCase();
+  if (!code) { toast('Digite um código (ex.: MOTOKA10)'); return; }
+  const found = S.partners.find(p => p.code === code);
+  if (!found) { toast('Cupom não encontrado. Teste MOTOKA10 ou CARLOSMOTO.'); return; }
+  S.guestCoupon = { code: found.code, owner: found.owner, bonusDays: found.bonusDays };
+  renderAll();
+  toast(`Cupom ${found.code} aplicado! +${found.bonusDays} dias adicionados.`);
+};
+
+/* ---------- TELA: MOTORISTA COMUM & PARCEIRO YOUTUBER ---------- */
+function renderBarChart(bars) {
+  const maxV = Math.max(...bars.map(b => b[1]), 1);
+  const w = 340, h = 122;
+  const step = Math.floor((w - 24) / bars.length);
+  const items = bars.map(([lbl, signups, paid], i) => {
+    const x = 14 + i * step + Math.floor((step - 30) / 2);
+    const h1 = Math.max(5, Math.round((signups / maxV) * 76));
+    const h2 = paid > 0 ? Math.max(5, Math.round((paid / maxV) * 76)) : 0;
+    return `
+      <rect x="${x}" y="${96 - h1}" width="13" height="${h1}" rx="4" fill="var(--primary)" opacity="0.32"></rect>
+      <text x="${x + 6.5}" y="${91 - h1}" text-anchor="middle" font-size="10.5" font-family="Inter,sans-serif" fill="var(--muted)">${signups}</text>
+      <rect x="${x + 16}" y="${96 - h2}" width="13" height="${h2}" rx="4" fill="var(--ok)"></rect>
+      ${paid > 0 ? `<text x="${x + 22.5}" y="${91 - h2}" text-anchor="middle" font-size="10.5" font-weight="700" font-family="Inter,sans-serif" fill="var(--ok)">${paid}</text>` : ''}
+      <text x="${x + 14.5}" y="114" text-anchor="middle" font-size="11" font-family="Inter,sans-serif" fill="var(--muted)">${lbl}</text>
+    `;
+  }).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:126px;display:block"><line x1="10" y1="97" x2="${w-10}" y2="97" stroke="var(--border)" stroke-width="1"/>${items}</svg>`;
+}
+
+function renderReferralScreen() {
+  if (S.userType === 'guest') return renderGuestReferral();
+  const isCreator = S.userType === 'creator';
+  const u = isCreator ? S.creator : S.driver;
+  const f = u.funnel[S.period];
+  const conv = ((f.paid / Math.max(1, f.signups)) * 100).toFixed(1).replace('.', ',') + '%';
+  const myPayouts = S.payouts.filter(x => x.owner === (isCreator ? 'creator' : 'driver'));
+
+  return `
+    <div class="view-anim">
+      ${headerBack(isCreator ? 'Painel de Parceiro' : 'Indique e ganhe')}
+      <div class="pad">
+        <!-- Card Hero de Saldo -->
+        <div class="hero-card ${isCreator ? 'inter' : ''}">
+          <span class="hero-pill">${ic(isCreator ? 'crown' : 'gift', 'i14')} ${isCreator ? 'Parceiro · R$ 10/assinante Pro' : 'R$ 8,00 no Pix ou +10 dias grátis'}</span>
+          <div class="hero-big tnum">${money(u.available)}</div>
+          <div class="hero-sub">Saldo liberado para sacar no Pix${isCreator ? ' ou converter em dias de plano' : ' ou trocar por dias grátis no seu Pro'}.</div>
+          <div class="hero-stats">
+            <div class="hero-stat"><span>Em análise</span><b class="tnum">${money(u.pending)}</b></div>
+            <div class="hero-stat"><span>${isCreator ? 'Já sacado' : 'Dias ganhos'}</span><b class="tnum">${isCreator ? money(u.paidTotal) : '+' + u.daysEarned + ' dias'}</b></div>
+            <div class="hero-stat"><span>Assinantes</span><b class="tnum">${u.funnel.all.paid} Pro</b></div>
+          </div>
+        </div>
+
+        <!-- Botões principais de resgate (abrem Bottom Sheets V9) -->
+        <div class="btns two">
+          <button class="btn primary" onclick="openPixSheet()">${ic('wallet', 'i18')} Sacar Pix</button>
+          <button class="btn tonal" onclick="openDaysSheet()">${ic('clock', 'i18')} ${isCreator ? 'Pegar dias' : '+ Dias grátis'}</button>
+        </div>
+
+        <!-- Seu código e link -->
+        <div class="sec">
+          <div class="sec-h"><span class="sec-t">Seu código de convite</span></div>
+          <div class="card">
+            <div style="padding:14px 15px;display:flex;flex-direction:column;gap:10px">
+              <div class="code-box">
+                <div>
+                  <div style="font-size:11.5px;color:var(--muted);font-weight:700">CUPOM E LINK</div>
+                  <div class="code-str">${esc(u.code)}</div>
+                  <div class="tnum" style="font-size:11.5px;color:var(--muted);margin-top:2px">ligeirinho.app/c/${esc(u.code)}</div>
+                </div>
+                <button class="btn sm tonal" onclick="toast('Código ${u.code} copiado!')">${ic('copy', 'i14')} Copiar</button>
+              </div>
+              <button class="btn ok sm block" onclick="toast('Mensagem com seu link aberta no WhatsApp!')">
+                ${ic('share', 'i16')} Compartilhar no WhatsApp
+              </button>
+            </div>
+            <div class="note-in">
+              ${ic('info', 'i16')}
+              <span>Quem entra pelo seu link ganha <b>+7 dias de teste</b>. A recompensa libera <b>7 dias após o pagamento</b> do Plano Pro (proteção contra estorno).</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desempenho + Gráfico -->
+        <div class="sec">
+          <div class="sec-h">
+            <span class="sec-t">Seus números</span>
+          </div>
+          <div class="seg">
+            <button class="${S.period==='7d'?'on':''}" onclick="S.period='7d';renderAll()">7 dias</button>
+            <button class="${S.period==='30d'?'on':''}" onclick="S.period='30d';renderAll()">30 dias</button>
+            <button class="${S.period==='all'?'on':''}" onclick="S.period='all';renderAll()">Tudo</button>
+          </div>
+          <div class="grid2">
+            <div class="kpi-box"><div class="kpi-k">Cliques no link</div><div class="kpi-v">${f.clicks}</div></div>
+            <div class="kpi-box"><div class="kpi-k">Entraram no app</div><div class="kpi-v">${f.signups}</div></div>
+            <div class="kpi-box"><div class="kpi-k">Assinaram Pro</div><div class="kpi-v okt">${f.paid}</div></div>
+            <div class="kpi-box"><div class="kpi-k">Conversão</div><div class="kpi-v pri">${conv}</div></div>
+          </div>
+          <div class="card">
+            <div class="chart-wrap">
+              <div class="chart-leg">
+                <span><i style="background:var(--primary);opacity:.4"></i> Entraram no app</span>
+                <span><i style="background:var(--ok)"></i> Assinaram Pro</span>
+              </div>
+              ${renderBarChart(f.bars)}
+            </div>
+          </div>
+        </div>
+
+        <!-- Meus saques Pix -->
+        <div class="sec">
+          <div class="sec-h"><span class="sec-t">Saques solicitados</span></div>
+          <div class="card">
+            ${myPayouts.map(x => `
+              <div class="row">
+                <div class="lead-ic ${x.status==='paid'?'ok':x.status==='pending'?'warn':'bad'}">${ic(x.status==='paid'?'check':'clock', 'i18')}</div>
+                <div class="row-main">
+                  <span class="row-t tnum">${money(x.amount)} · Pix ${esc(x.pixType)}</span>
+                  <span class="row-s">${esc(x.pixKey)} · ${esc(x.date)}</span>
+                </div>
+                <span class="badge ${x.status==='paid'?'ok':x.status==='pending'?'warn':'bad'}">${x.status==='paid'?'Pago ✓':x.status==='pending'?'Em análise':'Recusado'}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Quem entrou pelo seu link -->
+        <div class="sec">
+          <div class="sec-h"><span class="sec-t">Últimos indicados</span></div>
+          <div class="card">
+            ${u.referrals.map(r => `
+              <div class="row">
+                <div class="row-main">
+                  <span class="row-t">${esc(r.name)}</span>
+                  <span class="row-s">${esc(r.date)} · ${esc(r.status)}</span>
+                </div>
+                <span class="badge ${r.tone} tnum">${esc(r.val)}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- FOLHAS DE RESGATE (PIX + DIAS GRÁTIS) ---------- */
+window.openPixSheet = () => {
+  const isCreator = S.userType === 'creator';
+  const u = isCreator ? S.creator : S.driver;
+  const minVal = 20;
+  openSheet(`
+    <h3>Pedir saque via Pix</h3>
+    <p class="sub">Saldo liberado: <b class="tnum">${money(u.available)}</b>. O envio é manual pelo Admin em até 2 dias úteis.</p>
+    <label class="lbl">Tipo de chave Pix</label>
+    <select id="shPixType" class="field">
+      <option value="Celular">Celular</option>
+      <option value="CPF">CPF</option>
+      <option value="E-mail">E-mail</option>
+      <option value="Aleatória">Chave Aleatória</option>
+    </select>
+    <label class="lbl">Sua chave Pix</label>
+    <input id="shPixKey" class="field" value="${isCreator ? '142.345.678-09' : '21998765432'}" />
+    <label class="lbl">Nome completo do titular</label>
+    <input id="shPixHolder" class="field" value="${esc(u.name)}" />
+    <label class="lbl">Valor para sacar (mínimo R$ ${minVal})</label>
+    <input id="shPixVal" type="number" class="field tnum" value="${Math.min(u.available, isCreator ? 100 : 24)}" />
+    <div style="margin-top:16px" class="btns two">
+      <button class="btn ghost" onclick="closeSheet()">Cancelar</button>
+      <button class="btn primary" onclick="submitPixSheet()">Enviar pedido</button>
+    </div>
+  `);
+};
+
+window.submitPixSheet = () => {
+  const isCreator = S.userType === 'creator';
+  const u = isCreator ? S.creator : S.driver;
+  const val = Number($('shPixVal').value);
+  const key = $('shPixKey').value.trim();
+  const holder = $('shPixHolder').value.trim();
+  const type = $('shPixType').value;
+  if (!key || !holder) { toast('Preencha chave Pix e titular'); return; }
+  if (val < 20) { toast('Valor mínimo para saque: R$ 20,00'); return; }
+  if (val > u.available) { toast('Maior que seu saldo liberado'); return; }
+  u.available -= val;
+  u.pending += val;
+  S.payouts.unshift({
+    id: Date.now(), owner: isCreator ? 'creator' : 'driver', ownerName: u.name,
+    amount: val, subs: Math.max(1, Math.round(val / (isCreator ? 10 : 8))),
+    pixType: type, pixKey: key, holder, status: 'pending', date: 'Agora'
+  });
+  closeSheet();
+  renderAll();
+  toast(`Saque de ${money(val)} enviado! Troque para "Dono (Admin)" para aprovar.`);
+};
+
+let selDays = { d: 10, c: 8 };
+window.openDaysSheet = () => {
+  const isCreator = S.userType === 'creator';
+  const u = isCreator ? S.creator : S.driver;
+  selDays = { d: 10, c: 8 };
+  const opts = [[10, 8], [20, 16], [30, 24]];
+  openSheet(`
+    <h3>Trocar saldo por dias grátis</h3>
+    <p class="sub">Saldo liberado: <b class="tnum">${money(u.available)}</b>. Os dias entram direto no seu Plano Pro sem esperar Pix.</p>
+    <div class="chips" id="daysChips" style="margin:12px 0">
+      ${opts.map(([d, c]) => `<button class="chip ${d===10?'on':''}" onclick="pickDays(${d},${c},this)">+${d} dias (${money(c)})</button>`).join('')}
+    </div>
+    ${!isCreator ? `<div class="note-in" style="border-radius:12px"><span>Seu Pro vence hoje em <b>${fmtDate(S.driver.expiry)}</b>.</span></div>` : ''}
+    <div style="margin-top:16px" class="btns two">
+      <button class="btn ghost" onclick="closeSheet()">Cancelar</button>
+      <button class="btn ok" id="btnApplyDays" onclick="applyDaysSheet()">Somar +10 dias</button>
+    </div>
+  `);
+};
+window.pickDays = (d, c, el) => {
+  selDays = { d, c };
+  document.querySelectorAll('#daysChips .chip').forEach(b => b.classList.remove('on'));
+  el.classList.add('on');
+  $('btnApplyDays').textContent = `Somar +${d} dias`;
+};
+window.applyDaysSheet = () => {
+  const isCreator = S.userType === 'creator';
+  const u = isCreator ? S.creator : S.driver;
+  if (selDays.c > u.available) { toast('Saldo insuficiente para essa quantidade.'); return; }
+  u.available -= selDays.c;
+  if (!isCreator) {
+    u.daysEarned += selDays.d;
+    u.expiry = new Date(u.expiry.getTime() + selDays.d * 86400000);
+  }
+  closeSheet();
+  renderAll();
+  toast(`+${selDays.d} dias grátis somados no seu Plano Pro!`);
+};
+
+/* ---------- TELA: COMUNIDADE ---------- */
+function renderCommunity() {
+  const totalVotes = S.poll.reduce((s, p) => s + p.votes, 0);
+  return `
+    <div class="view-anim">
+      ${headerBack('Comunidade')}
+      <div class="pad">
+        <div class="seg">
+          <button class="${S.commTab==='oficial'?'on':''}" onclick="S.commTab='oficial';renderAll()">Grupos + Mural</button>
+          <button class="${S.commTab==='chat'?'on':''}" onclick="S.commTab='chat';renderAll()">Preview Chat</button>
+        </div>
+
+        ${S.commTab === 'oficial' ? `
+          <div class="sec">
+            <div class="sec-h"><span class="sec-t">Grupos oficiais</span></div>
+            <div class="card">
+              <button class="row nav-row" onclick="toast('Abrindo convite oficial do Grupo WhatsApp…')">
+                <div class="lead-ic wpp">${ic('chat')}</div>
+                <div class="row-main">
+                  <span class="row-t">Grupo no WhatsApp</span>
+                  <span class="row-s">148 motoristas · dicas, áudios e troca de zonas</span>
+                </div>
+                <span class="badge ok">Entrar</span>
+              </button>
+              <button class="row nav-row" onclick="toast('Abrindo Canal oficial no Telegram…')">
+                <div class="lead-ic tg">${ic('send')}</div>
+                <div class="row-main">
+                  <span class="row-t">Canal no Telegram</span>
+                  <span class="row-s">Só novidades, vídeos curtos e avisos sem bagunça</span>
+                </div>
+                <span class="badge pri">Entrar</span>
+              </button>
+              <button class="row nav-row" onclick="toast('Abrindo suporte direto no WhatsApp…')">
+                <div class="lead-ic mut">${ic('info')}</div>
+                <div class="row-main">
+                  <span class="row-t">Suporte direto</span>
+                  <span class="row-s">Dúvida de conta, cupom ou bug no celular</span>
+                </div>
+                ${ic('chevronRight', 'i18 mut')}
+              </button>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-h"><span class="sec-t">Mural de avisos</span></div>
+            <div class="card">
+              ${S.notices.map(n => `
+                <div class="row" style="align-items:flex-start">
+                  <div class="lead-ic">${ic('megaphone', 'i18')}</div>
+                  <div class="row-main">
+                    <span class="row-t">${esc(n.title)}</span>
+                    <span class="row-s">${esc(n.body)}</span>
+                    <span class="row-s" style="margin-top:4px;font-weight:700">${esc(n.date)}</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-h"><span class="sec-t">Vote na próxima melhoria</span></div>
+            <div class="card">
+              ${S.poll.map(o => {
+                const pct = Math.round((o.votes / Math.max(1, totalVotes)) * 100);
+                return `
+                  <button class="poll-item" onclick="votePoll('${o.id}')">
+                    <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:700">
+                      <span>${o.voted ? '✓ ' : ''}${esc(o.label)}</span>
+                      <span class="tnum pri">${pct}%</span>
+                    </div>
+                    <div class="poll-bar"><div class="poll-fill" style="width:${pct}%"></div></div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : `
+          <div class="card warn-tint">
+            <div class="note-in">
+              ${ic('info', 'i16')}
+              <span><b>Preview de comparação:</b> chat aberto no app exige botão de denunciar/bloquear e moderação ativa na Google Play.</span>
+            </div>
+          </div>
+          <div class="chips">
+            <button class="chip ${S.chatRoom==='geral'?'on':''}" onclick="S.chatRoom='geral';renderAll()">#geral-rj</button>
+            <button class="chip ${S.chatRoom==='moto'?'on':''}" onclick="S.chatRoom='moto';renderAll()">#dicas-moto</button>
+          </div>
+          <div class="card">
+            <div class="chat-box">
+              ${(S.chat[S.chatRoom] || []).map(m => `
+                <div class="msg ${m.me?'me':''}">
+                  <div class="msg-h">
+                    <b>${esc(m.user)} <span class="mut" style="font-weight:500">· ${esc(m.time)}</span></b>
+                    <button style="color:var(--muted);display:inline-flex;align-items:center;gap:3px;font-size:11px" onclick="toast('Denúncia enviada (obrigatório na Play Store)')">${ic('flag','i14')} Denunciar</button>
+                  </div>
+                  <p class="msg-p">${esc(m.text)}</p>
+                </div>
+              `).join('')}
+            </div>
+            <form class="chat-bar" onsubmit="sendChat(event)">
+              <input id="chatInp" placeholder="Escrever mensagem de teste…" />
+              <button class="btn sm primary" type="submit">Enviar</button>
+            </form>
+          </div>
+        `}
+      </div>
+    </div>
+  `;
+}
+
+window.votePoll = (id) => {
+  S.poll.forEach(o => { if (o.id === id && !o.voted) { o.votes++; o.voted = true; } });
+  renderAll();
+  toast('Voto registrado!');
+};
+window.sendChat = (e) => {
+  e.preventDefault();
+  const v = ($('chatInp').value || '').trim();
+  if (!v) return;
+  S.chat[S.chatRoom].push({ user: 'Você', time: 'Agora', text: v, me: true });
+  renderAll();
+};
+
+/* ---------- TELA: DONO / PAINEL ADMIN (NO PRÓPRIO APP) ---------- */
+function renderAdminScreen() {
+  const pend = S.payouts.filter(x => x.status === 'pending');
+  const paid = S.payouts.filter(x => x.status === 'paid');
+  return `
+    <div class="view-anim">
+      ${headerBack('Painel Admin', `<span class="badge warn">Dono</span>`)}
+      <div class="pad">
+        <div class="grid2">
+          <div class="kpi-box"><div class="kpi-k">Pix pendentes</div><div class="kpi-v warnt">${money(pend.reduce((s,x)=>s+x.amount,0))}</div><div class="kpi-s">${pend.length} pedido(s)</div></div>
+          <div class="kpi-box"><div class="kpi-k">Pago no mês</div><div class="kpi-v okt">${money(paid.reduce((s,x)=>s+x.amount,0))}</div><div class="kpi-s">${paid.length} envio(s)</div></div>
+        </div>
+
+        <div class="seg">
+          <button class="${S.adminTab==='pix'?'on':''}" onclick="S.adminTab='pix';renderAll()">Pix (${pend.length})</button>
+          <button class="${S.adminTab==='partners'?'on':''}" onclick="S.adminTab='partners';renderAll()">Parceiros</button>
+          <button class="${S.adminTab==='mural'?'on':''}" onclick="S.adminTab='mural';renderAll()">Mural</button>
+        </div>
+
+        ${S.adminTab === 'pix' ? `
+          <button class="btn tonal sm block" onclick="openGiveDaysSheet()">${ic('plus', 'i16')} Dar dias grátis manual a um motorista</button>
+          ${S.payouts.map(x => `
+            <div class="card ${x.status==='pending'?'warn-tint':''}">
+              <div style="padding:14px 15px;display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                  <div>
+                    <div class="row-t">${esc(x.ownerName)}</div>
+                    <div class="row-s tnum">${esc(x.pixType)}: <b>${esc(x.pixKey)}</b></div>
+                    <div class="row-s">Titular: ${esc(x.holder)} · ${esc(x.date)}</div>
+                  </div>
+                  <div style="text-align:right">
+                    <div class="tnum okt" style="font-size:17px;font-weight:700">${money(x.amount)}</div>
+                    <span class="badge ${x.status==='paid'?'ok':x.status==='pending'?'warn':'bad'}">${x.status==='paid'?'Pago ✓':x.status==='pending'?'Pendente':'Recusado'}</span>
+                  </div>
+                </div>
+                <div class="note-in" style="border-radius:11px;padding:8px 10px">
+                  <span>Lastro verificado: <b>${x.subs} assinantes Pro</b> com +7 dias pagos (sem estorno).</span>
+                </div>
+                ${x.status === 'pending' ? `
+                  <div class="btns" style="flex-wrap:wrap">
+                    <button class="btn sm ghost" style="flex:1" onclick="toast('Chave ${esc(x.pixKey)} copiada!')">${ic('copy','i14')} Pix</button>
+                    <button class="btn sm ok" style="flex:1.4" onclick="admAction(${x.id},'paid')">${ic('check','i14')} Marcar pago</button>
+                    <button class="btn sm danger" onclick="admAction(${x.id},'rejected')">Recusar</button>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          `).join('')}
+        ` : S.adminTab === 'partners' ? `
+          <button class="btn primary sm block" onclick="openNewPartnerSheet()">${ic('plus', 'i16')} Criar cupom de YouTuber / Parceiro</button>
+          <div class="card">
+            ${S.partners.map(p => `
+              <div class="row">
+                <div class="lead-ic inter">${ic('ticket', 'i18')}</div>
+                <div class="row-main">
+                  <span class="row-t tnum">${esc(p.code)}</span>
+                  <span class="row-s">${esc(p.owner)} · ${money(p.reward)}/Pro · +${p.bonusDays}d bônus</span>
+                </div>
+                <span class="badge pri tnum">${p.proCount} Pro</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : `
+          <button class="btn primary sm block" onclick="openNewNoticeSheet()">${ic('megaphone', 'i16')} Publicar novo aviso no Mural</button>
+          <div class="card">
+            <div class="row">
+              <div class="lead-ic wpp">${ic('chat', 'i18')}</div>
+              <div class="row-main"><span class="row-t">Link do Grupo WhatsApp</span><span class="row-s">chat.whatsapp.com/LigeirinhoOficial</span></div>
+              <button class="btn sm ghost" onclick="toast('Editar link do WhatsApp')">Editar</button>
+            </div>
+            <div class="row">
+              <div class="lead-ic tg">${ic('send', 'i18')}</div>
+              <div class="row-main"><span class="row-t">Link do Canal Telegram</span><span class="row-s">t.me/LigeirinhoApp</span></div>
+              <button class="btn sm ghost" onclick="toast('Editar link do Telegram')">Editar</button>
+            </div>
+          </div>
+        `}
+      </div>
+    </div>
+  `;
+}
+
+window.admAction = (id, status) => {
+  const x = S.payouts.find(p => p.id === id);
+  if (!x || x.status !== 'pending') return;
+  x.status = status;
+  const target = x.owner === 'creator' ? S.creator : S.driver;
+  target.pending = Math.max(0, target.pending - x.amount);
+  if (status === 'paid' && x.owner === 'creator') target.paidTotal += x.amount;
+  if (status === 'rejected') target.available += x.amount;
+  renderAll();
+  toast(status === 'paid' ? 'Marcado como PAGO! O usuário já vê atualizado.' : 'Recusado e saldo devolvido ao usuário.');
+};
+
+window.openGiveDaysSheet = () => {
+  openSheet(`
+    <h3>Dar dias grátis manual</h3>
+    <p class="sub">Adicione dias de Plano Pro na conta de qualquer motorista ou parceiro.</p>
+    <label class="lbl">E-mail da conta</label>
+    <input id="gdMail" class="field" value="carlos.moto@gmail.com" />
+    <label class="lbl">Dias para somar</label>
+    <input id="gdDays" type="number" class="field tnum" value="15" />
+    <div style="margin-top:16px" class="btns two">
+      <button class="btn ghost" onclick="closeSheet()">Cancelar</button>
+      <button class="btn ok" onclick="confirmGiveDays()">Aplicar dias</button>
+    </div>
+  `);
+};
+window.confirmGiveDays = () => {
+  const days = Number($('gdDays').value) || 0;
+  const mail = $('gdMail').value.trim();
+  if (!mail || days <= 0) { toast('Informe e-mail e dias.'); return; }
+  S.driver.daysEarned += days;
+  S.driver.expiry = new Date(S.driver.expiry.getTime() + days * 86400000);
+  closeSheet();
+  renderAll();
+  toast(`+${days} dias creditados para ${mail}!`);
+};
+
+window.openNewPartnerSheet = () => {
+  openSheet(`
+    <h3>Novo cupom de parceiro</h3>
+    <p class="sub">Crie um código para YouTuber ou perfil de indicação com comissão própria.</p>
+    <label class="lbl">Código do cupom</label>
+    <input id="npCode" class="field tnum" placeholder="Ex.: MOTOBOYRJ" style="text-transform:uppercase" />
+    <label class="lbl">Nome do canal / parceiro</label>
+    <input id="npOwner" class="field" placeholder="Ex.: Canal Motoboy RJ" />
+    <label class="lbl">Comissão por assinatura Pro (R$)</label>
+    <input id="npReward" type="number" class="field tnum" value="10" />
+    <div style="margin-top:16px" class="btns two">
+      <button class="btn ghost" onclick="closeSheet()">Cancelar</button>
+      <button class="btn primary" onclick="confirmNewPartner()">Criar cupom</button>
+    </div>
+  `);
+};
+window.confirmNewPartner = () => {
+  const code = ($('npCode').value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const owner = ($('npOwner').value || '').trim();
+  const reward = Number($('npReward').value) || 10;
+  if (!code || !owner) { toast('Preencha código e nome do parceiro.'); return; }
+  S.partners.unshift({ code, owner, reward, bonusDays: 7, proCount: 0 });
+  closeSheet();
+  renderAll();
+  toast(`Cupom ${code} criado (${money(reward)}/Pro)!`);
+};
+
+window.openNewNoticeSheet = () => {
+  openSheet(`
+    <h3>Publicar no Mural do app</h3>
+    <p class="sub">Aparece na aba Comunidade de todos os motoristas.</p>
+    <label class="lbl">Título curto</label>
+    <input id="nnTitle" class="field" placeholder="Ex.: Novidade na v3.50!" />
+    <label class="lbl">Mensagem</label>
+    <textarea id="nnBody" class="field-area" rows="3" placeholder="Escreva o aviso para os motoristas…"></textarea>
+    <div style="margin-top:16px" class="btns two">
+      <button class="btn ghost" onclick="closeSheet()">Cancelar</button>
+      <button class="btn primary" onclick="confirmNewNotice()">Publicar agora</button>
+    </div>
+  `);
+};
+window.confirmNewNotice = () => {
+  const title = ($('nnTitle').value || '').trim();
+  const body = ($('nnBody').value || '').trim();
+  if (!title || !body) { toast('Preencha título e mensagem.'); return; }
+  S.notices.unshift({ title, date: 'Agora', body });
+  closeSheet();
+  renderAll();
+  toast('Aviso publicado! Abra "Comunidade" para ver no celular.');
+};
+
+/* =====================================================================
+   Coluna lateral (explicação por tipo de usuário + tabela + simulador)
+   ===================================================================== */
+function renderSide() {
+  const infoMap = {
+    guest: {
+      tag: 'ok', tagTxt: 'Perfil 1 · Novo usuário convidado',
+      title: 'O que vê quem acabou de baixar o app',
+      lead: 'Se clicou no link de um YouTuber ou amigo, o cupom já entra sozinho (ou ele digita em Ajustes › Cupom e convite).',
+      bullets: [
+        '<b>Benefício imediato:</b> ganha +7 dias extras no teste do Plano Pro (aumenta muito a chance de testar na rua e assinar).',
+        '<b>Sem bagunça:</b> ainda não vê painel complexo de afiliado até começar a indicar.',
+        '<b>Teste agora no celular:</b> digite <b>MOTOKA10</b> ou clique no chip de teste para ver o bônus aplicado.'
+      ]
+    },
+    driver: {
+      tag: '', tagTxt: 'Perfil 2 · Motorista comum (Assinante)',
+      title: 'Indicação simples: +10 dias grátis ou R$ 8 no Pix',
+      lead: 'Todo assinante ganha um código próprio. A maioria dos motoristas prefere trocar por <b>dias grátis no plano</b> — para você isso custa quase zero de caixa!',
+      bullets: [
+        '<b>Troca por dias:</b> 1 toque na folha de baixo já estende o vencimento do Pro.',
+        '<b>Saque Pix manual:</b> se preferir dinheiro, preenche a chave Pix na folha de baixo e entra na fila de análise do seu Painel Admin.',
+        '<b>Anti-fraude automático:</b> recompensa só libera 7 dias após o indicado pagar o Pro (evita golpe de cancelar/pedir reembolso).'
+      ]
+    },
+    creator: {
+      tag: 'inter', tagTxt: 'Perfil 3 · Parceiro / YouTuber',
+      title: 'Painel completo com funil, gráfico e comissão maior',
+      lead: 'Você ativa esse perfil no seu Admin para YouTubers, motoboys influenciadores ou donos de grupo no WhatsApp/Instagram.',
+      bullets: [
+        '<b>Cupom fácil de falar em vídeo:</b> ex. <b>MOTOKA10</b> + link curto <code>ligeirinho.app/c/MOTOKA10</code>.',
+        '<b>Transparência que vende:</b> o parceiro acompanha cliques, cadastros, assinantes Pro e taxa de conversão por 7d / 30d / Tudo.',
+        '<b>Risco zero para você:</b> só paga R$ 10 por assinante que realmente pagou e passou dos 7 dias — R$ 0 adiantado.'
+      ]
+    },
+    admin: {
+      tag: 'warn', tagTxt: 'Perfil 4 · Dono (só aparece na sua conta)',
+      title: 'Tudo que envolve dinheiro passa pela sua mão',
+      lead: 'O app não dispara Pix automático nenhum. Você confere o lastro anti-fraude, faz o Pix pelo seu banco e marca como pago em 1 toque.',
+      bullets: [
+        '<b>Conectado ao vivo neste protótipo:</b> peça um saque Pix como <i>Motorista</i> ou <i>YouTuber</i> e volte aqui para aprovar/recusar.',
+        '<b>Dias grátis e cupons:</b> credite dias extras manualmente ou crie um cupom de YouTuber direto do celular.',
+        '<b>Mural da Comunidade:</b> publique avisos que aparecem para todos os motoristas sem custo de servidor.'
+      ]
+    }
+  };
+  const info = infoMap[S.userType];
+
+  // Simulador
+  const { price, feeRate, aws, comm, users } = S.sim;
+  const fee = price * feeRate;
+  const m1 = price - fee - aws - comm;
+  const m2 = price - fee - aws;
+
+  $('sideCol').innerHTML = `
+    <div class="panel highlight">
+      <span class="panel-tag ${info.tag}">${info.tagTxt}</span>
+      <h2>${info.title}</h2>
+      <p class="lead">${info.lead}</p>
+      <ul>${info.bullets.map(b => `<li>${b}</li>`).join('')}</ul>
+    </div>
+
+    <div class="panel">
+      <span class="panel-tag">Resumo por perfil</span>
+      <h2>O que aparece para cada tipo de usuário no app</h2>
+      <div class="cmp-wrap">
+        <table class="cmp">
+          <thead><tr><th>Usuário</th><th>Onde entra</th><th>O que vê / faz</th></tr></thead>
+          <tbody>
+            <tr class="${S.userType==='guest'?'active-row':''}"><td>🆕 Convidado</td><td>Ajustes › Cupom</td><td>Digita cupom (ou entra pelo link) e ganha +7 dias no teste.</td></tr>
+            <tr class="${S.userType==='driver'?'active-row':''}"><td>🏍️ Motorista</td><td>Ajustes › Indique</td><td>Código próprio, gráfico, troca por <b>+10 dias</b> ou <b>Pix</b> (análise manual).</td></tr>
+            <tr class="${S.userType==='creator'?'active-row':''}"><td>🎥 YouTuber</td><td>Ajustes › Parceiro</td><td>Selo Parceiro, cupom personalizado, comissão maior em R$, funil completo + Pix.</td></tr>
+            <tr class="${S.userType==='admin'?'active-row':''}"><td>🛡️ Dono (Admin)</td><td>Ajustes › Admin</td><td>Fila manual de Pix, dar dias grátis, criar cupons e postar no Mural.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <span class="panel-tag ok">Conta rápida · Plano Pro + AWS + Comissão</span>
+      <h2>Simulador de margem real (paga só após assinar)</h2>
+      <div class="sim-grid">
+        <div>
+          <div class="sim-ctl">
+            <div class="sim-row"><span>Preço do Pro (mês)</span><b class="tnum">${money(price)}</b></div>
+            <input type="range" min="15" max="60" step="0.5" value="${price}" oninput="S.sim.price=Number(this.value);renderSide()">
+          </div>
+          <div class="sim-ctl">
+            <div class="sim-row"><span>Custo AWS/assinante</span><b class="tnum">${money(aws)}</b></div>
+            <input type="range" min="0.5" max="15" step="0.5" value="${aws}" oninput="S.sim.aws=Number(this.value);renderSide()">
+          </div>
+          <div class="sim-ctl">
+            <div class="sim-row"><span>Comissão parceiro (1ª vez)</span><b class="tnum">${money(comm)}</b></div>
+            <input type="range" min="0" max="25" step="1" value="${comm}" oninput="S.sim.comm=Number(this.value);renderSide()">
+          </div>
+          <div class="sim-ctl">
+            <div class="sim-row"><span>Canal de cobrança</span></div>
+            <select onchange="S.sim.feeRate=Number(this.value);renderSide()">
+              <option value="0.15" ${feeRate===0.15?'selected':''}>Google Play (taxa 15%)</option>
+              <option value="0.01" ${feeRate===0.01?'selected':''}>Pix direto / Sideload (~1%)</option>
+              <option value="0.08" ${feeRate===0.08?'selected':''}>Misto 50/50 (média 8%)</option>
+            </select>
+          </div>
+        </div>
+        <div class="sim-box">
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px">Por assinante (Mês 1 × Renovação)</div>
+          <div class="sim-row"><span>Bruto mensal</span><b class="tnum">${money(price)}</b></div>
+          <div class="sim-row"><span>Taxa loja/Pix</span><span class="tnum" style="color:#BE123C">- ${money(fee)}</span></div>
+          <div class="sim-row"><span>Custo AWS</span><span class="tnum" style="color:#B45309">- ${money(aws)}</span></div>
+          <div class="sim-row"><span>Pix ao parceiro (só mês 1)</span><span class="tnum" style="color:#BE123C">- ${money(comm)}</span></div>
+          <div class="sim-row" style="border-top:1px solid #CBD5E1;margin-top:6px;padding-top:6px">
+            <b>Sobra no Mês 1</b>
+            <b class="tnum" style="color:${m1>=5?'#047857':m1>=0?'#B45309':'#BE123C'}">${money(m1)}</b>
+          </div>
+          <div class="sim-row">
+            <b>Sobra no Mês 2+ (renovação)</b>
+            <b class="tnum" style="color:#047857">${money(m2)}</b>
+          </div>
+          <div style="margin-top:8px;font-size:12px;color:#475569;line-height:1.4">
+            Com <b>50 assinantes</b> trazidos: você paga <b class="tnum">${money(comm * 50)}</b> só depois que cair e já sobra <b class="tnum">${money(m1 * 50)}</b> no 1º mês.
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderPhone() {
+  $('screen').className = 'screen ' + (S.dark ? 't-dark' : 't-light');
+  let html = '';
+  if (S.route === 'hub') html = renderHub();
+  else if (S.route === 'referral') html = renderReferralScreen();
+  else if (S.route === 'community') html = renderCommunity();
+  else if (S.route === 'admin') html = renderAdminScreen();
+  $('content').innerHTML = html;
+  $('content').scrollTop = 0;
+  renderNav();
+}
+
+function renderAll() {
+  renderControls();
+  renderPhone();
+  renderSide();
+}
+
+renderAll();
+</script>
+</body>
+</html>

@@ -14,6 +14,7 @@ class SetupChecksTest {
 
     private fun snap(
         a11y: A11y = A11y.RUNNING,
+        locationOk: Boolean = true,
         notificationsOk: Boolean = true,
         battery: Boolean = true,
         overlayOk: Boolean = false,
@@ -29,7 +30,7 @@ class SetupChecksTest {
         notificationsOk = notificationsOk,
         batteryUnrestricted = battery,
         overlayOk = overlayOk,
-        locationOk = false,
+        locationOk = locationOk,
         devOptions = true,
         wifi = true,
         wirelessDebugOn = false,
@@ -54,10 +55,19 @@ class SetupChecksTest {
     }
 
     @Test
+    fun locationIsRequiredAndFlaggedWhenOff() {
+        val s = snap(daemon = true, locationOk = false)
+        assertEquals(1, s.pendingRequired)
+        val locLine = SetupChecks.summaryLines(s).first { it.text.startsWith("Localização") }
+        assertEquals(Level.BAD, locLine.level)
+    }
+
+    @Test
     fun overlayIsNeverRequired() {
         val s = snap(daemon = true, overlayOk = false)
         assertEquals(0, s.pendingRequired)
         assertEquals(0, s.pendingRecommended)
+        assertEquals(1, s.pendingOptional)
         assertFalse(SetupChecks.summaryLines(s).any { it.text.contains("Sobrepor", ignoreCase = true) })
     }
 
@@ -80,9 +90,10 @@ class SetupChecksTest {
     }
 
     @Test
-    fun batteryAndNotificationsAreRecommendedNotRequired() {
-        val s = snap(daemon = true, notificationsOk = false, battery = false)
+    fun batteryNotificationsAndOverlayAreOptionalNotRequired() {
+        val s = snap(daemon = true, notificationsOk = false, battery = false, overlayOk = false)
         assertEquals(0, s.pendingRequired)
-        assertEquals(2, s.pendingRecommended)
+        assertEquals(0, s.pendingRecommended)
+        assertEquals(3, s.pendingOptional)
     }
 }

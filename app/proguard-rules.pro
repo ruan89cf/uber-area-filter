@@ -14,13 +14,18 @@
 -keep class moe.shizuku.** { *; }
 -keep class io.github.muntashirakon.** { *; }
 -keep class org.conscrypt.** { *; }
--keep class org.bouncycastle.jce.provider.** { *; }
--keep class org.bouncycastle.jcajce.provider.** { *; }
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn javax.annotation.**
 -dontwarn com.google.errorprone.annotations.**
+
+# Motor de voz offline (Vosk + JNA usam reflexao/JNI para carregar libvosk.so e libjnidispatch.so)
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-dontwarn com.sun.jna.**
+-dontwarn org.vosk.**
 
 # ML Kit (OCR): os "registrars" sao criados pelo NOME (meta-data do MlKitComponentDiscoveryService).
 # A regra da propria biblioteca so guarda o nome da classe; o R8 do AGP 9 (modo completo) tirava o

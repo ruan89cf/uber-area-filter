@@ -67,6 +67,9 @@ internal suspend fun UberAccessibilityService.saveCandidateToFavorites(candidate
         ratingText = candidate?.ratingText ?: "★ 5,00"
     )
     configRepository.addFavorite(fav)
+    if (!com.ligeirinho.filtrocorridas.setup.SetupChecks.notificationsOk(this)) {
+        com.ligeirinho.filtrocorridas.setup.SetupChecks.markFavoriteNotifPrompt(this)
+    }
     val who = if (fav.passengerName.isNotEmpty()) "${fav.passengerName} " else ""
     log("❤️ Corrida ${who}salva nos Favoritos (${fav.rideTimeFormatted} - ${fav.pickupAddress})")
 }

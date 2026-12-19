@@ -4,14 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Gerenciar Zonas no Mapa</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="leaflet/leaflet.css" />
+    <script src="leaflet/leaflet.js"></script>
     <style>
         /* Fonte do app (Inter), servida localmente pelo app */
         @font-face{font-family:'Inter';src:url('https://font.local/inter-regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
         @font-face{font-family:'Inter';src:url('https://font.local/inter-medium.ttf') format('truetype');font-weight:500;font-style:normal;font-display:swap}
         @font-face{font-family:'Inter';src:url('https://font.local/inter-semibold.ttf') format('truetype');font-weight:600;font-style:normal;font-display:swap}
         @font-face{font-family:'Inter';src:url('https://font.local/inter-bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
+        @font-face{font-family:'Comfortaa';src:url('https://font.local/comfortaa.ttf') format('truetype');font-weight:300 700;font-style:normal;font-display:swap}
         :root {
             color-scheme: dark;
             --bg: #080A0F;
@@ -51,7 +52,7 @@
             --shadow: 0 8px 24px rgba(15,23,42,.12);
         }
         html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
-            font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500; font-size: 14.5px; background: var(--bg); color: var(--text); }
+            font-family: 'Comfortaa', 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500; font-size: 14.5px; background: var(--bg); color: var(--text); }
         #map { width: 100%; height: 100%; }
         button { font-family: inherit; cursor: pointer; }
 
@@ -81,7 +82,7 @@
         #radiusRow input[type=range] { flex: 1; }
         .radius-btn { background: var(--ctrl-hover); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
             font-weight: 700; font-size: 13px; }
-        #radiusTxt { min-width: 54px; text-align: right; font-weight: 700; color: var(--blue-line); font-variant-numeric: tabular-nums; }
+        #radiusTxt { font-family: 'Inter', system-ui, sans-serif; min-width: 54px; text-align: right; font-weight: 700; color: var(--blue-line); font-variant-numeric: tabular-nums; }
 
         #status { font-size: 13.5px; color: var(--muted); line-height: 1.38; }
 
@@ -532,6 +533,13 @@
             else if (z.points && z.points.length) map.fitBounds(z.points, { padding: [60, 60], maxZoom: 16 });
         }
 
+        function escHtml(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+                return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+            });
+        }
+        var initialZonesSnap = '[]';
+
         // ---------- Desenho ----------
         function redrawZonesOnly() {
             savedGroup.clearLayers();
@@ -545,7 +553,7 @@
                 else if (z.points && z.points.length >= 3) layer = L.polygon(z.points, style);
                 if (!layer) return;
                 layer.addTo(savedGroup);
-                layer.bindTooltip(z.name || '', { permanent: true, direction: 'center', className: 'zlabel' });
+                layer.bindTooltip(escHtml(z.name || ''), { permanent: true, direction: 'center', className: 'zlabel' });
                 // Toque simples desenha (ate dentro de outra zona: ex. proibida dentro da permitida).
                 // Para editar: toque no nome na lista ou segure o dedo na zona.
                 layer.on('click', function (ev) {
@@ -678,7 +686,7 @@
         }
         function onSearchResult(lat, lng, label) {
             map.setView([lat, lng], 16);
-            L.popup().setLatLng([lat, lng]).setContent(label).openOn(map);
+            L.popup().setLatLng([lat, lng]).setContent(escHtml(label)).openOn(map);
         }
         function onSearchFailed(msg) { toast(msg || 'Endereço não encontrado.'); }
         function setDriverLocation(lat, lng, center) {
@@ -706,6 +714,7 @@
                 var arr = JSON.parse(jsonStr);
                 if (Array.isArray(arr) && arr.length > 0) {
                     savedZones = arr;
+                    initialZonesSnap = JSON.stringify(savedZones);
                     redraw();
                     var all = [];
                     savedZones.forEach(function (z) {
@@ -713,8 +722,17 @@
                         else if (z.points) z.points.forEach(function (p) { all.push(p); });
                     });
                     if (all.length) map.fitBounds(all, { padding: [50, 50], maxZoom: 15 });
+                } else {
+                    initialZonesSnap = '[]';
                 }
             } catch (e) {}
+        }
+        function handleBack() {
+            if (selected >= 0) { deselect(); return true; }
+            return false;
+        }
+        function hasUnsavedChanges() {
+            return isDrawing() || JSON.stringify(savedZones) !== initialZonesSnap;
         }
         // Compatibilidade com o formato antigo (um unico poligono)
         function loadExistingPolygon(jsonStr) {

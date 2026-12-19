@@ -84,7 +84,7 @@ class DualRideCoordinator {
         val elapsed = (nowMs - p.at) / 60_000.0
         return when (p.stage) {
             RideProgress.Stage.TRIP -> (eta - elapsed).coerceAtLeast(0.0)
-            RideProgress.Stage.PICKUP -> {
+            RideProgress.Stage.PICKUP, RideProgress.Stage.WAITING_PASSENGER -> {
                 val trip = current.tripKm ?: return null
                 (eta - elapsed).coerceAtLeast(0.0) + 2.0 + trip * 2.4
             }
@@ -187,9 +187,13 @@ class DualRideCoordinator {
 
         val current = primaryRide ?: return ConflictDecision(ConflictAction.ALLOW, null)
 
-        // Mesmo aplicativo mandando corrida encadeada em sequencia
+        // Mesmo aplicativo mandando corrida encadeada em sequencia (bloqueia se ja houver corrida #2 na fila)
         if (offer.appSource.equals(current.appSource, ignoreCase = true)) {
-            return ConflictDecision(ConflictAction.ALLOW_AS_SEQUENTIAL, current)
+            return if (queuedRide != null) {
+                ConflictDecision(ConflictAction.BLOCK_AUTO_ACCEPT_ONLY, current)
+            } else {
+                ConflictDecision(ConflictAction.ALLOW_AS_SEQUENTIAL, current)
+            }
         }
 
         // Outro aplicativo tentando tocar enquanto ha viagem em andamento
@@ -262,13 +266,13 @@ class DualRideCoordinator {
                     unlocked = false
                 )
             }
-            return releaseAppRide(app, reason = "CANCELADA", nowMs = nowMs)
+            return releaseAppRide(app, reason = "CANCELADA", nowMs = nowMs) ?: expiredEvent
         }
 
         // 2. Tela de 5 estrelas ("Como foi sua corrida") -> viagem concluida!
         if (parsed.isRatingScreen) {
             idleScreenFirstSeenAt = 0L
-            return releaseAppRide(app, reason = "FINALIZADA", nowMs = nowMs)
+            return releaseAppRide(app, reason = "FINALIZADA", nowMs = nowMs) ?: expiredEvent
         }
 
         // 3. Tela em viagem confirmada ("Cheguei", "Iniciar/Finalizar corrida/viagem")
@@ -290,7 +294,7 @@ class DualRideCoordinator {
             if (current == null) {
                 // Logo apos o motorista liberar a trava no dedo, aguarda 15s antes de retravar sozinho
                 if (nowMs < (manualReleaseSuppressUntil[key] ?: 0L)) {
-                    return null
+                    return expiredEvent
                 }
                 val recent = recentEvaluatedOffers[app]?.takeIf { nowMs - it.second <= 45_000L }?.first
                 val created = (recent ?: ActiveRideSlot(
@@ -310,13 +314,13 @@ class DualRideCoordinator {
             if (current.appSource.equals(app, ignoreCase = true)) {
                 primaryRide = current.copy(confirmedActiveOnScreen = true, lastActiveScreenSeenAt = nowMs)
             }
-            return null
+            return expiredEvent
         }
 
         // 4. Retorno para tela inicial livre / nova oferta solta (especialmente na 99, que cancela so por voz!)
-        val current = primaryRide ?: return null
+        val current = primaryRide ?: return expiredEvent
         if (!current.appSource.equals(app, ignoreCase = true)) {
-            return null
+            return expiredEvent
         }
 
         if (parsed.isIdleHomeScreen) {
@@ -331,19 +335,19 @@ class DualRideCoordinator {
             if (confirmedThenLeftTrip || settledAfterAccept) {
                 idleScreenFirstSeenAt = 0L
                 idleScreenApp = ""
-                return releaseAppRide(app, reason = "ENCERRADA/CANCELADA (tela livre)", nowMs = nowMs)
+                return releaseAppRide(app, reason = "ENCERRADA/CANCELADA (tela livre)", nowMs = nowMs) ?: expiredEvent
             }
-            return null
+            return expiredEvent
         }
 
         // Se chegou oferta comum sem confirmacao de viagem previa apos 7s, indica cancelamento silencioso antes do embarque
         if (parsed.isRideOffer && !current.confirmedActiveOnScreen && (nowMs - current.acceptedAt >= 7_000L)) {
             idleScreenFirstSeenAt = 0L
-            return releaseAppRide(app, reason = "CANCELADA antes do embarque (nova chamada)", nowMs = nowMs)
+            return releaseAppRide(app, reason = "CANCELADA antes do embarque (nova chamada)", nowMs = nowMs) ?: expiredEvent
         }
 
         idleScreenFirstSeenAt = 0L
-        return null
+        return expiredEvent
     }
 
     /**

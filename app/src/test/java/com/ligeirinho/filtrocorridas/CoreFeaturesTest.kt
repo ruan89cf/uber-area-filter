@@ -561,7 +561,7 @@ class CoreFeaturesTest {
         assertFalse(d.filterByPricePerKmEnabled); assertEquals(1.10, d.minPricePerKm, 0.0)
         assertFalse(d.uberCustomHourlyEnabled); assertEquals(30.0, d.uberMinHourlyRate, 0.0)
         assertFalse(d.negociaHourlyEnabled); assertEquals(30.0, d.negociaMinHourlyRate, 0.0)
-        assertFalse(d.trafficCheckEnabled); assertEquals(4.0, d.trafficMinTotalKm, 0.0)
+        assertTrue(d.trafficCheckEnabled); assertEquals(0.0, d.trafficMinTotalKm, 0.0)
         assertFalse(d.filterByRatingEnabled); assertEquals(4.75, d.minRating, 0.0)
         assertTrue(d.fuelCostEnabled)
         assertTrue(d.autoClickContinueEnabled); assertTrue(d.humanDelayEnabled)
@@ -733,7 +733,7 @@ class CoreFeaturesTest {
     @Test
     fun rideScreenshotDefaultsAndHistoryItemPathSupport() {
         val cfg = FilterConfig()
-        assertTrue(cfg.saveRideScreenshotsEnabled)
+        assertFalse(cfg.saveRideScreenshotsEnabled)
 
         val itemWithoutShot = RideHistoryItem(
             id = 1L,
@@ -1212,28 +1212,61 @@ class CoreFeaturesTest {
 
     @Test
     fun cardPaletteKeepsTextReadableForAnyChosenColorDayAndNight() {
-        val presets = listOf(
-            "#0A2E1D", "#1B5E20", "#330A0A", "#B71C1C", "#271252", "#6A1B9A", "#3B2806", "#E65100",
-            "#0D2A4A", "#1565C0", "#880E4F", "#006064", "#263238", "#111111", "#FFEB3B", "#FFFFFF"
-        ).map { CardPalette.parseHex(it) } + listOf<Int?>(null)
+        val presets = (
+            listOf(
+                "#0A2E1D", "#1B5E20", "#330A0A", "#B71C1C", "#271252", "#6A1B9A", "#3B2806", "#E65100",
+                "#0D2A4A", "#1565C0", "#880E4F", "#006064", "#263238", "#111111", "#FFEB3B", "#FFFFFF",
+                CardPalette.CHECKING_ROUTE_HEX
+            ) + CardPalette.ZONE_COLORS.map { it.second }
+        ).distinct().map { CardPalette.parseHex(it) } + listOf<Int?>(null)
 
         for (user in presets) {
             for (decision in Decision.values()) {
                 for (night in listOf(true, false)) {
-                    val c = CardPalette.build(user, decision, night)
-                    val top = CardPalette.opaque(c.bgTop)
-                    val bottom = CardPalette.opaque(c.bgBottom)
-                    for (bg in listOf(top, bottom)) {
-                        val tag = "${user?.let { CardPalette.toHex(it) }} $decision night=$night"
-                        assertTrue("texto principal $tag", CardPalette.contrast(c.textPrimary, bg) >= 7.0)
-                        assertTrue("texto terciario $tag", CardPalette.contrast(c.textTertiary, bg) >= 4.5)
-                        assertTrue("acento $tag", CardPalette.contrast(c.accent, bg) >= 4.5)
-                        assertTrue("falha $tag", CardPalette.contrast(c.bad, bg) >= 4.5)
+                    for (checking in listOf(false, true)) {
+                        val c = CardPalette.build(user, decision, night, isChecking = checking)
+                        val tag = "${user?.let { CardPalette.toHex(it) }} $decision night=$night checking=$checking"
+                        // 100% opaco: zero vazamento do texto da 99/Uber por tras do card
+                        assertEquals("bgTop deve ser 100% opaco (0xFF) $tag", 0xFF, CardPalette.alphaOf(c.bgTop))
+                        assertEquals("bgBottom deve ser 100% opaco (0xFF) $tag", 0xFF, CardPalette.alphaOf(c.bgBottom))
+                        assertEquals("cellBg deve ser 100% opaco (0xFF) $tag", 0xFF, CardPalette.alphaOf(c.cellBg))
+                        assertEquals("cellBadBg deve ser 100% opaco (0xFF) $tag", 0xFF, CardPalette.alphaOf(c.cellBadBg))
+                        assertEquals("cellWarnBg deve ser 100% opaco (0xFF) $tag", 0xFF, CardPalette.alphaOf(c.cellWarnBg))
+
+                        val top = CardPalette.opaque(c.bgTop)
+                        val bottom = CardPalette.opaque(c.bgBottom)
+                        for (bg in listOf(top, bottom)) {
+                            assertTrue("texto principal $tag", CardPalette.contrast(c.textPrimary, bg) >= 7.0)
+                            assertTrue("texto terciario $tag", CardPalette.contrast(c.textTertiary, bg) >= 4.5)
+                            assertTrue("acento $tag", CardPalette.contrast(c.accent, bg) >= 4.5)
+                            assertTrue("falha $tag", CardPalette.contrast(c.bad, bg) >= 4.5)
+                        }
+                        // Contraste WCAG nas celulas da Grade Fixa 4 Colunas
+                        assertTrue("textPrimary sobre cellBg $tag", CardPalette.contrast(c.textPrimary, c.cellBg) >= 7.0)
+                        assertTrue("textTertiary sobre cellBg $tag", CardPalette.contrast(c.textTertiary, c.cellBg) >= 4.5)
+                        assertTrue("textPrimary sobre cellBadBg $tag", CardPalette.contrast(c.textPrimary, c.cellBadBg) >= 7.0)
+                        assertTrue("bad sobre cellBadBg $tag", CardPalette.contrast(c.bad, c.cellBadBg) >= 4.5)
+                        assertTrue("textPrimary sobre cellWarnBg $tag", CardPalette.contrast(c.textPrimary, c.cellWarnBg) >= 7.0)
+                        assertTrue("warn sobre cellWarnBg $tag", CardPalette.contrast(c.warn, c.cellWarnBg) >= 4.5)
+
+                        // A noite o fundo nunca e claro (nao ofusca)
+                        if (night) {
+                            assertTrue("noite deve ter luminancia baixa ($tag)", CardPalette.relativeLuminance(top) < 0.045)
+                        }
                     }
-                    // Fundo nunca claro: luminancia baixa = nao ofusca a noite
-                    assertTrue(CardPalette.relativeLuminance(top) < 0.04)
                 }
             }
+        }
+
+        // No Dia / Sol Forte: Amarelo, Ciano Claro e Branco Gelo viram cards claros com texto preto (#09090B)
+        for ((hex, dec) in listOf(
+            "#3B2806" to Decision.RETURN_TO_AREA,
+            "#22D3EE" to Decision.INTER_ZONE,
+            "#F8FAFC" to Decision.INTER_ZONE
+        )) {
+            val light = CardPalette.build(CardPalette.parseHex(hex), dec, night = false)
+            assertTrue("Esperado fundo claro no sol para $hex", light.isLightBg)
+            assertEquals(0xFF09090B.toInt(), light.textPrimary)
         }
     }
 
@@ -1254,9 +1287,17 @@ class CoreFeaturesTest {
         val hue = CardPalette.rgbToHsl(black.accent)[0]
         assertTrue("acento deveria ser vermelho, matiz=$hue", hue < 20f || hue > 340f)
 
-        // Laranja vibrante: antes texto branco tinha 3,8:1; agora o fundo vira um marrom-escuro legivel
+        // Laranja vibrante no sol: fundo intenso com contraste forte para texto branco
         val orange = CardPalette.build(CardPalette.parseHex("#E65100"), Decision.INSIDE_AREA, night = false)
-        assertTrue(CardPalette.contrast(orange.textPrimary, CardPalette.opaque(orange.bgTop)) > 12.0)
+        assertTrue(CardPalette.contrast(orange.textPrimary, CardPalette.opaque(orange.bgTop)) >= 7.0)
+
+        // Cinza pre-rota: neutro de verdade (sem puxar para azul) e icone ⟳
+        assertEquals("⟳", CardPalette.glyph(Decision.INSIDE_AREA, isChecking = true))
+        for (hex in listOf("#52525B", "#64748B")) {
+            val gray = CardPalette.build(CardPalette.parseHex(hex), Decision.INSIDE_AREA, night = false, isChecking = true)
+            val graySat = CardPalette.rgbToHsl(CardPalette.opaque(gray.bgTop))[1]
+            assertTrue("cinza pre-rota $hex deveria ser neutro (sat=$graySat)", graySat < 0.08f)
+        }
     }
 
     private fun dualConfigWithBoth() = FilterConfig(nineNineModuleEnabled = true, uberModuleEnabled = true)

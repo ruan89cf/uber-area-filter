@@ -4,10 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Resources
 import android.graphics.Color
-import android.transition.AutoTransition
-import android.transition.TransitionManager
 import android.util.AttributeSet
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
@@ -15,9 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.google.android.material.bottomnavigation.BottomNavigationView
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
-import com.google.android.material.color.MaterialColors
 import com.ligeirinho.filtrocorridas.ui.UiPolish
 import androidx.core.view.size
 import androidx.core.view.isVisible
@@ -40,6 +35,9 @@ class SectionTabsLayout @JvmOverloads constructor(
     private var jumpRow: LinearLayout? = null
     private var currentTab: String? = null
     private var currentTabIndex: Int = 0
+
+    /** Nome da aba aberta ("tab_inicio", "tab_zonas", "tab_historico" ou "tab_ajustes"). */
+    val currentTabName: String? get() = currentTab
     private val scrollByTab = HashMap<String, Int>()
     private var pendingDirection: Int = 0
     private var animateTabChanges = false
@@ -77,7 +75,8 @@ class SectionTabsLayout @JvmOverloads constructor(
         }
         bottomNav?.setOnItemReselectedListener {
             bottomNav?.let { UiPolish.tick(it) }
-            scroller?.smoothScrollTo(0, 0)
+            val handled = currentTab?.let { tab -> onTabReselected?.invoke(tab) } == true
+            if (!handled) scroller?.smoothScrollTo(0, 0)
         }
         syncWithSelectedTab()
     }
@@ -136,6 +135,7 @@ class SectionTabsLayout @JvmOverloads constructor(
         currentTab = tabName
         applyTo(this, tabName)
         content?.let { applyTo(it, tabName) }
+        onTabShown?.invoke(tabName)
         updatePageTitle(itemId, tabName)
         updateNavRow(itemId, animate = navShown)
         navShown = true
@@ -152,14 +152,21 @@ class SectionTabsLayout @JvmOverloads constructor(
     }
 
     // ------------------------------------------------------------------
-    // Barra de abas em pilula: a aba escolhida mostra icone + nome, as outras so o icone.
+    // Barra de abas V7 (prototipo): 4 abas, todas com icone (22dp) e nome (12sp).
+    // A aberta fica azul num fundo azul-claro arredondado (16dp).
     // A BottomNavigationView continua no layout (escondida) e guarda qual aba esta escolhida:
     // tocar num item daqui so muda a aba dela, e o resto do app continua igual.
     // ------------------------------------------------------------------
 
     private var navRow: LinearLayout? = null
-    private val navButtons = LinkedHashMap<Int, MaterialButton>()
+    private val navButtons = LinkedHashMap<Int, LinearLayout>()
     private var navShown = false
+
+    /** Avisado sempre que uma aba aparece (o V7 monta o conteudo dela nessa hora). */
+    var onTabShown: ((String) -> Unit)? = null
+
+    /** Avisado quando a pessoa toca de novo na aba ja aberta (devolva true se ja tratou). */
+    var onTabReselected: ((String) -> Boolean)? = null
 
     private fun installNavRow() {
         val row = findViewById<LinearLayout>(R.id.navRow) ?: return
@@ -167,37 +174,57 @@ class SectionTabsLayout @JvmOverloads constructor(
         navRow = row
         row.removeAllViews()
         navButtons.clear()
-        val inflater = LayoutInflater.from(context)
         for (i in 0 until nav.menu.size) {
             val item = nav.menu[i]
-            val btn = inflater.inflate(R.layout.item_nav_tab, row, false) as MaterialButton
-            btn.icon = item.icon?.constantState?.newDrawable()?.mutate()
-            btn.tag = item.title
-            btn.contentDescription = item.title
-            btn.tooltipText = item.title
-            btn.setOnClickListener { nav.selectedItemId = item.itemId }
-            row.addView(btn)
+            val btn = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = android.view.Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = item.title
+                foreground = android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(0x1F000000),
+                    null,
+                    android.graphics.drawable.GradientDrawable().apply {
+                        setColor(Color.WHITE)
+                        cornerRadius = dp(16).toFloat()
+                    }
+                )
+                addView(android.widget.ImageView(context).apply {
+                    setImageDrawable(item.icon?.constantState?.newDrawable()?.mutate())
+                    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LayoutParams(dp(22), dp(22)))
+                addView(TextView(context).apply {
+                    text = item.title
+                    textSize = 12f
+                    typeface = UiPolish.Fonts.bold(context)
+                    includeFontPadding = false
+                    maxLines = 1
+                    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+                setOnClickListener { nav.selectedItemId = item.itemId }
+            }
+            row.addView(btn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                if (i > 0) marginStart = dp(4)
+            })
             navButtons[item.itemId] = btn
         }
     }
 
     private fun updateNavRow(selectedId: Int, animate: Boolean) {
-        val row = navRow ?: return
-        if (animate) {
-            TransitionManager.beginDelayedTransition(
-                row, AutoTransition().setDuration(220).setInterpolator(UiPolish.EASE)
-            )
-        }
-        val selBg = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSecondaryContainer)
-        val selFg = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSecondaryContainer)
-        val idle = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
+        val selBg = androidx.core.content.ContextCompat.getColor(context, R.color.v7_primary_soft)
+        val selFg = androidx.core.content.ContextCompat.getColor(context, R.color.v7_primary)
+        val idle = androidx.core.content.ContextCompat.getColor(context, R.color.v7_muted)
         for ((id, btn) in navButtons) {
             val sel = id == selectedId
             btn.isSelected = sel
-            btn.text = if (sel) btn.tag as? CharSequence else null
-            btn.iconPadding = if (sel) dp(8) else 0
-            btn.backgroundTintList = ColorStateList.valueOf(if (sel) selBg else Color.TRANSPARENT)
-            btn.iconTint = ColorStateList.valueOf(if (sel) selFg else idle)
+            btn.background = if (sel) android.graphics.drawable.GradientDrawable().apply {
+                setColor(selBg)
+                cornerRadius = dp(16).toFloat()
+            } else null
+            val fg = if (sel) selFg else idle
+            (btn.getChildAt(0) as? android.widget.ImageView)?.imageTintList = ColorStateList.valueOf(fg)
+            (btn.getChildAt(1) as? TextView)?.setTextColor(fg)
             btn.stateDescription = if (sel) context.getString(R.string.tab_selecionada) else null
         }
     }

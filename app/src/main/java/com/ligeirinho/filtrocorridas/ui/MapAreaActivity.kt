@@ -69,7 +69,7 @@ class MapAreaActivity : AppCompatActivity() {
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.allowFileAccess = true
+            settings.allowFileAccess = false
             settings.allowContentAccess = false
             addJavascriptInterface(MapBridge(), "AndroidBridge")
             webViewClient = object : WebViewClient() {
@@ -116,6 +116,26 @@ class MapAreaActivity : AppCompatActivity() {
         }
         setContentView(buildFrame(webView))
         webView.loadUrl("file:///android_asset/map_picker.html?theme=${if (dark) "dark" else "light"}")
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                webView.evaluateJavascript("window.handleBack ? window.handleBack() : false") { handled ->
+                    if (handled == "true") return@evaluateJavascript
+                    webView.evaluateJavascript("window.hasUnsavedChanges ? window.hasUnsavedChanges() : false") { dirty ->
+                        if (dirty == "true") {
+                            com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MapAreaActivity)
+                                .setTitle("Sair sem salvar?")
+                                .setMessage("Você alterou as áreas no mapa. Se sair agora, essas mudanças serão perdidas.")
+                                .setPositiveButton("Continuar editando", null)
+                                .setNegativeButton("Sair sem salvar") { _, _ -> finish() }
+                                .show()
+                        } else {
+                            finish()
+                        }
+                    }
+                }
+            }
+        })
     }
 
     /**

@@ -1,8 +1,11 @@
 package com.ligeirinho.filtrocorridas.engine
 
+import com.ligeirinho.filtrocorridas.model.RideHistoryItem
 import com.ligeirinho.filtrocorridas.model.RunState
 import com.ligeirinho.filtrocorridas.storage.EarningsStore
 import com.ligeirinho.filtrocorridas.storage.LedgerStore
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import com.ligeirinho.filtrocorridas.util.PT_BR
 import com.ligeirinho.filtrocorridas.util.logFailure
@@ -41,7 +44,20 @@ class RideLedgerTracker(
         val pickup: String,
         val dropoff: String,
         val decision: String,
-        var rejectedByUs: Boolean = false
+        val ratingText: String = "",
+        var rejectedByUs: Boolean = false,
+        val offeredDuringActiveRide: Boolean = false,
+        val offeredDuringRideId: Long? = null
+    )
+
+    private data class CompletedRide(
+        val app: String,
+        val finishedAt: Long,
+        val startedAt: Long,
+        val pickup: String,
+        val dropoff: String,
+        val priceText: String,
+        val ratingText: String
     )
 
     private data class OpenRide(
@@ -60,7 +76,20 @@ class RideLedgerTracker(
         /** Voltou da memoria depois de religar: so conta horas quando a tela dela aparecer de novo. */
         var restoredAt: Long = 0L,
         /** Corrida anterior ja em andamento mas nao registrada no banco: segura a vaga #1 para a corrida da fila. */
-        val isPlaceholder: Boolean = false
+        val isPlaceholder: Boolean = false,
+        /** Primeiro instante visto em TELA_LIVRE continua (evita corrida fantasma ou cancelamento em piscar de 1s). */
+        var idleSinceAt: Long = 0L,
+        /** Ultimo instante visto em TELA_LIVRE (reseta idleSinceAt se houver pausa longa entre dois piscares isolados). */
+        var lastIdleSeenAt: Long = 0L,
+        val pickup: String = "",
+        val dropoff: String = "",
+        val ratingText: String = "",
+        val source: String = EarningsStore.SOURCE_AUTO,
+        val originCandidate: Candidate? = null,
+        /** Instante da avaliacao anterior caso esta corrida manual tenha nascido logo apos uma avaliacao (guarda fantasma < 25s). */
+        val startedAfterRatingAt: Long = 0L,
+        /** Instante em que subiu da fila para corrida atual (protege contra reabertura da avaliacao anterior em < 25s). */
+        var promotedFromQueueAt: Long = 0L
     )
 
     private val candidates = HashMap<String, Candidate>()
@@ -68,6 +97,12 @@ class RideLedgerTracker(
     private val open = HashMap<String, ArrayDeque<OpenRide>>()
     private val lastTag = HashMap<String, String>()
     private val lastEndEvent = HashMap<String, Pair<String, Long>>()
+    /** Ultima avaliacao vista por app: NAO e apagada por um piscar rapido de TELA_LIVRE antes da corrida da fila. */
+    private val lastRatingFinishedAt = HashMap<String, Long>()
+    /** Ultima corrida concluida por app: usada pelo aviso ❤️ Favoritar na tela de avaliacao (nao misturar com oferta no meio da viagem). */
+    private val lastCompletedRide = HashMap<String, CompletedRide>()
+    private val lastFinishedRideId = HashMap<String, Long>()
+    private val lastFinishedRideStartedAt = HashMap<String, Long>()
     private val countedOffers = LinkedHashSet<String>()
     private val countedRejects = LinkedHashSet<String>()
     private val noOfferInRideLogged = HashSet<String>()
@@ -77,6 +112,7 @@ class RideLedgerTracker(
      * no cancelamento e na tela livre.
      */
     private val lastUnregisteredTripAt = HashMap<String, Long>()
+    private val postRatingActiveGhostAt = HashMap<String, Long>()
     private val offerDuringTripLogged = HashSet<String>()
 
     // ---- Turno (horas online) ----
@@ -98,6 +134,63 @@ class RideLedgerTracker(
     /** Quantas corridas abertas (atual + fila) o app tem. */
     fun openCount(app: String): Int = open[app]?.size ?: 0
 
+    /** Endereco de destino da corrida em andamento deste app (usado como origem na conferencia de rota da proxima corrida encadeada). */
+    fun currentDropoffAddress(app: String): String? =
+        open[app]?.firstOrNull()?.takeIf { !it.isPlaceholder }?.dropoff?.takeIf { it.isNotBlank() }
+
+    /** Par (embarque, destino) da corrida atual em andamento neste app (usado para capturar GPS no embarque real). */
+    fun currentRideAddresses(app: String): Pair<String, String>? =
+        open[app]?.firstOrNull()?.takeIf { !it.isPlaceholder && (it.pickup.isNotBlank() || it.dropoff.isNotBlank()) }
+            ?.let { it.pickup to it.dropoff }
+
+    /** Corrida que acabou de terminar neste app (ate 5 min): garante que ❤️ Favoritar salve a corrida avaliada, nao uma oferta no meio da viagem. */
+    fun lastCompletedFavoriteCandidate(app: String, now: Long): RideHistoryItem? {
+        val done = lastCompletedRide[app] ?: return null
+        if (now - done.finishedAt > FAVORITE_COMPLETED_MAX_AGE_MS) return null
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(done.startedAt))
+        return RideHistoryItem(
+            id = done.startedAt,
+            timeFormatted = timeFmt,
+            pickupAddress = "${done.app}: ${done.pickup}",
+            dropoffAddress = done.dropoff,
+            priceText = done.priceText,
+            pricePerKmText = "",
+            hourlyRateText = "",
+            ratingText = done.ratingText,
+            isInsideArea = true,
+            reason = "Corrida concluída"
+        )
+    }
+
+    /** Verifica se uma oferta (com ou sem prefixo "99: ") foi recusada recentemente neste app. */
+    fun wasRecentlyRejected(app: String, pickupRaw: String, dropoffRaw: String, now: Long): Boolean {
+        val cleanPickup = pickupRaw.replace(Regex("""^\s*(uber|99)\s*:\s*""", RegexOption.IGNORE_CASE), "").trim()
+        val cleanDropoff = dropoffRaw.trim()
+        val direct = candidates[app]?.takeIf {
+            it.rejectedByUs && now - it.ts <= 30 * 60_000L &&
+                sameOfferAddresses(it.app, it.pickup, it.dropoff, app, cleanPickup, cleanDropoff)
+        }
+        if (direct != null) return true
+        return recentCandidates[app].orEmpty().any {
+            it.rejectedByUs && now - it.ts <= 30 * 60_000L &&
+                sameOfferAddresses(it.app, it.pickup, it.dropoff, app, cleanPickup, cleanDropoff)
+        }
+    }
+
+    /**
+     * Candidato para ❤️ Favoritar na tela de avaliacao:
+     * 1) Sempre prioriza a corrida realmente concluida nos ultimos 5 min.
+     * 2) No fallback (se a corrida nao foi rastreada), NUNCA puxa oferta recusada ou mais velha que 3 min.
+     */
+    fun resolveRatingFavoriteCandidate(app: String, now: Long, fallback: RideHistoryItem?): RideHistoryItem? {
+        lastCompletedFavoriteCandidate(app, now)?.let { return it }
+        val cand = fallback ?: return null
+        if (!cand.isInsideArea) return null
+        if (cand.id <= 0L || now - cand.id > FAVORITE_FALLBACK_MAX_AGE_MS) return null
+        if (wasRecentlyRejected(app, cand.pickupAddress, cand.dropoffAddress, now)) return null
+        return cand
+    }
+
     private fun queue(app: String): ArrayDeque<OpenRide> = open.getOrPut(app) { ArrayDeque() }
 
     /**
@@ -107,7 +200,7 @@ class RideLedgerTracker(
      */
     fun restoreOpenRides(now: Long) {
         val rows = runCatching { store.openRidesSince(now - 4 * 3_600_000L) }.getOrElse {
-            log("[GANHOS] ⚠ Não consegui ler corridas abertas: ${it.javaClass.simpleName}: ${it.message}")
+            log("[GANHOS] ⚠ Não consegui ler corridas abertas: ${com.ligeirinho.filtrocorridas.util.AppLog.brief(it)}")
             return
         }
         if (rows.isEmpty()) return
@@ -128,7 +221,9 @@ class RideLedgerTracker(
                     // aceita ha mais de 2 min: quase certo que ja estava em andamento
                     confirmed = now - e.ts > 120_000L,
                     lastActiveSeenAt = now,
-                    restoredAt = now
+                    restoredAt = now,
+                    pickup = e.pickup,
+                    dropoff = e.dropoff
                 )
             )
         }
@@ -146,29 +241,55 @@ class RideLedgerTracker(
     ) {
         workSignal(parsed.appSource, now)
         val fp = parsed.fingerprint.ifBlank { "${parsed.appSource}:${parsed.ridePrice}:${parsed.dropoffAddress}" }
-        if (remember(countedOffers, fp)) store.countOffer(now)
-        val estimated = parsed.ridePrice == null && parsed.estimatedPrice != null
-        val price = parsed.ridePrice ?: parsed.estimatedPrice
-        val minutes = if (price != null && parsed.hourlyRate != null && parsed.hourlyRate > 0.0) {
+        if (remember(countedOffers, fp)) {
+            runCatching { store.countOffer(now) }.logFailure("ganhos:oferta", "Ganhos: contar oferta recebida")
+        }
+        val pAddr = parsed.pickupAddress.orEmpty()
+        val dAddr = parsed.dropoffAddress.orEmpty()
+        val prevSame = (listOfNotNull(candidates[parsed.appSource]) + recentCandidates[parsed.appSource].orEmpty().reversed())
+            .firstOrNull { prev ->
+                now - prev.ts <= 20_000L &&
+                    sameOfferAddresses(prev.app, prev.pickup, prev.dropoff, parsed.appSource, pAddr, dAddr)
+            }
+        val rawEstimated = parsed.ridePrice == null && parsed.estimatedPrice != null
+        val rawPrice = parsed.ridePrice ?: parsed.estimatedPrice
+        val preservePrevPrice = prevSame != null && prevSame.price != null && !prevSame.priceEstimated && (rawPrice == null || rawEstimated)
+        val estimated = if (preservePrevPrice) false else rawEstimated
+        val price = if (preservePrevPrice) prevSame.price else rawPrice
+        val rawMinutes = if (price != null && parsed.hourlyRate != null && parsed.hourlyRate > 0.0) {
             price / parsed.hourlyRate * 60.0
         } else 0.0
+        val minutes = if (rawMinutes <= 0.0 && prevSame != null && prevSame.minutes > 0.0) prevSame.minutes else rawMinutes
+        val km = if ((parsed.totalDistanceKm ?: 0.0) <= 0.0 && prevSame != null && prevSame.km > 0.0) prevSame.km else (parsed.totalDistanceKm ?: 0.0)
+        val pickupKm = if ((parsed.pickupDistanceKm ?: 0.0) <= 0.0 && prevSame != null && prevSame.pickupKm > 0.0) prevSame.pickupKm else (parsed.pickupDistanceKm ?: 0.0)
+        val effectiveFuel = if ((fuelCost ?: 0.0) <= 0.0 && prevSame != null && prevSame.fuelCost > 0.0) prevSame.fuelCost else (fuelCost ?: 0.0)
+        val ratingTxt = parsed.passengerRating?.let { String.format(br, "★ %.2f", it) }
+            ?: if (parsed.isNewPassenger) "★ Novo" else ""
+        val activeRide = open[parsed.appSource]?.firstOrNull()
+        val offeredDuringRide = activeRide != null ||
+            lastUnregisteredTripAt[parsed.appSource] != null ||
+            prevSame?.offeredDuringActiveRide == true
+        val offeredDuringId = activeRide?.id?.takeIf { !activeRide.isPlaceholder } ?: prevSame?.offeredDuringRideId
         val cand = Candidate(
             app = parsed.appSource,
             ts = now,
             fingerprint = fp,
             price = price,
             priceEstimated = estimated,
-            km = parsed.totalDistanceKm ?: 0.0,
-            pickupKm = parsed.pickupDistanceKm ?: 0.0,
+            km = km,
+            pickupKm = pickupKm,
             minutes = minutes,
-            fuelCost = fuelCost ?: 0.0,
-            pickup = parsed.pickupAddress.orEmpty(),
-            dropoff = parsed.dropoffAddress.orEmpty(),
-            decision = decision
+            fuelCost = effectiveFuel,
+            pickup = pAddr,
+            dropoff = dAddr,
+            decision = decision,
+            ratingText = ratingTxt,
+            offeredDuringActiveRide = offeredDuringRide,
+            offeredDuringRideId = offeredDuringId
         )
         candidates[parsed.appSource] = cand
         val hist = recentCandidates.getOrPut(parsed.appSource) { ArrayDeque() }
-        hist.removeAll { it.fingerprint == fp }
+        hist.removeAll { it.fingerprint == fp || sameOffer(it, cand) }
         hist.addLast(cand)
         while (hist.size > 10) hist.removeFirst()
     }
@@ -191,9 +312,29 @@ class RideLedgerTracker(
 
     fun onAutoRejected(parsed: ParsedRideOffer, reason: String, now: Long) {
         val fp = parsed.fingerprint.ifBlank { "${parsed.appSource}:${parsed.ridePrice}:${parsed.dropoffAddress}" }
-        candidates[parsed.appSource]?.takeIf { it.fingerprint == fp }?.rejectedByUs = true
-        recentCandidates[parsed.appSource]?.forEach { if (it.fingerprint == fp) it.rejectedByUs = true }
-        if (remember(countedRejects, fp)) store.countRejected(now, reasonKeys(reason))
+        markCandidateRejected(parsed)
+        if (remember(countedRejects, fp)) {
+            runCatching { store.countRejected(now, reasonKeys(reason)) }.logFailure("ganhos:recusa", "Ganhos: contar oferta recusada")
+        }
+    }
+
+    /** Motorista recusou manualmente no X: marca candidato como recusado sem inflar estatistica de auto-recusa. */
+    fun onUserRejected(parsed: ParsedRideOffer) {
+        markCandidateRejected(parsed)
+    }
+
+    private fun markCandidateRejected(parsed: ParsedRideOffer) {
+        val fp = parsed.fingerprint.ifBlank { "${parsed.appSource}:${parsed.ridePrice}:${parsed.dropoffAddress}" }
+        val pAddr = parsed.pickupAddress.orEmpty()
+        val dAddr = parsed.dropoffAddress.orEmpty()
+        candidates[parsed.appSource]?.takeIf {
+            it.fingerprint == fp || sameOfferAddresses(it.app, it.pickup, it.dropoff, parsed.appSource, pAddr, dAddr)
+        }?.rejectedByUs = true
+        recentCandidates[parsed.appSource]?.forEach {
+            if (it.fingerprint == fp || sameOfferAddresses(it.app, it.pickup, it.dropoff, parsed.appSource, pAddr, dAddr)) {
+                it.rejectedByUs = true
+            }
+        }
     }
 
     fun onAccepted(parsed: ParsedRideOffer, now: Long, alreadyInActiveRide: Boolean = false) {
@@ -268,8 +409,8 @@ class RideLedgerTracker(
         val app = parsed.appSource
         val tag = when {
             parsed.isRideOffer -> "OFERTA"
-            parsed.isContinuePrompt -> "CONTINUAR"
             parsed.isCancelledScreen -> "CANCELADA"
+            parsed.isContinuePrompt -> "CONTINUAR"
             parsed.isRatingScreen -> "AVALIACAO"
             parsed.isInActiveRide -> "EM_VIAGEM"
             parsed.isIdleHomeScreen -> "TELA_LIVRE"
@@ -289,6 +430,7 @@ class RideLedgerTracker(
         // Tela livre sozinha nao prova que voce esta online (o app pode estar offline); o resto prova.
         if (tag != "OUTRA" && tag != "TELA_LIVRE") workSignal(app, now)
         if (tag == "AVALIACAO" || tag == "CANCELADA" || tag == "TELA_LIVRE") lastUnregisteredTripAt.remove(app)
+        if (tag != "EM_VIAGEM") postRatingActiveGhostAt.remove(app)
 
         // Anti-tremor nas telas de fim: 1 quadro OCR piscando como OUTRA durante a avaliacao nao pode
         // destravar a dedup e fechar tambem a corrida #2 da fila.
@@ -301,11 +443,37 @@ class RideLedgerTracker(
         }
 
         when (tag) {
-            "EM_VIAGEM" -> {
+            "OFERTA" -> {
                 val o = open[app]?.firstOrNull()
+                if (o != null && !o.confirmed && !o.isPlaceholder && (o.idleSinceAt > 0L || prev == "TELA_LIVRE")) {
+                    closeCurrent(
+                        app,
+                        EarningsStore.STATUS_CANCELLED,
+                        "nova oferta na tela livre (aceite anterior não confirmou)",
+                        now
+                    )
+                }
+            }
+            "EM_VIAGEM" -> {
+                var o = open[app]?.firstOrNull()
+                if (o != null && !o.confirmed && !o.isPlaceholder && prev == "OFERTA") {
+                    val freshCand = candidates[app]?.takeIf { now - it.ts <= 30_000L && !it.rejectedByUs }
+                        ?: recentCandidates[app]?.lastOrNull { now - it.ts <= 30_000L && !it.rejectedByUs }
+                    if (freshCand != null && !sameOfferAsRide(freshCand, o)) {
+                        closeCurrent(
+                            app,
+                            EarningsStore.STATUS_CANCELLED,
+                            "aceite anterior não confirmou (entrou nova corrida)",
+                            now
+                        )
+                        o = open[app]?.firstOrNull()
+                    }
+                }
                 if (o != null) {
                     if (!o.confirmed) log("[GANHOS] Corrida #${o.id} $app confirmada na tela (em viagem)")
                     o.confirmed = true
+                    o.idleSinceAt = 0L
+                    o.lastIdleSeenAt = 0L
                     o.lastActiveSeenAt = now
                     o.restoredAt = 0L
                     if (!o.tripStarted && RideProgress.parse(parsed.allTexts, now).stage == RideProgress.Stage.TRIP) {
@@ -313,55 +481,127 @@ class RideLedgerTracker(
                         if (!o.isPlaceholder) log("[GANHOS] Corrida #${o.id} $app: passageiro a bordo (viagem iniciada)")
                     }
                 } else {
+                    val screenNorm = (parsed.allTexts + parsed.stageHeaderTexts)
+                        .joinToString(" ") { TextNormalizer.normalize(it) }
+                    val hasExplicitAcceptCue = screenNorm.contains("corrida aceita")
+
                     val directCand = candidates[app]?.takeIf { now - it.ts <= 120_000L && !it.rejectedByUs }
                         ?: recentCandidates[app]?.lastOrNull { now - it.ts <= 120_000L && !it.rejectedByUs }
                     // Se o filtro estava PAUSED/OUTSIDE_AREA, so vira corrida manual se acabou de sair da oferta (< 35s)
                     // Evita corrida fantasma quando a pesquisa pos-avaliacao pisca e puxa uma oferta antiga pausada.
                     val directValid = directCand?.takeIf { c ->
                         val isPausedOrRejectedStyle = c.decision == "PAUSED" || c.decision.startsWith("OUTSIDE")
-                        !isPausedOrRejectedStyle || (now - c.ts <= 35_000L && prev == "OFERTA")
+                        !isPausedOrRejectedStyle || (now - c.ts <= 35_000L && (prev == "OFERTA" || hasExplicitAcceptCue))
                     }
                     // Corrida aceita manualmente NA FILA durante outra corrida: quando a anterior termina
-                    // (AVALIACAO -> EM_VIAGEM), a oferta pode ter sido lida ha 3–12 min.
+                    // (AVALIACAO -> [possivel TELA_LIVRE rapida] -> EM_VIAGEM), a oferta pode ter sido lida ha ate 15 min.
+                    val recentRatingAt = lastRatingFinishedAt[app]
                     val justFinishedRide = prev == "AVALIACAO" ||
-                        (prevEnd != null && prevEnd.first == "AVALIACAO" && now - prevEnd.second <= 90_000L)
-                    val queuedCand = if (directValid == null && justFinishedRide) {
-                        val screenNorm = parsed.allTexts.joinToString(" ") { TextNormalizer.normalize(it) }
-                        val pool = recentCandidates[app].orEmpty().filter { c ->
-                            !c.rejectedByUs &&
-                                now - c.ts <= 720_000L &&
-                                c.decision != "PAUSED" &&
-                                !c.decision.startsWith("OUTSIDE")
+                        (prevEnd != null && prevEnd.first == "AVALIACAO" && now - prevEnd.second <= 90_000L) ||
+                        (recentRatingAt != null && now - recentRatingAt <= 120_000L)
+
+                    // Bug #4 (10/12): motorista aceitou manualmente por cima da Auto-recusa (janela estrita de <= 20 s)
+                    val manualOverrideRejected = if (directValid == null && !justFinishedRide && (hasExplicitAcceptCue || prev == "OFERTA")) {
+                        val rej = candidates[app]?.takeIf { it.rejectedByUs && now - it.ts <= MANUAL_OVERRIDE_REJECTED_MAX_MS }
+                            ?: recentCandidates[app]?.lastOrNull { it.rejectedByUs && now - it.ts <= MANUAL_OVERRIDE_REJECTED_MAX_MS }
+                        rej?.takeIf { c ->
+                            hasExplicitAcceptCue || !c.offeredDuringActiveRide
                         }
-                        pool.lastOrNull { c ->
-                            val pKey = AddressParser.parse(c.pickup).street?.core
-                            val dKey = AddressParser.parse(c.dropoff).street?.core
-                            (!pKey.isNullOrBlank() && screenNorm.contains(pKey)) ||
-                                (!dKey.isNullOrBlank() && screenNorm.contains(dKey))
-                        } ?: pool.lastOrNull()
                     } else {
                         null
                     }
-                    val validCand = directValid ?: queuedCand
+                    val effectiveDirect = directValid ?: manualOverrideRejected
+
+                    val finishedId = lastFinishedRideId[app]
+                    val finishedStart = lastFinishedRideStartedAt[app]
+                    val queuedPool = if (effectiveDirect == null) {
+                        recentCandidates[app].orEmpty().filter { c ->
+                            if (c.rejectedByUs) return@filter false
+                            if (c.decision == "PAUSED" || c.decision.startsWith("OUTSIDE")) return@filter false
+                            val age = now - c.ts
+                            if (age > QUEUED_MATCHED_MAX_AGE_MS) return@filter false
+                            if (c.offeredDuringActiveRide) {
+                                val fromOlderRide = finishedId != null && c.offeredDuringRideId != null && c.offeredDuringRideId != finishedId
+                                !fromOlderRide
+                            } else {
+                                // Oferta ociosa/nao aceita: teto estrito de 3 min e nunca anterior a corrida recem-concluida
+                                age <= UNACCEPTED_QUEUE_MAX_AGE_MS && (finishedStart == null || c.ts >= finishedStart)
+                            }
+                        }
+                    } else emptyList()
+                    val rawScreenJoined = if (effectiveDirect == null && lastUnregisteredTripAt[app] == null) {
+                        (parsed.allTexts + parsed.stageHeaderTexts).joinToString(" ")
+                    } else ""
+                    val screenExpanded = if (rawScreenJoined.isNotEmpty()) {
+                        AddressParser.normalizeLoose(AddressParser.expandAbbreviations(rawScreenJoined))
+                    } else ""
+                    val screenNormNoConnectors = if (screenExpanded.isNotEmpty()) {
+                        screenExpanded
+                            .split(" ")
+                            .filter { it.isNotEmpty() && it !in STREET_CONNECTORS }
+                            .joinToString(" ")
+                    } else ""
+                    val streetMatchedQueued = if (effectiveDirect == null && lastUnregisteredTripAt[app] == null) {
+                        queuedPool.lastOrNull { c ->
+                            val pKey = AddressParser.parse(c.pickup).street?.core?.takeIf { it.length >= 4 }
+                            val dKey = AddressParser.parse(c.dropoff).street?.core?.takeIf { it.length >= 4 }
+                            (!pKey.isNullOrBlank() && (screenNorm.contains(pKey) || screenExpanded.contains(pKey) || screenNormNoConnectors.contains(pKey))) ||
+                                (!dKey.isNullOrBlank() && (screenNorm.contains(dKey) || screenExpanded.contains(dKey) || screenNormNoConnectors.contains(dKey)))
+                        }
+                    } else null
+                    // Corrida aceita manualmente na fila durante a corrida recem-concluida: mesmo se a tela de navegacao
+                    // ainda nao mostrar o nome da rua, vincula a oferta da fila por ate 15 min (ofertas ociosas fora de
+                    // corrida continuam restritas ao teto estrito de 3 min em queuedPool).
+                    val queuedCand = streetMatchedQueued ?: if (effectiveDirect == null && justFinishedRide) {
+                        queuedPool.lastOrNull { c ->
+                            c.offeredDuringActiveRide && now - c.ts <= QUEUED_MATCHED_MAX_AGE_MS
+                        }
+                    } else {
+                        null
+                    }
+                    val validCand = effectiveDirect ?: queuedCand
                     // Oferta que apareceu DURANTE uma viagem que o app nao registrou (aceita fora do app): voltar
                     // para a tela de viagem nao prova que voce aceitou a nova. Se aceitou, ela entra quando a viagem
                     // dela comecar (avaliacao da atual -> viagem nova). 23/11: corrida #21 fantasma de R$ 10,70.
                     val tripBefore = lastUnregisteredTripAt[app]
-                    val duringUnregisteredTrip = validCand != null && validCand === directValid &&
+                    val duringUnregisteredTrip = validCand != null && validCand === effectiveDirect &&
+                        !hasExplicitAcceptCue &&
                         tripBefore != null && validCand.ts - tripBefore in 0L..120_000L
                     if (validCand != null && !duringUnregisteredTrip) {
-                        createRide(validCand, EarningsStore.SOURCE_MANUAL, now)?.let { r ->
+                        if (validCand === manualOverrideRejected) {
+                            validCand.rejectedByUs = false
+                        }
+                        val afterRatingAt = when {
+                            prev == "AVALIACAO" -> prevEnd?.second ?: recentRatingAt ?: now
+                            prevEnd != null && prevEnd.first == "AVALIACAO" && now - prevEnd.second <= 60_000L -> prevEnd.second
+                            recentRatingAt != null && now - recentRatingAt <= 60_000L -> recentRatingAt
+                            else -> 0L
+                        }
+                        postRatingActiveGhostAt.remove(app)
+                        lastRatingFinishedAt.remove(app)
+                        createRide(validCand, EarningsStore.SOURCE_MANUAL, now, startedAfterRatingAt = afterRatingAt)?.let { r ->
                             r.confirmed = true
                             r.lastActiveSeenAt = now
                         }
+                    } else if (duringUnregisteredTrip) {
+                        // Mantem lastUnregisteredTripAt intacto (nao sobrescreve com now!) para que no proximo
+                        // quadro 1s depois (validCand.ts - tripBefore) continue em 0..120s e nao crie corrida fantasma (#138/#150).
+                        if (offerDuringTripLogged.add(validCand.fingerprint)) {
+                            log("[GANHOS] $app: oferta apareceu durante uma viagem que eu não registrei; voltar para a viagem não prova o aceite. Se você aceitou, registro quando a viagem dela começar")
+                        }
                     } else {
-                        lastUnregisteredTripAt[app] = now
-                        if (duringUnregisteredTrip) {
-                            if (offerDuringTripLogged.add(validCand.fingerprint)) {
-                                log("[GANHOS] $app: oferta apareceu durante uma viagem que eu não registrei; voltar para a viagem não prova o aceite. Se você aceitou, registro quando a viagem dela começar")
+                        val rightAfterRating = prev == "AVALIACAO" ||
+                            (prevEnd != null && prevEnd.first == "AVALIACAO" && now - prevEnd.second <= 10_000L)
+                        val firstGhost = postRatingActiveGhostAt[app]
+                        if (rightAfterRating && firstGhost == null) {
+                            postRatingActiveGhostAt[app] = now
+                        } else if (firstGhost != null && now - firstGhost < 2_000L) {
+                            // Aguarda confirmar 2s para ignorar resquicio de "Chegada prevista" pos-avaliacao (07:40:10)
+                        } else {
+                            lastUnregisteredTripAt[app] = now
+                            if (noOfferInRideLogged.add("$app:${now / 600_000L}")) {
+                                log("[GANHOS] $app em viagem, mas sem oferta lida nos últimos 2 min: não registrei (lance no painel se quiser)")
                             }
-                        } else if (noOfferInRideLogged.add("$app:${now / 600_000L}")) {
-                            log("[GANHOS] $app em viagem, mas sem oferta lida nos últimos 2 min: não registrei (lance no painel se quiser)")
                         }
                     }
                 }
@@ -370,13 +610,31 @@ class RideLedgerTracker(
             // nao podem fechar tambem a corrida da fila que acabou de virar a atual (18/11: #33, #35, #37).
             "AVALIACAO" -> {
                 val withinWindow = prevEnd != null && now - prevEnd.second <= 25_000L
-                val duplicate = withinWindow && (prev == "AVALIACAO" || prevEnd?.first == "AVALIACAO")
+                val duplicate = withinWindow && (prev == "AVALIACAO" || prevEnd.first == "AVALIACAO")
+                val cur = open[app]?.firstOrNull()
+                val isPhantomBounce = !duplicate && cur != null && !cur.isPlaceholder &&
+                    cur.source == EarningsStore.SOURCE_MANUAL &&
+                    cur.startedAfterRatingAt > 0L &&
+                    now - cur.startedAt < PHANTOM_BOUNCE_MAX_MS
+                val isPromotedQueueBounce = !duplicate && cur != null && !cur.isPlaceholder &&
+                    cur.promotedFromQueueAt > 0L &&
+                    now - cur.promotedFromQueueAt < PHANTOM_BOUNCE_MAX_MS
                 lastEndEvent[app] = "AVALIACAO" to now
-                if (!duplicate) closeCurrent(app, EarningsStore.STATUS_DONE, "tela de avaliação", now)
+                lastRatingFinishedAt[app] = now
+                when {
+                    duplicate -> Unit
+                    isPhantomBounce -> rollbackPhantomRide(app, cur, now)
+                    isPromotedQueueBounce -> {
+                        cur.confirmed = false
+                        cur.tripStarted = false
+                        log("[GANHOS] Corrida #${cur.id} $app mantida aberta (oscilação de ${(now - cur.promotedFromQueueAt) / 1000}s na avaliação anterior)")
+                    }
+                    else -> closeCurrent(app, EarningsStore.STATUS_DONE, "tela de avaliação", now)
+                }
             }
             "CANCELADA" -> {
                 val withinWindow = prevEnd != null && now - prevEnd.second <= 25_000L
-                val duplicate = withinWindow && (prev == "CANCELADA" || prevEnd?.first == "CANCELADA")
+                val duplicate = withinWindow && (prev == "CANCELADA" || prevEnd.first == "CANCELADA")
                 lastEndEvent[app] = "CANCELADA" to now
                 if (!duplicate) {
                     val q = open[app]
@@ -395,21 +653,33 @@ class RideLedgerTracker(
                 when {
                     o == null -> Unit
                     o.confirmed && now - o.lastActiveSeenAt > 15_000L -> {
-                        // Voltou para a tela livre pouco depois do aceite e sem iniciar a viagem = cancelada
-                        // (ex.: aceitou por engano e cancelou; a tela "Voce cancelou" pode nao aparecer)
-                        val elapsedMin = (now - o.startedAt) / 60_000.0
-                        if (!o.tripStarted && elapsedMin < maxOf(3.0, o.estMinutes * 0.4)) {
-                            closeCurrent(
-                                app, EarningsStore.STATUS_CANCELLED,
-                                "voltou para a tela livre ${elapsedMin.toInt()} min depois do aceite, sem iniciar a viagem", now
-                            )
-                        } else {
-                            closeCurrent(app, EarningsStore.STATUS_DONE, "voltou para a tela livre", now)
+                        // Exige TELA_LIVRE sustentada (>= 8s) tambem para corrida ja confirmada:
+                        // evita falso CANCELADA em 1s de tela de transicao ("Carregando") ao voltar de outro app (#358).
+                        if (o.idleSinceAt == 0L || (o.lastIdleSeenAt > 0L && now - o.lastIdleSeenAt > CONFIRMED_IDLE_GAP_RESET_MS)) {
+                            o.idleSinceAt = now
+                        }
+                        o.lastIdleSeenAt = now
+                        if (now - o.idleSinceAt >= CONFIRMED_IDLE_CLOSE_MS) {
+                            // Voltou para a tela livre pouco depois do aceite e sem iniciar a viagem = cancelada
+                            // (ex.: aceitou por engano e cancelou; a tela "Voce cancelou" pode nao aparecer)
+                            val elapsedMin = (now - o.startedAt) / 60_000.0
+                            if (!o.tripStarted && elapsedMin < maxOf(3.0, o.estMinutes * 0.4)) {
+                                closeCurrent(
+                                    app, EarningsStore.STATUS_CANCELLED,
+                                    "voltou para a tela livre ${elapsedMin.toInt()} min depois do aceite, sem iniciar a viagem", now
+                                )
+                            } else {
+                                closeCurrent(app, EarningsStore.STATUS_DONE, "voltou para a tela livre", now)
+                            }
                         }
                     }
-                    // aceite que nunca virou viagem (outro motorista pegou / a 99 nao confirmou)
-                    !o.confirmed && now - o.startedAt > 90_000L ->
-                        closeCurrent(app, EarningsStore.STATUS_CANCELLED, "aceite que não começou (tela livre sem viagem)", now)
+                    !o.confirmed -> {
+                        if (o.idleSinceAt == 0L) o.idleSinceAt = now
+                        o.lastIdleSeenAt = now
+                        if (now - o.idleSinceAt >= UNCONFIRMED_IDLE_CANCEL_MS || now - o.startedAt > 90_000L) {
+                            closeCurrent(app, EarningsStore.STATUS_CANCELLED, "aceite que não começou (tela livre sem viagem)", now)
+                        }
+                    }
                 }
             }
         }
@@ -500,14 +770,37 @@ class RideLedgerTracker(
         }
     }
 
-    /** Mesma oferta lida mais de uma vez: mesmo embarque e mesmo destino (o preco pode ter faltado numa leitura). */
-    private fun sameOffer(a: Candidate, b: Candidate): Boolean {
-        val pa = TextNormalizer.normalize(a.pickup)
-        val da = TextNormalizer.normalize(a.dropoff)
-        return pa.isNotBlank() && da.isNotBlank() && pa == TextNormalizer.normalize(b.pickup) && da == TextNormalizer.normalize(b.dropoff)
+    /** Mesma oferta lida mais de uma vez (tolera pequenas variacoes de OCR via OfferSignature: ex. Nicaraqua/Nicaragua). */
+    private fun sameOffer(a: Candidate, b: Candidate): Boolean =
+        sameOfferAddresses(a.app, a.pickup, a.dropoff, b.app, b.pickup, b.dropoff)
+
+    private fun sameOfferAsRide(c: Candidate, r: OpenRide): Boolean =
+        sameOfferAddresses(c.app, c.pickup, c.dropoff, r.app, r.pickup, r.dropoff)
+
+    private fun sameOfferAddresses(
+        appA: String, pickupA: String, dropoffA: String,
+        appB: String, pickupB: String, dropoffB: String
+    ): Boolean {
+        if (!appA.equals(appB, ignoreCase = true)) return false
+        val pa = TextNormalizer.normalize(pickupA)
+        val da = TextNormalizer.normalize(dropoffA)
+        if (pa.isNotBlank() && da.isNotBlank() &&
+            pa == TextNormalizer.normalize(pickupB) &&
+            da == TextNormalizer.normalize(dropoffB)
+        ) {
+            return true
+        }
+        val sigA = OfferSignature.of(appA, pickupA, dropoffA)
+        val sigB = OfferSignature.of(appB, pickupB, dropoffB)
+        return sigA != null && sigB != null && sigA.matches(sigB)
     }
 
-    private fun createRide(cand: Candidate, source: String, now: Long): OpenRide? {
+    private fun createRide(
+        cand: Candidate,
+        source: String,
+        now: Long,
+        startedAfterRatingAt: Long = 0L
+    ): OpenRide? {
         val price = cand.price
         val note = when {
             price == null -> "valor não lido — confira"
@@ -547,7 +840,19 @@ class RideLedgerTracker(
         if (head != null && head.restoredAt > 0L) {
             closeCurrent(cand.app, EarningsStore.STATUS_DONE, "fim não visto (retomada depois de religar; chegou corrida nova)", now)
         }
-        val ride = OpenRide(id = id, app = cand.app, acceptedAt = now, price = price, estMinutes = cand.minutes)
+        val ride = OpenRide(
+            id = id,
+            app = cand.app,
+            acceptedAt = now,
+            price = price,
+            estMinutes = cand.minutes,
+            pickup = cand.pickup,
+            dropoff = cand.dropoff,
+            ratingText = cand.ratingText,
+            source = source,
+            originCandidate = cand,
+            startedAfterRatingAt = startedAfterRatingAt
+        )
         queue(cand.app).addLast(ride)
         val how = if (source == EarningsStore.SOURCE_AUTO) "aceite automático" else "aceite no dedo (detectado pela tela em viagem)"
         val priceTxt = when {
@@ -563,12 +868,31 @@ class RideLedgerTracker(
         return ride
     }
 
+    /** Desfaz uma corrida fantasma nascida por vazamento de 1 frame durante a avaliacao (< 25s) e devolve a oferta a fila. */
+    private fun rollbackPhantomRide(app: String, ride: OpenRide, now: Long) {
+        open[app]?.removeFirstOrNull()
+        runCatching { store.delete(ride.id) }.logFailure("ganhos:desfazer", "Ganhos: desfazer corrida fantasma")
+        ride.originCandidate?.let { orig ->
+            val hist = recentCandidates.getOrPut(app) { ArrayDeque() }
+            if (hist.none { it.fingerprint == orig.fingerprint || sameOffer(it, orig) }) {
+                hist.addLast(orig)
+                while (hist.size > 10) hist.removeFirst()
+            }
+            if (candidates[app] == null) {
+                candidates[app] = orig
+            }
+        }
+        val elapsedSec = ((now - ride.startedAt) / 1000L).coerceAtLeast(0L)
+        log("[GANHOS] Corrida #${ride.id} $app desfeita (oscilação fantasma de ${elapsedSec}s após avaliação; oferta devolvida à fila)")
+    }
+
     private fun closeCurrent(app: String, status: String, why: String, now: Long) {
         val q = open[app] ?: return
         val o = q.removeFirstOrNull() ?: return
         finish(o, status, why, now)
         q.firstOrNull()?.let { next ->
             next.startedAt = now
+            next.promotedFromQueueAt = now
             log("[GANHOS] Corrida #${next.id} $app (que estava na fila) agora é a corrida atual")
         }
     }
@@ -583,6 +907,21 @@ class RideLedgerTracker(
         // Duracao real (do aceite ate a avaliacao): o painel mostra "tempo em corrida"
         if (status == EarningsStore.STATUS_DONE && minutes in 1.0..180.0) {
             runCatching { store.setMinutes(o.id, minutes) }.logFailure("ganhos:minutos", "Ganhos: gravar duração da corrida")
+        }
+        if (status == EarningsStore.STATUS_DONE) {
+            lastFinishedRideId[o.app] = o.id
+            lastFinishedRideStartedAt[o.app] = o.startedAt
+            if (o.pickup.isNotBlank() || o.dropoff.isNotBlank()) {
+                lastCompletedRide[o.app] = CompletedRide(
+                    app = o.app,
+                    finishedAt = now,
+                    startedAt = o.startedAt,
+                    pickup = o.pickup,
+                    dropoff = o.dropoff,
+                    priceText = o.price?.let { String.format(br, "R$ %.2f", it) }.orEmpty(),
+                    ratingText = o.ratingText
+                )
+            }
         }
         val label = if (status == EarningsStore.STATUS_CANCELLED) "CANCELADA (não conta no ganho)" else "CONCLUÍDA"
         // Sem ver a viagem (ex.: fim nao visto logo apos o aceite) o tempo fica o estimado pela 99, nao "0 min"
@@ -605,7 +944,25 @@ class RideLedgerTracker(
         const val LIVE_NO_SCREEN_MS = 45 * 60_000L
         const val LIVE_MAX_MS = 150 * 60_000L
         const val UNCONFIRMED_MAX_MS = 30 * 60_000L
+        /** Tempo continuo em TELA_LIVRE para cancelar aceite/fila nao confirmado (preserva piscar rapido de 3 s). */
+        const val UNCONFIRMED_IDLE_CANCEL_MS = 8_000L
+        /** Tempo continuo em TELA_LIVRE para encerrar corrida ja confirmada (impede falso CANCELADA em piscar de 1 s). */
+        const val CONFIRMED_IDLE_CLOSE_MS = 8_000L
+        /** Se passaram >15 s entre dois quadros TELA_LIVRE isolados, reinicia a contagem de confirmacao. */
+        const val CONFIRMED_IDLE_GAP_RESET_MS = 15_000L
         const val RESTORED_UNSEEN_MS = 20 * 60_000L
+        const val FAVORITE_COMPLETED_MAX_AGE_MS = 5 * 60_000L
+        /** Janela maxima para fallback de ❤️ Favoritar quando a corrida nao foi rastreada. */
+        const val FAVORITE_FALLBACK_MAX_AGE_MS = 3 * 60_000L
+        /** Janela maxima para desvincular oscilacao fantasma EM_VIAGEM -> AVALIACAO logo apos avaliacao anterior. */
+        const val PHANTOM_BOUNCE_MAX_MS = 25_000L
+        /** Teto estrito para ofertas ociosas (fora de corrida ativa) em queuedPool (3 min). */
+        const val UNACCEPTED_QUEUE_MAX_AGE_MS = 3 * 60_000L
+        /** Teto maximo para oferta da fila (tocada durante a corrida anterior) ao concluir a corrida anterior (15 min). */
+        const val QUEUED_MATCHED_MAX_AGE_MS = 15 * 60_000L
+        /** Janela estrita para aceite manual por cima da Auto-recusa (20 s). */
+        const val MANUAL_OVERRIDE_REJECTED_MAX_MS = 20_000L
+        private val STREET_CONNECTORS = setOf("da", "de", "do", "das", "dos", "e", "d")
 
         /** "✘ R$/h líq.: R$22 (mín R$30) • Emb. longe: 2,7km" -> ["R$/h líq.", "Emb. longe"] */
         fun reasonKeys(reason: String): List<String> =

@@ -97,6 +97,23 @@ class StabilityAndFixNov19Test {
     }
 
     @Test
+    fun punctuationAndSpaceFlickerInOcrProducesSameFingerprint() {
+        val frame1 = listOf(
+            "R$ 5,20", "4,93", "7 min (2,8 km)", "Escola Municipal Presidente Eurico Dutra, Rua Santa Engrácia, S/N - Penha",
+            "2 min (714 m)", "Rua Ten. Araquém Batista, 307 , Penha", "Aceitar"
+        ).map { it to null }
+        val frame2 = listOf(
+            "R$ 5,20", "4,93", "7 min (2,8 km)", "Escola Municipal Presidente Eurico Dutra, Rua Santa Engracia, S/N, Penha",
+            "2 min (714 m)", "Rua Ten. Araquém Batista, 307, Penha", "Aceitar"
+        ).map { it to null }
+
+        val p1 = RideOfferParser.parseFromOrderedLines(frame1, null, 1220, 2712, FilterConfig.DEFAULT_REJECT_HINTS, true)
+        val p2 = RideOfferParser.parseFromOrderedLines(frame2, null, 1220, 2712, FilterConfig.DEFAULT_REJECT_HINTS, true)
+        assertTrue(p1.isRideOffer && p2.isRideOffer)
+        assertEquals("Espaco antes da virgula/hifen nao pode mudar o fingerprint da oferta", p1.fingerprint, p2.fingerprint)
+    }
+
+    @Test
     fun searchingAndPostRatingSurveyAreHandledProperly() {
         val searching = listOf("Buscando somente entregas", "Online").map { it to null }
         val idle = RideOfferParser.parseFromOrderedLines(searching, null, 1220, 2712, FilterConfig.DEFAULT_REJECT_HINTS, true)

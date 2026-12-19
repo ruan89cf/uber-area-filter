@@ -155,6 +155,8 @@ internal fun MainActivity.refreshHero() {
     binding.heroContent.isClickable = openWizard != null
     binding.txtTopStatus.setOnClickListener(openWizard)
     binding.txtTopStatus.isClickable = openWizard != null
+    binding.txtTopStatus.visibility = View.GONE
+    scheduleV7Render()
 }
 
 /** Verificação do app: barra de progresso, resumo e uma linha por item, com "Resolver" no que falta. */
@@ -208,11 +210,10 @@ internal fun MainActivity.renderHealth(snap: SetupChecks.Snapshot) {
     (binding.btnAccessibilitySettings.parent as? View)?.visibility = View.GONE
     binding.btnSetupWizard.visibility = if (pending.isEmpty()) View.GONE else View.VISIBLE
     // A secao inteira (titulo + cartao) some quando nao falta nada
-    binding.healthSection.let { section ->
-        section.tag = if (pending.isEmpty()) "tab_concluido" else "tab_inicio"
-        val onInicio = binding.bottomNav.selectedItemId == R.id.tab_inicio
-        section.visibility = if (pending.isNotEmpty() && onInicio) View.VISIBLE else View.GONE
-    }
+    // V7: a lista nova fica na aba Operar (V7Operar); a secao antiga nunca aparece
+    binding.healthSection.tag = "legacy"
+    binding.healthSection.visibility = View.GONE
+    scheduleV7Render()
     if (!healthRenderedOnce) UiPolish.animateEntrance(rows)
     healthRenderedOnce = true
 }
@@ -232,7 +233,7 @@ internal fun MainActivity.runFix(fix: SetupChecks.Fix) {
         SetupChecks.Fix.RESTRICTED -> SetupChecks.open(this, SetupChecks.appDetailsIntents(this))
         SetupChecks.Fix.UBER_TAP -> binding.btnStandaloneAdb.performClick()
         SetupChecks.Fix.BATTERY -> SetupChecks.open(this, SetupChecks.batteryIntents(this))
-        SetupChecks.Fix.NOTIFICATIONS -> SetupChecks.open(this, SetupChecks.notificationIntents(this))
+        SetupChecks.Fix.NOTIFICATIONS -> requestOptionalNotifications()
         SetupChecks.Fix.OVERLAY -> SetupChecks.open(this, SetupChecks.overlayIntents(this))
         SetupChecks.Fix.LOCATION -> requestDriverLocationPermission()
         SetupChecks.Fix.MAP -> binding.btnOpenMap.performClick()

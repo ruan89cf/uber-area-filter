@@ -289,11 +289,13 @@ class NewVisualNegociaTest {
         "Aceitar por R$21,13", "R$22,19 R$23,24", "R$24,30"
     )
 
+    // Combustivel do dia do print (gasolina 6,29 a 35 km/l), fixo: o padrao do app mudou em 30/11/2026
     private val priceRules = FilterConfig(
         nineNineModuleEnabled = true, uberModuleEnabled = false,
         filterByPricePerKmEnabled = true, minPricePerKm = 1.20,
         filterByHourlyRateEnabled = true, minHourlyRate = 30.0, useNetHourlyRate = false,
-        filterByPickupDistEnabled = false
+        filterByPickupDistEnabled = false,
+        fuelPricePerUnit = 6.29, kmPerUnit = 35.0
     )
 
     @Test
