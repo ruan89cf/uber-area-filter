@@ -103,6 +103,75 @@ export function trialDecision(user, device) {
 
 const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.ligeirinho.filtrocorridas";
 
+const ALLOWED_PLATFORM_RULE_KEYS = new Set([
+  "IFOOD",
+  "INDRIVE",
+  "KEETA",
+  "URBANO_NORTE",
+  "LADY_DRIVER",
+  "MACHINE_WL",
+  "FABRICA704_WL"
+]);
+const PROTECTED_DRIVER_PACKAGES = new Set([
+  "com.ubercab.driver",
+  "com.ubercab.driver.beta",
+  "com.app99.driver",
+  "com.taxis99.driver",
+  "com.didiglobal.driver",
+  "com.xiaojukeji.didi.brazil.driver"
+]);
+const SAFE_VIEW_ID_RE = /^[a-zA-Z0-9._:/-]{3,120}$/;
+const SAFE_PKG_RE = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/;
+
+export function sanitizePlatformRules(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  const src = raw.overrides && typeof raw.overrides === "object" ? raw.overrides : raw;
+  for (const [k, v] of Object.entries(src)) {
+    const key = String(k || "").trim().toUpperCase();
+    if (!ALLOWED_PLATFORM_RULE_KEYS.has(key) || !v || typeof v !== "object") continue;
+    const entry = {};
+    if (Array.isArray(v.triggerViewIds)) {
+      entry.triggerViewIds = [...new Set(
+        v.triggerViewIds
+          .map((x) => String(x || "").trim())
+          .filter((x) => SAFE_VIEW_ID_RE.test(x))
+      )].slice(0, 20);
+    }
+    if (Array.isArray(v.extraPositiveMarkers)) {
+      entry.extraPositiveMarkers = [...new Set(
+        v.extraPositiveMarkers
+          .map((x) => String(x || "").trim().slice(0, 40))
+          .filter((x) => x.length >= 2)
+      )].slice(0, 25);
+    }
+    if (Array.isArray(v.extraNegativeMarkers)) {
+      entry.extraNegativeMarkers = [...new Set(
+        v.extraNegativeMarkers
+          .map((x) => String(x || "").trim().slice(0, 40))
+          .filter((x) => x.length >= 2)
+      )].slice(0, 25);
+    }
+    if (Array.isArray(v.extraPackages)) {
+      entry.extraPackages = [...new Set(
+        v.extraPackages
+          .map((x) => String(x || "").trim())
+          .filter((x) => x.length <= 120 && SAFE_PKG_RE.test(x) && !PROTECTED_DRIVER_PACKAGES.has(x.toLowerCase()))
+      )].slice(0, 20);
+    }
+    if (v.sadThreshold !== undefined) {
+      const n = Number(v.sadThreshold);
+      if (Number.isFinite(n)) entry.sadThreshold = Math.min(20.0, Math.max(1.0, n));
+    }
+    if (v.forceRefreshMs !== undefined) {
+      const n = Math.floor(Number(v.forceRefreshMs));
+      if (Number.isFinite(n)) entry.forceRefreshMs = Math.min(60000, Math.max(3000, n));
+    }
+    if (Object.keys(entry).length > 0) out[key] = entry;
+  }
+  return out;
+}
+
 export function normalizeChannel(raw, fallback = "") {
   const c = String(raw || "").trim().toLowerCase();
   if (c === "play" || c === "sideload") return c;
@@ -3462,6 +3531,19 @@ async function routeAdminInner(path, body, who = "admin", method = "POST", opts 
         log
       });
     }
+    case "/admin/api/platform-rules": {
+      const cfg = { ...(await store.getAppConfig()) };
+      const sanitized = sanitizePlatformRules(body);
+      const nextVersion = Math.max(2, (Number(cfg.platformRules?.version) || 1) + 1);
+      cfg.platformRules = {
+        version: nextVersion,
+        updatedAt: now,
+        overrides: sanitized
+      };
+      cfg.updatedAt = now;
+      await store.putAppConfig(cfg);
+      return json(200, { ok: true, ...cfg.platformRules });
+    }
     case "/admin/api/app-config": {
       const cfg = { ...(await store.getAppConfig()) };
       if (!Object.keys(body).length) {
@@ -5250,6 +5332,18 @@ async function routeRequest(event, method, path, body, opts = {}) {
     if (adm.rateLimited) return fail(429, "TOO_MANY", "Muitas tentativas. Espere 1 hora.");
     if (!adm.ok) return fail(401, "ADMIN_ONLY", "Entre de novo no painel");
     return await routeAdmin(path, body, adm.who, method, opts);
+  }
+  if (method === "GET" && path === "/v1/platform-rules") {
+    const cfg = await store.getAppConfig();
+    const rules = cfg?.platformRules && typeof cfg.platformRules === "object"
+      ? cfg.platformRules
+      : { version: 1, updatedAt: 0, overrides: {} };
+    return json(200, {
+      ok: true,
+      version: Math.max(1, Number(rules.version) || 1),
+      updatedAt: Number(rules.updatedAt) || 0,
+      overrides: sanitizePlatformRules(rules.overrides || {})
+    });
   }
   if (method === "GET" && path === "/v1/app-config") {
     const ch = normalizeChannel(event.queryStringParameters?.channel || event.queryStringParameters?.dist);

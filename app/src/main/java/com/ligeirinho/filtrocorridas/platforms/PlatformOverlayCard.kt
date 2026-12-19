@@ -377,12 +377,40 @@ class PlatformOverlayCard(
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(4), 0, 0)
         }
-        offer.pricePerKmReais?.let { perKm ->
-            pillsRow.addView(metricChip(String.format(Locale.US, "R$ %.2f/km", perKm).replace('.', ','), item.perKmStatus, goals, theme))
-        }
-        // R$/h SOMENTE quando duracao real > 0 existir — jamais sintetico.
-        offer.hourlyRateReais?.let { hourly ->
-            pillsRow.addView(metricChip(String.format(Locale.US, "R$ %.0f/h", hourly), item.hourlyStatus, goals, theme))
+        val orderedTokens = goals.cardMetricOrder
+            .split(',')
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { listOf("km", "hour", "min", "profit") }
+
+        val ratePerMin = if (goals.showRatePerMin) {
+            val cents = offer.payout.primaryCents?.takeIf { it > 0 }
+            val sec = offer.duration.effectiveTotalSeconds?.takeIf { it > 0 }
+            if (cents != null && sec != null) {
+                (cents.toDouble() / 100.0) / (sec.toDouble() / 60.0)
+            } else null
+        } else null
+
+        for (token in orderedTokens) {
+            when (token) {
+                "km" -> offer.pricePerKmReais?.let { perKm ->
+                    pillsRow.addView(metricChip(String.format(Locale.US, "R$ %.2f/km", perKm).replace('.', ','), item.perKmStatus, goals, theme))
+                }
+                // R$/h SOMENTE quando duracao real > 0 existir — jamais sintetico.
+                "hour" -> offer.hourlyRateReais?.let { hourly ->
+                    pillsRow.addView(metricChip(String.format(Locale.US, "R$ %.0f/h", hourly), item.hourlyStatus, goals, theme))
+                }
+                // R$/min SOMENTE quando ligado E duracao real > 0 existir.
+                "min" -> ratePerMin?.let { perMin ->
+                    pillsRow.addView(metricChip(String.format(Locale.US, "R$ %.2f/min", perMin).replace('.', ','), item.hourlyStatus, goals, theme))
+                }
+                "profit" -> if (goals.cardMetricOrder.startsWith("profit")) {
+                    item.netProfitReais?.let { profit ->
+                        val shortLabel = String.format(Locale.US, "Líq R$ %.2f", profit).replace('.', ',')
+                        pillsRow.addView(metricChip(shortLabel, MetricStatus.NA, goals, theme))
+                    }
+                }
+            }
         }
         if (offer.isStackedOrder) {
             pillsRow.addView(metricChip("${offer.orderCount} pedidos", MetricStatus.NA, goals, theme))

@@ -685,6 +685,7 @@ object AccountGate {
             runCatching { com.ligeirinho.filtrocorridas.storage.ConfigRepository(app).clearAllRideScreenshots() }
             runCatching { com.ligeirinho.filtrocorridas.storage.ConfigRepository.clearLogs(app) }
             runCatching { com.ligeirinho.filtrocorridas.platforms.PlatformReaderSettings.clearAll(app) }
+            runCatching { com.ligeirinho.filtrocorridas.platforms.PlatformRulesStore.clearAll(app) }
             runCatching { UsageTelemetry.clearLocal(app) }
             val prefsToClear = listOf(
                 "uber_area_filter_prefs",
@@ -697,6 +698,7 @@ object AccountGate {
                 com.ligeirinho.filtrocorridas.push.PushRegistrar.PREFS_NAME,
                 com.ligeirinho.filtrocorridas.platforms.PlatformReaderSettings.PREFS_NAME,
                 com.ligeirinho.filtrocorridas.platforms.PlatformReaderSettings.LEGACY_PREFS_NAME,
+                com.ligeirinho.filtrocorridas.platforms.PlatformRulesStore.PREFS_NAME,
                 UsageTelemetry.PREFS_NAME
             )
             prefsToClear.forEach { name ->

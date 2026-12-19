@@ -1254,6 +1254,46 @@ private fun MainActivity.visualSubParts(v: V7, cfg: FilterConfig): List<View?> {
                     scheduleV7Render()
                 }
             ) else null,
+            if (showCard) v.row(
+                "Mostrar ganho por minuto (R$/min)",
+                "Exibe apenas quando a oferta trouxer tempo real estimado.",
+                v.newSwitch(cfg.showRatePerMin) { checked ->
+                    val updated = repository.load().copy(showRatePerMin = checked)
+                    repository.save(updated)
+                    scheduleV7Render()
+                }
+            ) else null,
+            if (showCard) v.vbox().apply {
+                setPadding(v.dp(16), v.dp(12), v.dp(16), v.dp(12))
+                val activeOrder = FilterConfig.normalizeCardMetricOrder(cfg.cardMetricOrder)
+                addView(v.tv("Ordem dos indicadores", 14.5f, 700, v.cText, line = 1.3f))
+                addView(v.tv("Define qual indicador aparece primeiro no card de outras plataformas.", 12.5f, 400, v.cMuted, line = 1.4f), v.lp(top = v.dp(2)))
+                addView(v.chipsWrap(FilterConfig.CARD_METRIC_ORDER_OPTIONS.map { (key, label) ->
+                    v.chip(label, activeOrder == key) {
+                        val updated = repository.load().copy(cardMetricOrder = key)
+                        repository.save(updated)
+                        scheduleV7Render()
+                    }
+                }), v.lp(top = v.dp(10)))
+            } else null,
+            if (showCard) v.row(
+                "Sons por classificação",
+                "Toca tons diferentes para oferta boa, atenção ou abaixo da meta.",
+                v.newSwitch(cfg.offerSoundsEnabled) { checked ->
+                    val updated = repository.load().copy(offerSoundsEnabled = checked)
+                    repository.save(updated)
+                    scheduleV7Render()
+                }
+            ) else null,
+            if (showCard) v.row(
+                "Falar resumo sem microfone",
+                "Lê valor e R$/km em voz alta usando o sintetizador do Android.",
+                v.newSwitch(cfg.standaloneTtsSummaryEnabled) { checked ->
+                    val updated = repository.load().copy(standaloneTtsSummaryEnabled = checked)
+                    repository.save(updated)
+                    scheduleV7Render()
+                }
+            ) else null,
             if (showCard) v.vbox().apply {
                 setPadding(v.dp(16), v.dp(12), v.dp(16), v.dp(12))
                 val activeCb = ColorBlindMode.fromKey(cfg.colorBlindMode)

@@ -237,6 +237,18 @@ private fun MainActivity.corridasParts(v: V7, cfg: FilterConfig): List<View?> {
     with(v) {
         photos.rows(
             v.switchRow("Salvar foto de cada corrida", "Guarda um print de cada oferta para você conferir depois.", binding.switchSaveRideScreenshots),
+            if (cfg.saveRideScreenshotsEnabled) v.vbox().apply {
+                setPadding(v.dp(16), v.dp(10), v.dp(16), v.dp(12))
+                val activeFilter = FilterConfig.normalizeScreenshotFilter(cfg.saveScreenshotFilter)
+                addView(v.tv("Quais ofertas fotografar", 13.5f, 700, v.cText, line = 1.3f))
+                addView(v.chipsWrap(FilterConfig.SCREENSHOT_FILTER_OPTIONS.map { (key, label) ->
+                    v.chip(label, activeFilter == key) {
+                        val updated = repository.load().copy(saveScreenshotFilter = key)
+                        repository.save(updated)
+                        scheduleV7Render()
+                    }
+                }), v.lp(top = v.dp(8)))
+            } else null,
             v.row(
                 if (shotCount > 0) "$shotCount foto${if (shotCount == 1) "" else "s"} guardada${if (shotCount == 1) "" else "s"}" else "Nenhuma foto guardada",
                 "Guarda no máximo ${cfg.maxRideHistory}. As mais antigas saem sozinhas.",

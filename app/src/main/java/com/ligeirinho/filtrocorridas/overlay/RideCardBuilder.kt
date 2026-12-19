@@ -192,28 +192,54 @@ object RideCardBuilder {
      * Mantem exatamente 0 views extras e +0 dp de altura, coberto pela exclusao de overlay `"lucro r$"`.
      * Quando [showProfitMarginPct] e `false` (padrao), preserva 100% do texto original.
      */
+    /**
+     * Calcula e formata ganho por minuto ("R$ X,XX/min") apenas quando preco e duracao real forem positivos.
+     */
+    fun formatRatePerMin(ridePrice: Double?, durationMinutes: Int?): String? {
+        val price = ridePrice?.takeIf { it > 0.0 && it.isFinite() } ?: return null
+        val mins = durationMinutes?.takeIf { it > 0 } ?: return null
+        val perMin = price / mins.toDouble()
+        return "R$ ${String.format(java.util.Locale.US, "%.2f", perMin).replace('.', ',')}/min"
+    }
+
     fun formatProfitText(
         fuelEstimate: FuelCalculator.FuelEstimate?,
         ridePrice: Double?,
-        showProfitMarginPct: Boolean = false
+        showProfitMarginPct: Boolean = false,
+        showRatePerMin: Boolean = false,
+        durationMinutes: Int? = null
     ): String? = formatProfitText(
         baseProfitText = fuelEstimate?.profitText,
         ridePrice = ridePrice,
         netProfit = fuelEstimate?.netProfit,
-        showProfitMarginPct = showProfitMarginPct
+        showProfitMarginPct = showProfitMarginPct,
+        showRatePerMin = showRatePerMin,
+        durationMinutes = durationMinutes
     )
 
     fun formatProfitText(
         baseProfitText: String?,
         ridePrice: Double?,
         netProfit: Double?,
-        showProfitMarginPct: Boolean = false
+        showProfitMarginPct: Boolean = false,
+        showRatePerMin: Boolean = false,
+        durationMinutes: Int? = null
     ): String? {
-        val base = baseProfitText?.takeIf { it.isNotBlank() } ?: return null
-        if (!showProfitMarginPct) return base
-        if (base.trimEnd().endsWith("%)")) return base
-        val pct = profitMarginPct(ridePrice, netProfit) ?: return base
-        return "$base ($pct%)"
+        val base = baseProfitText?.takeIf { it.isNotBlank() }
+        val withPct = when {
+            base == null -> null
+            !showProfitMarginPct || base.trimEnd().endsWith("%)") -> base
+            else -> {
+                val pct = profitMarginPct(ridePrice, netProfit)
+                if (pct != null) "$base ($pct%)" else base
+            }
+        }
+        val perMinText = if (showRatePerMin) formatRatePerMin(ridePrice, durationMinutes) else null
+        return when {
+            withPct != null && perMinText != null && !withPct.contains("/min") -> "$withPct · $perMinText"
+            withPct != null -> withPct
+            else -> perMinText
+        }
     }
 
     /**

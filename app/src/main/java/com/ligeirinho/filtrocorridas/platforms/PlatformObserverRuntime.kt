@@ -337,6 +337,7 @@ class PlatformObserverCoordinator(
     private val windowResolver: (PlatformProfileRegistry, Set<PlatformId>) -> WindowResolutionResult,
     private val currentExactPackageProvider: () -> String?,
     private val goalsProvider: () -> PlatformGoalSnapshot = { PlatformGoalSnapshot() },
+    private val onNewOfferDisplayed: ((PlatformProfile, PlatformCardOffer, OfferVerdict) -> Unit)? = null,
     private val telemetry: PlatformTelemetrySink = PlatformTelemetrySink.NOOP,
     val circuitBreaker: PlatformCircuitBreaker = PlatformCircuitBreaker(),
     private val dedup: OfferObservationDedup = OfferObservationDedup(),
@@ -561,6 +562,13 @@ class PlatformObserverCoordinator(
                 state = if (wasShowing) PlatformCoordinatorState.SHOWING else PlatformCoordinatorState.IDLE
                 return wasShowing
             }
+            PlatformCaptureOutcome.NoTriggerMatch -> {
+                overlay.dismissImmediate()
+                dedup.onWindowLost()
+                frameSource.resetVisualState()
+                state = PlatformCoordinatorState.IDLE
+                return false
+            }
             PlatformCaptureOutcome.CancelledOrStale -> return false
             PlatformCaptureOutcome.SecureWindow -> {
                 overlay.dismissImmediate()
@@ -634,14 +642,21 @@ class PlatformObserverCoordinator(
         }
 
         return if (dedupDecision.shouldShowOverlay && dedupDecision.activeCards.isNotEmpty()) {
+            val currentGoals = goalsProvider()
             overlay.show(
                 cards = dedupDecision.activeCards,
                 profile = matched.profile,
-                goals = goalsProvider(),
+                goals = currentGoals,
                 completeness = extraction.completeness,
                 prePublishCheck = prePublishCheck
             )
             state = PlatformCoordinatorState.SHOWING
+            val newOfferEvent = dedupDecision.events.firstOrNull { it.type == OfferCardEventType.NEW_OFFER }
+            val callback = onNewOfferDisplayed
+            if (newOfferEvent != null && callback != null) {
+                val evaluated = PlatformOfferEvaluator.evaluate(newOfferEvent.card.offer, matched.profile, currentGoals)
+                runCatching { callback.invoke(matched.profile, newOfferEvent.card.offer, evaluated.verdict) }
+            }
             true
         } else {
             if (dedupDecision.shouldHideOverlay) {

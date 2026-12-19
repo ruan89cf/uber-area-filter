@@ -82,6 +82,7 @@ import com.ligeirinho.filtrocorridas.storage.ConfigRepository
 import com.ligeirinho.filtrocorridas.ui.FavoritesActivity
 import com.ligeirinho.filtrocorridas.account.AccountGate
 import com.ligeirinho.filtrocorridas.account.UsageTelemetry
+import com.ligeirinho.filtrocorridas.audio.OfferAudioFeedback
 import com.ligeirinho.filtrocorridas.platforms.AndroidPlatformFrameSource
 import com.ligeirinho.filtrocorridas.platforms.PlatformEligibilityContext
 import com.ligeirinho.filtrocorridas.platforms.PlatformGoalSnapshot
@@ -90,6 +91,7 @@ import com.ligeirinho.filtrocorridas.platforms.PlatformObserverCoordinator
 import com.ligeirinho.filtrocorridas.platforms.PlatformOverlayCard
 import com.ligeirinho.filtrocorridas.platforms.PlatformProfileRegistry
 import com.ligeirinho.filtrocorridas.platforms.PlatformReaderSettings
+import com.ligeirinho.filtrocorridas.platforms.PlatformRulesStore
 import com.ligeirinho.filtrocorridas.platforms.PlatformTelemetrySink
 import com.ligeirinho.filtrocorridas.platforms.PlatformWindowResolver
 import com.ligeirinho.filtrocorridas.platforms.WindowResolutionResult
@@ -250,6 +252,8 @@ class UberAccessibilityService : AccessibilityService() {
     // Leitor isolado de outras plataformas (somente observacao, 100% lazy e sem interferir em Uber/99 Moto)
     private val betaSettingsLazy = lazy { PlatformReaderSettings(this) }
     @Volatile private var betaCoordinator: PlatformObserverCoordinator? = null
+    private val offerAudioFeedbackLazy = lazy { OfferAudioFeedback(applicationContext) }
+    private var lastOfferAudioFingerprint: String = ""
 
     // Telemetria agregada zero-PII (O(1) local) e guarda de mustUpdate em corrida ativa
     private var lastTelemetryOnlineTickAt: Long = 0L
@@ -291,6 +295,7 @@ class UberAccessibilityService : AccessibilityService() {
         // Religado (bloco rapido, app ou Configuracoes): volta para ON
         if (!configRepository.load().isEnabled) configRepository.setRunStateQuick(RunState.ON)
         migrateVoicePauseDefaultOnce()
+        PlatformRulesStore.refreshIfStaleAsync(applicationContext, serviceScope)
         FilterTileService.requestRefresh(applicationContext)
         evaluator = AreaEvaluator(applicationContext)
         // Reserva da AWS (pelo servidor) para rua/numero e POIs/BRTs que o mapa do celular nao acha
@@ -2428,13 +2433,39 @@ class UberAccessibilityService : AccessibilityService() {
         } else {
             rawHrFmt
         }
-        val profitLabel = RideCardBuilder.formatProfitText(fuelEstimate, parsed.ridePrice, config.showProfitMarginPct)
+        val parsedTotalMin = ((parsed.pickupMinutes ?: 0.0) + (parsed.dropoffMinutes ?: 0.0))
+            .takeIf { (parsed.pickupMinutes != null || parsed.dropoffMinutes != null) && it > 0.0 }
+            ?.roundToInt()
+            ?.takeIf { it > 0 }
+        val profitLabel = RideCardBuilder.formatProfitText(
+            fuelEstimate = fuelEstimate,
+            ridePrice = parsed.ridePrice,
+            showProfitMarginPct = config.showProfitMarginPct,
+            showRatePerMin = config.showRatePerMin,
+            durationMinutes = parsedTotalMin
+        )
         val secondaryList = listOf(kmFmt, totKmFmt, ratingFmt, stopsFmt).filter { it.isNotEmpty() }
 
         var savedShotPath = ""
         if (!isSameOffer && (!parsed.pickupAddress.isNullOrBlank() || !parsed.dropoffAddress.isNullOrBlank() || parsed.ridePrice != null)) {
+            if (parsed.fingerprint != lastOfferAudioFingerprint) {
+                lastOfferAudioFingerprint = parsed.fingerprint
+                if (config.offerSoundsEnabled) {
+                    offerAudioFeedbackLazy.value.playClassificationSound(
+                        OfferAudioFeedback.toneForDecision(decided.decision),
+                        now
+                    )
+                }
+                val voskSpeaking = config.voiceCommandsEnabled && config.voiceSpeakSummaryEnabled
+                if (config.standaloneTtsSummaryEnabled && !voskSpeaking) {
+                    val summary = VoiceCommandParser.buildShortSpeech(parsed)
+                    if (summary.isNotBlank()) {
+                        offerAudioFeedbackLazy.value.speakSummaryIfAllowed(summary, voskAlreadySpeaking = false, nowMs = now)
+                    }
+                }
+            }
             val timeShort = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            savedShotPath = if (pendingShotBytes != null && config.saveRideScreenshotsEnabled) {
+            savedShotPath = if (pendingShotBytes != null && config.shouldSaveScreenshotForDecision(decided.decision)) {
                 val targetPath = ConfigRepository.buildRideScreenshotPath(this, now)
                 val written = withContext(Dispatchers.IO) {
                     ConfigRepository.saveRideScreenshotBytesToPath(targetPath, pendingShotBytes)
@@ -5671,6 +5702,8 @@ class UberAccessibilityService : AccessibilityService() {
             fuelPricePerUnit = cfg.fuelPricePerUnit,
             kmPerUnit = cfg.kmPerUnit,
             showProfitMarginPct = cfg.showProfitMarginPct,
+            showRatePerMin = cfg.showRatePerMin,
+            cardMetricOrder = cfg.cardMetricOrder,
             darkThemeEnabled = cfg.darkThemeEnabled,
             colorBlindMode = cfg.colorBlindMode
         )
@@ -5705,7 +5738,7 @@ class UberAccessibilityService : AccessibilityService() {
         val platformOverlay = PlatformOverlayCard(this)
         val created = PlatformObserverCoordinator(
             settings = settings,
-            registry = PlatformProfileRegistry.default(),
+            registry = PlatformRulesStore.buildRegistry(this),
             extractors = PlatformObserverCoordinator.defaultExtractors(),
             frameSource = frameSource,
             overlay = platformOverlay,
@@ -5725,6 +5758,16 @@ class UberAccessibilityService : AccessibilityService() {
             },
             currentExactPackageProvider = { resolveTopNonOverlayExactPackageForBeta() },
             goalsProvider = { buildPlatformGoalSnapshot(runCatching { configRepository.load() }.getOrNull()) },
+            onNewOfferDisplayed = { profile, offer, verdict ->
+                val cfg = runCatching { configRepository.load() }.getOrNull() ?: return@PlatformObserverCoordinator
+                if (cfg.offerSoundsEnabled) {
+                    offerAudioFeedbackLazy.value.playClassificationSound(OfferAudioFeedback.toneForVerdict(verdict))
+                }
+                if (cfg.standaloneTtsSummaryEnabled) {
+                    val text = OfferAudioFeedback.buildPlatformSpeechSummary(profile.displayName, offer, verdict)
+                    offerAudioFeedbackLazy.value.speakSummaryIfAllowed(text, voskAlreadySpeaking = false)
+                }
+            },
             telemetry = telemetrySink
         )
         betaCoordinator = created
@@ -5837,6 +5880,9 @@ class UberAccessibilityService : AccessibilityService() {
         super.onDestroy()
         betaCoordinator?.shutdown()
         betaCoordinator = null
+        if (offerAudioFeedbackLazy.isInitialized()) {
+            offerAudioFeedbackLazy.value.shutdown()
+        }
         UsageTelemetry.flushOnShiftEnd(applicationContext)
         if (::ledger.isInitialized) runCatching { ledger.flush() }
         log("Servico encerrado (onDestroy)")

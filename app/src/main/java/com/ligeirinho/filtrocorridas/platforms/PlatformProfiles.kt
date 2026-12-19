@@ -16,6 +16,7 @@ data class PlatformProfile(
     val distanceUnits: Set<String> = setOf("km", "m"),
     val enabledByDefault: Boolean = true,
     val readyForPilot: Boolean = true,
+    val triggerViewIds: List<String> = emptyList(),
     val positiveMarkers: List<String> = emptyList(),
     val negativeMarkers: List<String> = emptyList()
 ) {

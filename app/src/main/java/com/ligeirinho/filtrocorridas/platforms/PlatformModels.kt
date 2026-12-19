@@ -41,6 +41,8 @@ data class PlatformGoalSnapshot(
     val fuelPricePerUnit: Double = 6.29,
     val kmPerUnit: Double = 47.0,
     val showProfitMarginPct: Boolean = false,
+    val showRatePerMin: Boolean = false,
+    val cardMetricOrder: String = "km,hour,min,profit",
     val darkThemeEnabled: Boolean = false,
     val colorBlindMode: String = "normal"
 )

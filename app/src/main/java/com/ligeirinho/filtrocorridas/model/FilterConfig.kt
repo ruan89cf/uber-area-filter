@@ -139,6 +139,11 @@ data class FilterConfig(
     val showRideInfoBannerEnabled: Boolean = true,
     val bannerAutoHideSeconds: Int = 5,
     val showProfitMarginPct: Boolean = false,
+    val showRatePerMin: Boolean = false,
+    val cardMetricOrder: String = CARD_METRIC_ORDER_DEFAULT,
+    val offerSoundsEnabled: Boolean = false,
+    val standaloneTtsSummaryEnabled: Boolean = false,
+    val saveScreenshotFilter: String = SCREENSHOT_FILTER_ALL,
     val colorBlindMode: String = "normal",
     val colorInsideHex: String = "#0A2E1D",
     val colorOutsideHex: String = "#330A0A",
@@ -347,7 +352,50 @@ data class FilterConfig(
             minHourlyRate
         }
 
+    /** Decide se uma oferta com a [decision] informada deve gerar print local quando prints estao ligados. */
+    fun shouldSaveScreenshotForDecision(decision: com.ligeirinho.filtrocorridas.engine.Decision): Boolean {
+        if (!saveRideScreenshotsEnabled) return false
+        return when (normalizeScreenshotFilter(saveScreenshotFilter)) {
+            SCREENSHOT_FILTER_GOOD -> decision == com.ligeirinho.filtrocorridas.engine.Decision.INSIDE_AREA ||
+                decision == com.ligeirinho.filtrocorridas.engine.Decision.INTER_ZONE
+            SCREENSHOT_FILTER_GOOD_WARN -> decision != com.ligeirinho.filtrocorridas.engine.Decision.OUTSIDE_AREA
+            SCREENSHOT_FILTER_BAD -> decision == com.ligeirinho.filtrocorridas.engine.Decision.OUTSIDE_AREA
+            else -> true
+        }
+    }
+
     companion object {
+        const val CARD_METRIC_ORDER_DEFAULT = "km,hour,min,profit"
+        val CARD_METRIC_ORDER_OPTIONS = listOf(
+            "km,hour,min,profit" to "R$/km primeiro",
+            "hour,km,min,profit" to "R$/h primeiro",
+            "min,km,hour,profit" to "R$/min primeiro",
+            "profit,km,hour,min" to "Lucro primeiro"
+        )
+
+        const val SCREENSHOT_FILTER_ALL = "all"
+        const val SCREENSHOT_FILTER_GOOD = "good"
+        const val SCREENSHOT_FILTER_GOOD_WARN = "good_warn"
+        const val SCREENSHOT_FILTER_BAD = "bad"
+        val SCREENSHOT_FILTER_OPTIONS = listOf(
+            SCREENSHOT_FILTER_ALL to "Todas",
+            SCREENSHOT_FILTER_GOOD to "Só boas",
+            SCREENSHOT_FILTER_GOOD_WARN to "Boas e atenção",
+            SCREENSHOT_FILTER_BAD to "Só recusadas"
+        )
+
+        fun normalizeCardMetricOrder(raw: String?): String {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return if (CARD_METRIC_ORDER_OPTIONS.any { it.first == clean }) clean else CARD_METRIC_ORDER_DEFAULT
+        }
+
+        fun normalizeScreenshotFilter(raw: String?): String = when (raw?.trim()?.lowercase()) {
+            SCREENSHOT_FILTER_GOOD -> SCREENSHOT_FILTER_GOOD
+            SCREENSHOT_FILTER_GOOD_WARN -> SCREENSHOT_FILTER_GOOD_WARN
+            SCREENSHOT_FILTER_BAD -> SCREENSHOT_FILTER_BAD
+            else -> SCREENSHOT_FILTER_ALL
+        }
+
         const val AUTO_ACTION_DELAY_MIN_SECONDS = 0
         const val AUTO_ACTION_DELAY_MAX_SECONDS = 7
 

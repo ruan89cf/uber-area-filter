@@ -396,10 +396,87 @@ object OverlayExclusion {
 sealed class PlatformCaptureOutcome {
     data class Success(val observation: PlatformScreenObservation) : PlatformCaptureOutcome()
     data object SkippedSimilar : PlatformCaptureOutcome()
+    data object NoTriggerMatch : PlatformCaptureOutcome()
     data object SecureWindow : PlatformCaptureOutcome()
     data object RateLimited : PlatformCaptureOutcome()
     data class Failed(val reason: String, val errorCode: Int = 0) : PlatformCaptureOutcome()
     data object CancelledOrStale : PlatformCaptureOutcome()
+}
+
+/**
+ * Gatilho opcional por viewIdResourceName antes do takeScreenshot:
+ * - Quando triggerViewIds esta vazio, sempre permite captura (comportamento padrao).
+ * - Quando preenchido, percorre a arvore com limite seguro (<= 120 nos, profundidade <= 10)
+ *   para evitar tirar print enquanto nao ha cartao de oferta na tela.
+ */
+object PlatformTriggerGate {
+    private const val MAX_VISITED_NODES = 120
+    private const val MAX_DEPTH = 10
+
+    fun matchesAnyTrigger(
+        observedViewIds: Collection<String>,
+        configuredTriggers: List<String>
+    ): Boolean {
+        if (configuredTriggers.isEmpty()) return true
+        if (observedViewIds.isEmpty()) return false
+        val wanted = configuredTriggers.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (wanted.isEmpty()) return true
+        return observedViewIds.any { id -> id in wanted }
+    }
+
+    fun windowMatchesTriggers(
+        service: AccessibilityService,
+        windowId: Int,
+        configuredTriggers: List<String>
+    ): Boolean {
+        if (configuredTriggers.isEmpty()) return true
+        val wanted = configuredTriggers.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (wanted.isEmpty()) return true
+
+        val targetWindow = runCatching { service.windows }.getOrNull()
+            ?.firstOrNull { it.id == windowId } ?: return true
+        val root = runCatching { targetWindow.root }.getOrNull() ?: return true
+
+        val queue = ArrayDeque<Pair<android.view.accessibility.AccessibilityNodeInfo, Int>>()
+        queue.add(root to 0)
+        var visited = 0
+        var matched = false
+        try {
+            while (queue.isNotEmpty() && visited < MAX_VISITED_NODES) {
+                val (node, depth) = queue.removeFirst()
+                visited++
+                val viewId = runCatching { node.viewIdResourceName }.getOrNull()
+                if (viewId != null && viewId in wanted) {
+                    matched = true
+                    break
+                }
+                if (depth < MAX_DEPTH) {
+                    val count = runCatching { node.childCount }.getOrDefault(0)
+                    for (i in 0 until count) {
+                        val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                        queue.add(child to (depth + 1))
+                    }
+                }
+                if (node !== root && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                    @Suppress("DEPRECATION")
+                    runCatching { node.recycle() }
+                }
+            }
+        } finally {
+            while (queue.isNotEmpty()) {
+                val (node, _) = queue.removeFirst()
+                if (node !== root && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                    @Suppress("DEPRECATION")
+                    runCatching { node.recycle() }
+                }
+            }
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                @Suppress("DEPRECATION")
+                runCatching { root.recycle() }
+            }
+        }
+        return matched
+    }
 }
 
 /**
@@ -474,6 +551,17 @@ class AndroidPlatformFrameSource(
         isStillValid: () -> Boolean
     ): PlatformCaptureOutcome {
         if (closed.get() || !isStillValid()) return PlatformCaptureOutcome.CancelledOrStale
+
+        // Gatilho opcional por viewIdResourceName: evita consumir takeScreenshot quando nao ha oferta visivel.
+        if (matchedWindow.profile.triggerViewIds.isNotEmpty() &&
+            !PlatformTriggerGate.windowMatchesTriggers(
+                service = service,
+                windowId = matchedWindow.windowId,
+                configuredTriggers = matchedWindow.profile.triggerViewIds
+            )
+        ) {
+            return PlatformCaptureOutcome.NoTriggerMatch
+        }
 
         val shot = takeSoftwareScreenshot(timeoutMs)
         if (!isStillValid()) {

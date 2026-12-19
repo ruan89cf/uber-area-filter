@@ -2781,3 +2781,55 @@ test("telemetria zero-PII (/v1/usage-summary): sanitizacao estrita, 4KB cap, ide
   const ovAfterDel = await call("/admin/api/overview", { usageDate: todayBrt }, true);
   assert.equal(ovAfterDel.body.usageSummary.reportingUsers, us.reportingUsers - 1);
 });
+
+test("regras declarativas remotas (/v1/platform-rules): sanitizacao estrita, sem scripts e sem pacotes Uber/99", async () => {
+  const pub0 = await handler({
+    rawPath: "/v1/platform-rules",
+    requestContext: { http: { method: "GET", path: "/v1/platform-rules" } }
+  });
+  const j0 = JSON.parse(pub0.body);
+  assert.equal(pub0.statusCode, 200);
+  assert.equal(j0.ok, true);
+  assert.equal(j0.version, 1);
+  assert.deepEqual(j0.overrides, {});
+
+  const admSave = await call("/admin/api/platform-rules", {
+    overrides: {
+      IFOOD: {
+        triggerViewIds: ["br.com.ifood.driver.app:id/offer_card", "bad id with spaces"],
+        extraPositiveMarkers: ["Aceitar corrida", "x"],
+        extraNegativeMarkers: ["Extrato semanal"],
+        extraPackages: ["com.ubercab.driver", "br.com.ifood.driver.alt"],
+        script: "return evil()",
+        lua: "print(1)",
+        sadThreshold: 999,
+        forceRefreshMs: 500
+      },
+      UNKNOWN_APP: {
+        triggerViewIds: ["foo:id/bar"]
+      }
+    }
+  }, true);
+  assert.equal(admSave.status, 200);
+  assert.equal(admSave.body.version, 2);
+  const ifood = admSave.body.overrides.IFOOD;
+  assert.deepEqual(ifood.triggerViewIds, ["br.com.ifood.driver.app:id/offer_card"]);
+  assert.deepEqual(ifood.extraPositiveMarkers, ["Aceitar corrida"]);
+  assert.deepEqual(ifood.extraNegativeMarkers, ["Extrato semanal"]);
+  assert.deepEqual(ifood.extraPackages, ["br.com.ifood.driver.alt"]);
+  assert.equal(ifood.script, undefined);
+  assert.equal(ifood.lua, undefined);
+  assert.equal(ifood.sadThreshold, 20.0);
+  assert.equal(ifood.forceRefreshMs, 3000);
+  assert.equal(admSave.body.overrides.UNKNOWN_APP, undefined);
+
+  const pub1 = await handler({
+    rawPath: "/v1/platform-rules",
+    requestContext: { http: { method: "GET", path: "/v1/platform-rules" } }
+  });
+  const j1 = JSON.parse(pub1.body);
+  assert.equal(pub1.statusCode, 200);
+  assert.equal(j1.version, 2);
+  assert.deepEqual(j1.overrides.IFOOD.triggerViewIds, ["br.com.ifood.driver.app:id/offer_card"]);
+});
+
