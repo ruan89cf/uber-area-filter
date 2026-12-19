@@ -178,6 +178,7 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
     "playImplementation"("com.android.billingclient:billing-ktx:9.1.0")
     "playImplementation"("com.android.installreferrer:installreferrer:2.2")
+    "playImplementation"("com.google.android.play:app-update-ktx:2.1.0")
     // Notificacoes push oficiais (FCM) e conversoes (Firebase Analytics / Google Ads)
     implementation(platform("com.google.firebase:firebase-bom:33.10.0"))
     implementation("com.google.firebase:firebase-messaging")

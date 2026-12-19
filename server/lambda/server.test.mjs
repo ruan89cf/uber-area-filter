@@ -2521,3 +2521,263 @@ test("ai_parse (/v1/ai-parse e /admin/api/ai-parse): timeout alinhado em 1900 ms
     else process.env.BEDROCK_FALLBACK = savedBedrockFallback;
   }
 });
+
+test("atualizacao obrigatoria por canal: APK sideload obrigatorio NUNCA trava Google Play", async () => {
+  const { versionGate } = await import("./index.mjs");
+  const { store } = await import("./store.mjs");
+
+  const versions = [
+    { versionCode: 78, versionName: "3.56", active: true, uploaded: true, mandatory: true, notes: "APK urgente sideload", s3Key: "apks/78.apk", sha256: "aa".repeat(32), size: 123456 }
+  ];
+
+  // 1) Pure versionGate: Play NAO e travado por APK sideload obrigatorio
+  const playGate = versionGate(77, {}, versions, () => "https://s3/78.apk", "play");
+  assert.equal(playGate.mustUpdate, false);
+  assert.equal(playGate.hasUpdate, false);
+  assert.equal(playGate.apk, false);
+  assert.equal(playGate.sha256, "");
+  assert.equal(playGate.size, 0);
+  assert.equal(playGate.updateUrl, "https://play.google.com/store/apps/details?id=com.ligeirinho.filtrocorridas");
+  assert.equal(playGate.channel, "play");
+
+  // 2) Sideload e legado (canal omitido) continuam travados pelo APK obrigatorio
+  const sideGate = versionGate(77, {}, versions, () => "https://s3/78.apk", "sideload");
+  assert.equal(sideGate.mustUpdate, true);
+  assert.equal(sideGate.hasUpdate, true);
+  assert.equal(sideGate.apk, true);
+  assert.equal(sideGate.updateUrl, "https://s3/78.apk");
+  assert.equal(sideGate.channel, "sideload");
+
+  const legacyGate = versionGate(77, {}, versions, () => "https://s3/78.apk");
+  assert.equal(legacyGate.mustUpdate, true);
+  assert.equal(legacyGate.apk, true);
+
+  // 3) minVersionCodePlay e minVersionCodeSideload independentes
+  const cfgSplit = {
+    minVersionCodeSideload: 78,
+    minVersionCodePlay: 76,
+    latestVersionCodePlay: 77,
+    playUpdateUrl: "https://play.google.com/store/apps/details?id=com.ligeirinho.filtrocorridas&hl=pt_BR",
+    message: "Atualize na loja"
+  };
+  const play77 = versionGate(77, cfgSplit, versions, () => "https://s3/78.apk", "play");
+  assert.equal(play77.mustUpdate, false);
+  assert.equal(play77.hasUpdate, false);
+  assert.equal(play77.apk, false);
+  assert.equal(play77.updateUrl, cfgSplit.playUpdateUrl);
+
+  const play75 = versionGate(75, cfgSplit, versions, () => "https://s3/78.apk", "play");
+  assert.equal(play75.mustUpdate, true);
+  assert.equal(play75.hasUpdate, true);
+  assert.equal(play75.apk, false);
+  assert.equal(play75.minVersionCode, 76);
+  assert.equal(play75.latestVersionCode, 77);
+
+  // 4) Integracao HTTP: /v1/auth, /v1/license, /v1/status, /v1/app-config, /admin/api/app-config e /admin HTML
+  await store.putVersion(versions[0]);
+  try {
+    await call("/admin/api/app-config", { minVersionCode: 0, minVersionCodeSideload: 78, minVersionCodePlay: 0, latestVersionCodePlay: 77 }, true);
+
+    const playLogin = await call("/admin/api/test-login", { email: "play-ch@x.com", deviceId: "cel-PLAY-CH", appVersion: 77, channel: "play" }, true);
+    assert.equal(playLogin.status, 200);
+    assert.equal(playLogin.body.update.mustUpdate, false);
+    assert.equal(playLogin.body.update.apk, false);
+    assert.ok(playLogin.body.license, "Usuario Play v77 NAO pode perder licenca por APK sideload obrigatorio v78");
+
+    // Chamada seguinte em /v1/status sem repetir channel usa user.lastChannel salvo ("play")
+    const playStatus = await call("/v1/status", { session: playLogin.body.session, appVersion: 77 });
+    assert.equal(playStatus.status, 200);
+    assert.equal(playStatus.body.update.mustUpdate, false);
+    assert.equal(playStatus.body.update.channel, "play");
+    assert.ok(playStatus.body.license);
+
+    const sideLogin = await call("/admin/api/test-login", { email: "side-ch@x.com", deviceId: "cel-SIDE-CH", appVersion: 77, channel: "sideload" }, true);
+    assert.equal(sideLogin.status, 200);
+    assert.equal(sideLogin.body.update.mustUpdate, true);
+    assert.equal(sideLogin.body.update.apk, true);
+    assert.equal(sideLogin.body.license, null);
+
+    // /v1/app-config respeita query ?channel=play vs ?channel=sideload
+    const pubPlay = await call("/v1/app-config?v=77&channel=play", null, false, "GET");
+    assert.equal(pubPlay.status, 200);
+    assert.equal(pubPlay.body.update.mustUpdate, false);
+    assert.equal(pubPlay.body.update.apk, false);
+
+    const pubSide = await call("/v1/app-config?v=77&channel=sideload", null, false, "GET");
+    assert.equal(pubSide.status, 200);
+    assert.equal(pubSide.body.update.mustUpdate, true);
+
+    // Aumentar minVersionCodePlay para 78 trava Play v77 e mantem apk=false + URL Play Store
+    const cfgRes = await call("/admin/api/app-config", { minVersionCodePlay: 78, latestVersionCodePlay: 78 }, true);
+    assert.equal(cfgRes.status, 200);
+    assert.equal(cfgRes.body.appConfig.minVersionCodePlay, 78);
+    assert.equal(cfgRes.body.appConfig.minVersionCodeSideload, 78);
+
+    const playLocked = await call("/v1/license", { session: playLogin.body.session, appVersion: 77, channel: "play" });
+    assert.equal(playLocked.status, 200);
+    assert.equal(playLocked.body.update.mustUpdate, true);
+    assert.equal(playLocked.body.update.apk, false);
+    assert.match(playLocked.body.update.updateUrl, /^https:\/\/play\.google\.com\//);
+    assert.equal(playLocked.body.license, null);
+
+    // Verifica que /admin HTML contem controles de canal + painel de uso/BETA e JS sintaticamente valido
+    const adminRes = await call("/admin", null, false, "GET");
+    assert.equal(adminRes.status, 200);
+    assert.ok(adminRes.body.includes('id="cfgMinPlay"'));
+    assert.ok(adminRes.body.includes('id="cfgMinSideload"'));
+    assert.ok(adminRes.body.includes('id="usageKpis"'));
+    assert.ok(adminRes.body.includes('id="betaReadinessBody"'));
+    const scriptMatch = adminRes.body.match(/<script>([\s\S]+?)<\/script>/);
+    assert.ok(scriptMatch, "admin.html deve ter bloco <script>");
+    // Compila o JS do painel sem executar (garante zero erro de sintaxe)
+    new Function(scriptMatch[1]);
+  } finally {
+    await store.delVersion(78);
+    await call("/admin/api/app-config", {}, true);
+  }
+});
+
+test("telemetria zero-PII (/v1/usage-summary): sanitizacao estrita, 4KB cap, idempotencia, zonas OFF e prontidao BETA no admin", async () => {
+  const { sanitizeUsageSummary } = await import("./index.mjs");
+  const todayBrt = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+
+  // 1) Sem sessao -> 401
+  const unauth = await call("/v1/usage-summary", { date: todayBrt, vehicle: "moto", zonesEnabled: false });
+  assert.equal(unauth.status, 401);
+
+  const u1 = await call("/admin/api/test-login", { email: "tel1@x.com", deviceId: "cel-TEL1", appVersion: 78, channel: "play" }, true);
+  const u2 = await call("/admin/api/test-login", { email: "tel2@x.com", deviceId: "cel-TEL2", appVersion: 78, channel: "sideload" }, true);
+
+  // 2) Payload > 4 KB -> 413 PAYLOAD_TOO_LARGE
+  const huge = await call("/v1/usage-summary", {
+    session: u1.body.session,
+    date: todayBrt,
+    junk: "x".repeat(4200)
+  });
+  assert.equal(huge.status, 413);
+  assert.equal(huge.body.code, "PAYLOAD_TOO_LARGE");
+
+  // 3) Data invalida -> 400 BAD_DATE
+  const badDate = await call("/v1/usage-summary", {
+    session: u1.body.session,
+    date: "2026-99-99"
+  });
+  assert.equal(badDate.status, 400);
+  assert.equal(badDate.body.code, "BAD_DATE");
+
+  // 4) Sanitizacao estrita descarta qualquer PII, endereco, coordenada ou plataforma fora da allowlist
+  const dirtyPayload = {
+    session: u1.body.session,
+    date: todayBrt,
+    channel: "play",
+    appVersion: 78,
+    vehicle: "moto",
+    zonesEnabled: false,
+    onlineMinutes: 9999, // clamped para 1440
+    reason: "first_accept",
+    address: "Rua Secreta 123, Copacabana",
+    lat: -22.9711,
+    lng: -43.1822,
+    rawText: "Passageiro Joao Silva",
+    platforms: {
+      uber: { offersSeen: 10, offersAcceptedAuto: 1, offersAcceptedManual: 2, offersRejected: 7, ocrP50Ms: 120, ocrP95Ms: 80, secretNote: "nao guardar" },
+      ifood_beta: { offersSeen: 5, offersAcceptedAuto: 0, offersAcceptedManual: 0, offersRejected: 0, betaParseOk: 4, betaParseIncomplete: 1, betaParseErrors: 0, ocrP50Ms: 180, ocrP95Ms: 340 },
+      "Rua das Flores 99": { offersSeen: 99 }
+    }
+  };
+  const s = sanitizeUsageSummary(dirtyPayload);
+  assert.ok(!s.err);
+  const serialized = JSON.stringify(s.data);
+  assert.ok(!serialized.includes("Rua Secreta"));
+  assert.ok(!serialized.includes("Copacabana"));
+  assert.ok(!serialized.includes("Joao Silva"));
+  assert.ok(!serialized.includes("Rua das Flores"));
+  assert.ok(!serialized.includes("secretNote"));
+  assert.ok(!serialized.includes("-22.9711"));
+  assert.equal(s.data.onlineMinutes, 1440);
+  assert.equal(s.data.platforms.uber.ocrP95Ms, 120, "ocrP95Ms deve ser >= ocrP50Ms");
+
+  // 5) Envio real + idempotencia (reenvio identico nao dobra; flush maior avanca para max)
+  const r1 = await call("/v1/usage-summary", { ...dirtyPayload, onlineMinutes: 45 });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.body.ok, true);
+  assert.equal(r1.body.usage.totalOffersAccepted, 3);
+  assert.equal(r1.body.usage.zonesEnabled, false);
+  assert.ok(!JSON.stringify(r1.body).includes("Rua Secreta"));
+
+  // Reenvio duplicado -> exatamente os mesmos contadores
+  const r1Dup = await call("/v1/usage-summary", { ...dirtyPayload, onlineMinutes: 45 });
+  assert.equal(r1Dup.status, 200);
+  assert.equal(r1Dup.body.usage.totalOffersAccepted, 3);
+  assert.equal(r1Dup.body.usage.platforms.uber.offersSeen, 10);
+
+  // Flush posterior com contadores maiores -> atualiza para max
+  const r1Next = await call("/v1/usage-summary", {
+    session: u1.body.session,
+    date: todayBrt,
+    channel: "play",
+    appVersion: 78,
+    vehicle: "moto",
+    zonesEnabled: false,
+    onlineMinutes: 90,
+    reason: "periodic",
+    platforms: {
+      uber: { offersSeen: 18, offersAcceptedAuto: 2, offersAcceptedManual: 3, offersRejected: 13 },
+      ifood_beta: { betaParseOk: 8, betaParseIncomplete: 1, betaParseErrors: 1, ocrP50Ms: 170, ocrP95Ms: 310 }
+    }
+  });
+  assert.equal(r1Next.status, 200);
+  assert.equal(r1Next.body.usage.totalOffersAccepted, 5);
+  assert.equal(r1Next.body.usage.onlineMinutes, 90);
+  assert.equal(r1Next.body.usage.platforms.ifood_beta.betaParseOk, 8);
+
+  // Segundo motorista (carro, zonas ligadas, indrive_beta)
+  const r2 = await call("/v1/usage-summary", {
+    session: u2.body.session,
+    date: todayBrt,
+    channel: "sideload",
+    appVersion: 78,
+    vehicle: "carro",
+    zonesEnabled: true,
+    onlineMinutes: 60,
+    reason: "shift_end",
+    platforms: {
+      "99": { offersSeen: 12, offersAcceptedAuto: 0, offersAcceptedManual: 4, offersRejected: 8 },
+      indrive_beta: { betaParseOk: 9, betaParseIncomplete: 0, betaParseErrors: 1, ocrP50Ms: 210, ocrP95Ms: 420 }
+    }
+  });
+  assert.equal(r2.status, 200);
+
+  // 6) Admin overview expoe uso agregado (ativos com zonas OFF, aceitas, prontidao BETA) e ficha do usuario
+  const ov = await call("/admin/api/overview", { usageDate: todayBrt }, true);
+  assert.equal(ov.status, 200);
+  const us = ov.body.usageSummary;
+  assert.ok(us);
+  assert.equal(us.date, todayBrt);
+  assert.ok(us.reportingUsers >= 2);
+  assert.ok(us.activeUsersZonesDisabled >= 1);
+  assert.ok(us.activeAcceptingZonesDisabled >= 1);
+  assert.ok(us.totalOffersAccepted >= 9);
+  const ifood = us.betaReadiness.find((b) => b.platform === "ifood_beta");
+  const indrive = us.betaReadiness.find((b) => b.platform === "indrive_beta");
+  assert.ok(ifood);
+  assert.equal(ifood.parseOk, 8);
+  assert.equal(ifood.parseIncomplete, 1);
+  assert.equal(ifood.parseErrors, 1);
+  assert.equal(ifood.okRatePct, 80);
+  assert.ok(indrive);
+  assert.equal(indrive.parseOk, 9);
+  assert.equal(indrive.parseErrors, 1);
+  assert.equal(indrive.okRatePct, 90);
+
+  const u1Row = ov.body.users.find((x) => x.email === "tel1@x.com");
+  assert.ok(u1Row.lastUsageAt > 0);
+  assert.equal(u1Row.lastUsageSummary.zonesEnabled, false);
+  assert.equal(u1Row.lastUsageSummary.totalOffersAccepted, 5);
+
+  // 7) Exclusao de conta LGPD remove resumo de uso do usuario
+  const del = await call("/v1/account/delete", { session: u1.body.session });
+  assert.equal(del.status, 200);
+  const ovAfterDel = await call("/admin/api/overview", { usageDate: todayBrt }, true);
+  assert.equal(ovAfterDel.body.usageSummary.reportingUsers, us.reportingUsers - 1);
+});

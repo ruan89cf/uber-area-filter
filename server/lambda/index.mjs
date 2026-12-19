@@ -101,16 +101,49 @@ export function trialDecision(user, device) {
   return { grant: true };
 }
 
+const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.ligeirinho.filtrocorridas";
+
+export function normalizeChannel(raw, fallback = "") {
+  const c = String(raw || "").trim().toLowerCase();
+  if (c === "play" || c === "sideload") return c;
+  const f = String(fallback || "").trim().toLowerCase();
+  if (f === "play" || f === "sideload") return f;
+  return "";
+}
+
 /**
- * Atualizacao: versoes enviadas pelo painel (lista) + valores antigos (minima/mais nova).
- * Obrigatoria = existe versao ativa marcada "obrigatoria" acima da instalada.
+ * Atualizacao por canal (sideload vs Google Play):
+ * - sideload / legado: considera versoes APK ativas marcadas "obrigatoria" + minVersionCodeSideload / minVersionCode.
+ * - play: NUNCA e travado por APK sideload obrigatorio; usa apenas minVersionCodePlay (ou fallback legado minVersionCode)
+ *   e aponta sempre para a Google Play (apk=false).
  */
-export function versionGate(appVersion, cfg, versions = [], downloadUrl = (v) => "") {
+export function versionGate(appVersion, cfg, versions = [], downloadUrl = (v) => "", channel = "") {
   const v = Number(appVersion) || 0;
+  const ch = normalizeChannel(channel);
   const live = versions.filter((x) => x.active && x.uploaded).sort((a, b) => b.versionCode - a.versionCode);
   const newest = live[0];
-  const min = Math.max(Number(cfg?.minVersionCode) || 0, ...live.filter((x) => x.mandatory).map((x) => x.versionCode));
-  const latest = Math.max(Number(cfg?.latestVersionCode) || 0, newest?.versionCode || 0);
+  if (ch === "play") {
+    const min = Number(cfg?.minVersionCodePlay) || Number(cfg?.minVersionCode) || 0;
+    const latest = Math.max(Number(cfg?.latestVersionCodePlay) || Number(cfg?.latestVersionCode) || 0, min);
+    return {
+      mustUpdate: min > 0 && v < min,
+      hasUpdate: latest > 0 && v < latest,
+      minVersionCode: min,
+      latestVersionCode: latest,
+      latestVersionName: cfg?.latestVersionNamePlay || (newest && newest.versionCode === latest ? newest.versionName || "" : ""),
+      updateUrl: cfg?.playUpdateUrl || PLAY_STORE_URL,
+      apk: false,
+      sha256: "",
+      size: 0,
+      message: cfg?.message || "",
+      channel: "play"
+    };
+  }
+  const min = Math.max(
+    Number(cfg?.minVersionCodeSideload) || Number(cfg?.minVersionCode) || 0,
+    ...live.filter((x) => x.mandatory).map((x) => x.versionCode)
+  );
+  const latest = Math.max(Number(cfg?.latestVersionCode) || 0, newest?.versionCode || 0, min);
   const useApk = newest && newest.versionCode === latest && v < latest;
   return {
     mustUpdate: min > 0 && v < min,
@@ -122,7 +155,8 @@ export function versionGate(appVersion, cfg, versions = [], downloadUrl = (v) =>
     apk: !!useApk,
     sha256: useApk ? newest.sha256 || "" : "",
     size: useApk ? newest.size || 0 : 0,
-    message: (useApk ? newest.notes : "") || cfg?.message || ""
+    message: (useApk ? newest.notes : "") || cfg?.message || "",
+    channel: "sideload"
   };
 }
 
@@ -634,13 +668,14 @@ export function planLimits(cfg, plan) {
 
 const apkUrl = (v, expires = 6 * 3600) => (v?.s3Key ? presign("GET", v.s3Key, expires, new Date(), process.env, `ligeirinho-${v.versionName || v.versionCode}.apk`) : "");
 
-async function updateInfo(appVersion) {
+async function updateInfo(appVersion, channel = "") {
   const [cfg, versions] = await Promise.all([store.getAppConfig(), store.listVersions()]);
-  return { cfg, gate: versionGate(appVersion, cfg, versions, apkUrl) };
+  return { cfg, gate: versionGate(appVersion, cfg, versions, apkUrl, channel) };
 }
 
-async function statusPayload(user, did, appVersion, priv) {
-  const { cfg, gate } = await updateInfo(appVersion);
+async function statusPayload(user, did, appVersion, priv, channel = "") {
+  const ch = normalizeChannel(channel, user?.lastChannel || user?.lastDist);
+  const { cfg, gate } = await updateInfo(appVersion, ch);
   const st = computeStatus(user);
   const admin = adminEmails().includes(String(user.email || "").toLowerCase());
   // Modo manutencao: o filtro para para todo mundo (menos o dono) ate desligar no painel
@@ -1016,7 +1051,11 @@ export async function finishLogin(g, did, body, now = Date.now()) {
   user = user || { sub, createdAt: now, trialUsed: false };
   user.email = g.email;
   user.canonicalEmail = canonicalEmail(g.email);
-  if (body?.dist === "play" || body?.dist === "sideload") user.lastDist = body.dist;
+  const reqChannel = normalizeChannel(body?.channel || body?.dist, user.lastChannel || user.lastDist);
+  if (reqChannel) {
+    user.lastDist = reqChannel;
+    user.lastChannel = reqChannel;
+  }
   if (g.name && !user.firstName) {
     const parts = cleanName(g.name).split(" ");
     user.firstName = parts.shift() || "";
@@ -1086,7 +1125,7 @@ export async function finishLogin(g, did, body, now = Date.now()) {
   await store.log(sub, isNew ? "conta criada" : "login", { did, via: g.via || "", trial: trial.grant ? `${grantedDays} dias` : trial.why });
   const session = await signTokenAsync({ typ: "ses", sub, did, sv: user.sessionVersion || 0, iat: now, exp: now + SESSION_TTL }, priv);
   return json(200, {
-    ...(await statusPayload(user, did, body?.appVersion, priv)), session,
+    ...(await statusPayload(user, did, body?.appVersion, priv, reqChannel)), session,
     trialGranted: trial.grant, trialDays: trial.grant ? grantedDays : 0, trialNote: trial.grant ? "" : trial.why
   });
 }
@@ -1201,10 +1240,11 @@ async function routeRegister(body, event) {
       return fail(409, "EMAIL_EXISTS", "Já existe uma conta com este e-mail. Entre com sua senha, com o Google ou use \"Esqueci a senha\".");
     }
   }
+  const regCh = normalizeChannel(body?.channel || body?.dist);
   Object.assign(user, v.profile, {
     email, canonicalEmail: canon, pending: mustVerify, emailVerified: false, deleted: false, selfDeleted: false, blocked: false, blockReason: "",
     passwordHash: hashPassword(pw),
-    ...(body?.dist === "play" || body?.dist === "sideload" ? { lastDist: body.dist } : {})
+    ...(regCh ? { lastDist: regCh, lastChannel: regCh } : {})
   });
   const did = cleanId(body?.deviceId);
   if (body?.refCode && !user.referredBy && !user.firstPaidAt) {
@@ -1334,9 +1374,10 @@ async function routeProfile(body) {
   if (r.err) return r.err;
   const v = validateProfile(body);
   if (v.error) return fail(400, "BAD_PROFILE", v.error);
-  const user = { ...r.user, ...v.profile };
+  const ch = normalizeChannel(body?.channel || body?.dist, r.user.lastChannel || r.user.lastDist);
+  const user = { ...r.user, ...v.profile, ...(ch ? { lastChannel: ch, lastDist: ch } : {}) };
   await store.putUser(user);
-  return json(200, await statusPayload(user, r.s.did, body?.appVersion, priv));
+  return json(200, await statusPayload(user, r.s.did, body?.appVersion, priv, ch));
 }
 
 /** Autoexclusao de conta pelo proprio motorista (exigencia Play Store / LGPD). */
@@ -1388,11 +1429,16 @@ async function routeDeleteOwnAccount(body, now = Date.now()) {
     adminNote: "",
     notice: null,
     commands: [],
+    lastUsageAt: undefined,
+    lastUsageSummary: undefined,
     trialUsed: true,
     sessionVersion: (r.user.sessionVersion || 0) + 1
   };
   await store.putUser(u);
   await store.deletePushTokensForUser(u.sub).catch(() => 0);
+  const delDates = new Set([new Date(now - 3 * 3_600_000).toISOString().slice(0, 10)]);
+  if (r.user.lastUsageSummary?.date) delDates.add(String(r.user.lastUsageSummary.date));
+  await Promise.all([...delDates].map((d) => store.deleteUsageDay(d, u.sub).catch(() => {})));
   if (r.user.email) {
     await store.delCode(r.user.email, "verify").catch(() => {});
     await store.delCode(r.user.email, "reset").catch(() => {});
@@ -1431,9 +1477,15 @@ async function routeLicense(body) {
   const { priv, pub } = keys();
   const r = await sessionFrom(body, pub);
   if (r.err) return r.err;
-  const user = { ...r.user, lastSeenAt: Date.now(), lastAppVersion: Number(body?.appVersion) || r.user.lastAppVersion || 0 };
+  const ch = normalizeChannel(body?.channel || body?.dist, r.user.lastChannel || r.user.lastDist);
+  const user = {
+    ...r.user,
+    lastSeenAt: Date.now(),
+    lastAppVersion: Number(body?.appVersion) || r.user.lastAppVersion || 0,
+    ...(ch ? { lastChannel: ch, lastDist: ch } : {})
+  };
   await store.putUser(user);
-  return json(200, await statusPayload(user, r.s.did, body?.appVersion, priv));
+  return json(200, await statusPayload(user, r.s.did, body?.appVersion, priv, ch));
 }
 
 async function redeemCouponForUser(user, rawCode, event, now = Date.now(), did = "") {
@@ -1505,7 +1557,8 @@ async function routeRedeem(body, event, now = Date.now()) {
   if (r.err) return r.err;
   const res = await redeemCouponForUser(r.user, body?.code, event, now, r.s.did);
   if (res.err) return res.err;
-  return json(200, { ...(await statusPayload(res.user, r.s.did, body?.appVersion, priv)), couponMessage: res.couponMessage });
+  const ch = normalizeChannel(body?.channel || body?.dist, res.user.lastChannel || res.user.lastDist);
+  return json(200, { ...(await statusPayload(res.user, r.s.did, body?.appVersion, priv, ch)), couponMessage: res.couponMessage });
 }
 
 async function validateDiscountCoupon(user, device, productId, rawCode, cfg, now = Date.now()) {
@@ -1671,7 +1724,8 @@ async function routeBilling(body, now = Date.now()) {
   await store.log(r.user.sub, "assinatura", {
     state: sub.subscriptionState, productId, expiry, latestOrderId, offerId, obfuscatedExternalAccountId
   });
-  return json(200, await statusPayload(user, r.s.did, body?.appVersion, priv));
+  const ch = normalizeChannel(body?.channel || body?.dist, user.lastChannel || user.lastDist || "play");
+  return json(200, await statusPayload(user, r.s.did, body?.appVersion, priv, ch));
 }
 
 /** Webhook RTDN (Google Play Pub/Sub): atualiza renovacoes, cancelamentos e estornos em tempo real. */
@@ -2204,8 +2258,9 @@ async function routeMpStatus(body, now = Date.now()) {
   if (r.err) return r.err;
   const res = await reconcileMpOrderForUser(r.user, body?.orderId, now);
   if (res.err) return res.err;
+  const ch = normalizeChannel(body?.channel || body?.dist, res.freshUser.lastChannel || res.freshUser.lastDist);
   return json(200, {
-    ...(await statusPayload(res.freshUser, r.s.did, body?.appVersion, priv)),
+    ...(await statusPayload(res.freshUser, r.s.did, body?.appVersion, priv, ch)),
     orderId: res.order.id,
     orderStatus: res.orderStatus
   });
@@ -2706,7 +2761,8 @@ async function routeAdminInner(path, body, who = "admin", method = "POST", opts 
       const flavorCounts = {};
       rows.forEach((u) => {
         if (u.lastAppVersion) versions[u.lastAppVersion] = (versions[u.lastAppVersion] || 0) + 1;
-        const fl = u.lastDist ? String(u.lastDist).toLowerCase() : "desconhecido";
+        const chVal = u.lastChannel || u.lastDist;
+        const fl = chVal ? String(chVal).toLowerCase() : "desconhecido";
         flavorCounts[fl] = (flavorCounts[fl] || 0) + 1;
       });
       const totalUsers = rows.length;
@@ -2744,7 +2800,13 @@ async function routeAdminInner(path, body, who = "admin", method = "POST", opts 
       // MRR real: somente assinantes pagos (exclui vitalicio, cupom, cortesia, teste)
       const paying = rows.filter((u) => u.status === "active" && u.plan && !["vitalicio", "cupom", "cortesia", "teste"].includes(u.plan));
       const today = dayKey(now);
-      const traffic = (await store.listQuotas(today)).map((q) => ({ sub: q.sub, n: q.n, email: rows.find((u) => u.sub === q.sub)?.email || q.sub }));
+      const usageDate = (typeof body?.usageDate === "string" && isValidUsageDate(body.usageDate)) ? body.usageDate : today;
+      const [rawTraffic, usageRecords] = await Promise.all([
+        store.listQuotas(today),
+        store.listUsageForDay(usageDate)
+      ]);
+      const traffic = rawTraffic.map((q) => ({ sub: q.sub, n: q.n, email: rows.find((u) => u.sub === q.sub)?.email || q.sub }));
+      const usageSummary = aggregateUsageSummary(usageRecords, rows, usageDate, now);
       const trialsEndedOrConverted = rows.filter((u) => u.trialUsed).length;
       const conversionRate = trialsEndedOrConverted > 0 ? Math.round((paying.length / trialsEndedOrConverted) * 1000) / 10 : 0;
       const recentInstalls = [...rows]
@@ -2757,7 +2819,8 @@ async function routeAdminInner(path, body, who = "admin", method = "POST", opts 
           status: u.status,
           plan: u.plan || null,
           appVersion: u.lastAppVersion || null,
-          dist: u.lastDist || null,
+          dist: u.lastChannel || u.lastDist || null,
+          channel: u.lastChannel || u.lastDist || null,
           createdAt: u.createdAt || null,
           lastSeenAt: u.lastSeenAt || null,
           trialDaysLeft: u.status === "trial" && u.until ? Math.max(0, Math.ceil((u.until - now) / DAY)) : null,
@@ -2808,6 +2871,7 @@ async function routeAdminInner(path, body, who = "admin", method = "POST", opts 
           deviceModels,
           recentInstalls
         },
+        usageSummary,
         users: sortedUsers.slice(0, userCap),
         usersTruncated: sortedUsers.length > userCap,
         devices: devices.slice(0, devCap),
@@ -3400,9 +3464,28 @@ async function routeAdminInner(path, body, who = "admin", method = "POST", opts 
     }
     case "/admin/api/app-config": {
       const cfg = { ...(await store.getAppConfig()) };
-      if (!Object.keys(body).length) Object.assign(cfg, { minVersionCode: 0, latestVersionCode: 0, updateUrl: "", message: "" });
-      for (const k of ["minVersionCode", "latestVersionCode"]) if (k in body) cfg[k] = Number(body[k]) || 0;
-      for (const k of ["updateUrl", "message"]) if (k in body) cfg[k] = String(body[k] || "");
+      if (!Object.keys(body).length) {
+        Object.assign(cfg, {
+          minVersionCode: 0,
+          minVersionCodeSideload: 0,
+          minVersionCodePlay: 0,
+          latestVersionCode: 0,
+          latestVersionCodePlay: 0,
+          latestVersionNamePlay: "",
+          updateUrl: "",
+          playUpdateUrl: "",
+          message: ""
+        });
+      }
+      for (const k of ["minVersionCode", "minVersionCodeSideload", "minVersionCodePlay", "latestVersionCode", "latestVersionCodePlay"]) {
+        if (k in body) cfg[k] = Math.max(0, Math.floor(Number(body[k]) || 0));
+      }
+      for (const k of ["updateUrl", "playUpdateUrl", "latestVersionNamePlay", "message"]) {
+        if (k in body) {
+          if (k === "playUpdateUrl") cfg[k] = cleanSafeUrl(body[k]);
+          else cfg[k] = String(body[k] || "").slice(0, 500);
+        }
+      }
       cfg.updatedAt = now;
       await store.putAppConfig(cfg);
       return json(200, { ok: true, appConfig: cfg });
@@ -3646,7 +3729,8 @@ async function routeCommandDone(body) {
   const user = { ...r.user, commands: (r.user.commands || []).filter((c) => c.id !== id) };
   await store.putUser(user);
   await store.log(user.sub, "comando feito", { id, result: String(body?.result || "").slice(0, 200) });
-  return json(200, await statusPayload(user, r.s.did, body?.appVersion, priv));
+  const ch = normalizeChannel(body?.channel || body?.dist, user.lastChannel || user.lastDist);
+  return json(200, await statusPayload(user, r.s.did, body?.appVersion, priv, ch));
 }
 
 async function routeAdminFromApp(body, now = Date.now()) {
@@ -4316,11 +4400,16 @@ async function routeWebDeleteAccount(body, event, now = Date.now()) {
     adminNote: "",
     notice: null,
     commands: [],
+    lastUsageAt: undefined,
+    lastUsageSummary: undefined,
     trialUsed: true,
     sessionVersion: (r.user.sessionVersion || 0) + 1
   };
   await store.putUser(u);
   await store.deletePushTokensForUser(u.sub).catch(() => 0);
+  const delDates = new Set([new Date(now - 3 * 3_600_000).toISOString().slice(0, 10)]);
+  if (r.user.lastUsageSummary?.date) delDates.add(String(r.user.lastUsageSummary.date));
+  await Promise.all([...delDates].map((d) => store.deleteUsageDay(d, u.sub).catch(() => {})));
   if (r.user.email) {
     await store.delCode(r.user.email, "verify").catch(() => {});
     await store.delCode(r.user.email, "reset").catch(() => {});
@@ -4560,8 +4649,9 @@ async function routeReferralClaimCode(body, event, now = Date.now()) {
   if (r.err) return r.err;
   const res = await claimReferralCodeForUser(r.user, r.s.did, body, event, now);
   if (res.err) return res.err;
+  const ch = normalizeChannel(body?.channel || body?.dist, res.user.lastChannel || res.user.lastDist);
   return json(200, {
-    ...(await statusPayload(res.user, r.s.did, body?.appVersion, priv)),
+    ...(await statusPayload(res.user, r.s.did, body?.appVersion, priv, ch)),
     referredByCode: res.code,
     bonusDaysGranted: res.bonusDaysGranted
   });
@@ -4573,8 +4663,9 @@ async function routeReferralClaimDays(body, now = Date.now()) {
   if (r.err) return r.err;
   const res = await claimReferralDaysForUser(r.user, body, now);
   if (res.err) return res.err;
+  const ch = normalizeChannel(body?.channel || body?.dist, res.user.lastChannel || res.user.lastDist);
   return json(200, {
-    ...(await statusPayload(res.user, r.s.did, body?.appVersion, priv)),
+    ...(await statusPayload(res.user, r.s.did, body?.appVersion, priv, ch)),
     option: res.option,
     deferredViaPlay: res.deferredViaPlay,
     wallet: res.wallet
@@ -4637,7 +4728,7 @@ async function routePushRegister(body, now = Date.now()) {
   if (fcmToken.length < 20 || fcmToken.length > 4096 || /[\s\r\n]/.test(fcmToken)) {
     return fail(400, "BAD_FCM_TOKEN", "Token de notificação inválido");
   }
-  const dist = body?.dist === "play" ? "play" : (body?.dist === "sideload" ? "sideload" : (r.user.lastDist === "play" ? "play" : "sideload"));
+  const dist = normalizeChannel(body?.channel || body?.dist, r.user.lastChannel || r.user.lastDist) || "sideload";
   const appVersion = Number(body?.appVersion) || r.user.lastAppVersion || 0;
   const st = computeStatus(r.user, now);
   await store.putPushToken({
@@ -4668,6 +4759,345 @@ async function routeLogout(body) {
   await store.deletePushToken(r.user.sub, r.s.did).catch(() => {});
   await store.log(r.user.sub, "logout", { did: r.s.did });
   return json(200, { ok: true });
+}
+
+// ---------------------------------------------------------------- telemetria agregada de uso e prontidao BETA (zero PII)
+export const USAGE_MAX_BYTES = 4096;
+export const USAGE_ALLOWED_PLATFORMS = new Set([
+  "uber",
+  "99",
+  "ifood_beta",
+  "indrive_beta",
+  "keeta_beta",
+  "urbano_norte_beta",
+  "lady_driver_beta",
+  "machine_wl_beta",
+  "fabrica704_wl_beta"
+]);
+export const USAGE_ALLOWED_REASONS = new Set(["first_accept", "periodic", "shift_end"]);
+
+function isValidUsageDate(raw) {
+  if (typeof raw !== "string") return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (y < 2024 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+function clampUsageInt(v, max) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(max, Math.floor(n));
+}
+
+function computeUsageRollups(platforms) {
+  let totalOffersSeen = 0;
+  let totalOffersAcceptedAuto = 0;
+  let totalOffersAcceptedManual = 0;
+  let totalOffersRejected = 0;
+  let betaParseOk = 0;
+  let betaParseIncomplete = 0;
+  let betaParseErrors = 0;
+  for (const [k, p] of Object.entries(platforms || {})) {
+    totalOffersSeen += clampUsageInt(p?.offersSeen, 50_000);
+    totalOffersAcceptedAuto += clampUsageInt(p?.offersAcceptedAuto, 20_000);
+    totalOffersAcceptedManual += clampUsageInt(p?.offersAcceptedManual, 20_000);
+    totalOffersRejected += clampUsageInt(p?.offersRejected, 50_000);
+    if (k.endsWith("_beta")) {
+      betaParseOk += clampUsageInt(p?.betaParseOk, 50_000);
+      betaParseIncomplete += clampUsageInt(p?.betaParseIncomplete, 50_000);
+      betaParseErrors += clampUsageInt(p?.betaParseErrors, 50_000);
+    }
+  }
+  return {
+    totalOffersSeen,
+    totalOffersAccepted: totalOffersAcceptedAuto + totalOffersAcceptedManual,
+    totalOffersAcceptedAuto,
+    totalOffersAcceptedManual,
+    totalOffersRejected,
+    betaParseOk,
+    betaParseIncomplete,
+    betaParseErrors
+  };
+}
+
+/**
+ * Sanitiza estritamente o resumo de uso diario (zero PII):
+ * aceita somente campos tipados e allowlisted; descarta texto livre, enderecos, coordenadas e chaves desconhecidas.
+ */
+export function sanitizeUsageSummary(body, now = Date.now(), fallbackChannel = "sideload") {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { err: fail(400, "BAD_REQUEST", "Resumo de uso inválido") };
+  }
+  const rawDate = body.date === undefined || body.date === null || body.date === ""
+    ? new Date(now - 3 * 3_600_000).toISOString().slice(0, 10)
+    : String(body.date).trim();
+  if (!isValidUsageDate(rawDate)) {
+    return { err: fail(400, "BAD_DATE", "Data do resumo inválida (use AAAA-MM-DD)") };
+  }
+  const channel = normalizeChannel(body.channel || body.dist, fallbackChannel) || "sideload";
+  const appVersion = clampUsageInt(body.appVersion, 1_000_000);
+  const rawVeh = String(body.vehicle || "").trim().toLowerCase();
+  const vehicle = (rawVeh === "carro" || rawVeh === "car") ? "carro" : "moto";
+  const zonesEnabled = body.zonesEnabled === true;
+  const onlineMinutes = clampUsageInt(body.onlineMinutes, 1440);
+  const rawReason = String(body.reason || "").trim().toLowerCase();
+  const reason = USAGE_ALLOWED_REASONS.has(rawReason) ? rawReason : "periodic";
+
+  const platforms = {};
+  if (body.platforms && typeof body.platforms === "object" && !Array.isArray(body.platforms)) {
+    for (const [rawKey, rawStats] of Object.entries(body.platforms)) {
+      const key = String(rawKey || "").trim().toLowerCase();
+      if (!USAGE_ALLOWED_PLATFORMS.has(key)) continue;
+      if (!rawStats || typeof rawStats !== "object" || Array.isArray(rawStats)) continue;
+      const ocrP50Ms = clampUsageInt(rawStats.ocrP50Ms, 60_000);
+      const rawP95 = clampUsageInt(rawStats.ocrP95Ms, 60_000);
+      const ocrP95Ms = rawP95 > 0 ? Math.max(ocrP50Ms, rawP95) : ocrP50Ms;
+      platforms[key] = {
+        offersSeen: clampUsageInt(rawStats.offersSeen, 50_000),
+        offersAcceptedAuto: clampUsageInt(rawStats.offersAcceptedAuto, 20_000),
+        offersAcceptedManual: clampUsageInt(rawStats.offersAcceptedManual, 20_000),
+        offersRejected: clampUsageInt(rawStats.offersRejected, 50_000),
+        betaParseOk: clampUsageInt(rawStats.betaParseOk, 50_000),
+        betaParseIncomplete: clampUsageInt(rawStats.betaParseIncomplete, 50_000),
+        betaParseErrors: clampUsageInt(rawStats.betaParseErrors, 50_000),
+        ocrP50Ms,
+        ocrP95Ms
+      };
+    }
+  }
+  const rollups = computeUsageRollups(platforms);
+  return {
+    data: {
+      date: rawDate,
+      channel,
+      appVersion,
+      vehicle,
+      zonesEnabled,
+      onlineMinutes,
+      reason,
+      platforms,
+      ...rollups
+    }
+  };
+}
+
+/** Mescla idempotentemente contadores diarios (max por contador -> reenvios duplicados nunca somam em dobro). */
+export function mergeUsageDay(existing, incoming, now = Date.now()) {
+  const prevPlatforms = (existing?.platforms && typeof existing.platforms === "object") ? existing.platforms : {};
+  const nextPlatforms = (incoming?.platforms && typeof incoming.platforms === "object") ? incoming.platforms : {};
+  const mergedPlatforms = {};
+  const allKeys = new Set([...Object.keys(prevPlatforms), ...Object.keys(nextPlatforms)]);
+  for (const key of allKeys) {
+    if (!USAGE_ALLOWED_PLATFORMS.has(key)) continue;
+    const a = prevPlatforms[key] || {};
+    const b = nextPlatforms[key] || {};
+    const p50 = clampUsageInt(b.ocrP50Ms, 60_000) || clampUsageInt(a.ocrP50Ms, 60_000);
+    const p95Raw = clampUsageInt(b.ocrP95Ms, 60_000) || clampUsageInt(a.ocrP95Ms, 60_000);
+    mergedPlatforms[key] = {
+      offersSeen: Math.max(clampUsageInt(a.offersSeen, 50_000), clampUsageInt(b.offersSeen, 50_000)),
+      offersAcceptedAuto: Math.max(clampUsageInt(a.offersAcceptedAuto, 20_000), clampUsageInt(b.offersAcceptedAuto, 20_000)),
+      offersAcceptedManual: Math.max(clampUsageInt(a.offersAcceptedManual, 20_000), clampUsageInt(b.offersAcceptedManual, 20_000)),
+      offersRejected: Math.max(clampUsageInt(a.offersRejected, 50_000), clampUsageInt(b.offersRejected, 50_000)),
+      betaParseOk: Math.max(clampUsageInt(a.betaParseOk, 50_000), clampUsageInt(b.betaParseOk, 50_000)),
+      betaParseIncomplete: Math.max(clampUsageInt(a.betaParseIncomplete, 50_000), clampUsageInt(b.betaParseIncomplete, 50_000)),
+      betaParseErrors: Math.max(clampUsageInt(a.betaParseErrors, 50_000), clampUsageInt(b.betaParseErrors, 50_000)),
+      ocrP50Ms: p50,
+      ocrP95Ms: p95Raw > 0 ? Math.max(p50, p95Raw) : p50
+    };
+  }
+  const rollups = computeUsageRollups(mergedPlatforms);
+  return {
+    date: incoming.date,
+    channel: incoming.channel || existing?.channel || "sideload",
+    appVersion: Math.max(clampUsageInt(existing?.appVersion, 1_000_000), clampUsageInt(incoming.appVersion, 1_000_000)),
+    vehicle: incoming.vehicle || existing?.vehicle || "moto",
+    zonesEnabled: incoming.zonesEnabled === true,
+    onlineMinutes: Math.max(clampUsageInt(existing?.onlineMinutes, 1440), clampUsageInt(incoming.onlineMinutes, 1440)),
+    reason: incoming.reason || existing?.reason || "periodic",
+    platforms: mergedPlatforms,
+    ...rollups,
+    firstReportedAt: Number(existing?.firstReportedAt) || now,
+    updatedAt: now
+  };
+}
+
+export function aggregateUsageSummary(records = [], userRows = [], usageDate = "", now = Date.now()) {
+  const byVehicle = { moto: 0, carro: 0 };
+  const byChannel = { play: 0, sideload: 0 };
+  const platforms = {};
+  let activeUsersZonesDisabled = 0;
+  let activeAcceptingUsers = 0;
+  let activeAcceptingZonesDisabled = 0;
+  let totalOffersSeen = 0;
+  let totalOffersAccepted = 0;
+  let totalOffersAcceptedAuto = 0;
+  let totalOffersAcceptedManual = 0;
+  let totalOffersRejected = 0;
+  let totalOnlineMinutes = 0;
+
+  for (const r of records) {
+    const veh = r.vehicle === "carro" ? "carro" : "moto";
+    byVehicle[veh]++;
+    const ch = r.channel === "play" ? "play" : "sideload";
+    byChannel[ch]++;
+    const seen = Number(r.totalOffersSeen) || 0;
+    const accAuto = Number(r.totalOffersAcceptedAuto) || 0;
+    const accManual = Number(r.totalOffersAcceptedManual) || 0;
+    const acc = Number(r.totalOffersAccepted) || (accAuto + accManual);
+    const rej = Number(r.totalOffersRejected) || 0;
+    const mins = Number(r.onlineMinutes) || 0;
+    totalOffersSeen += seen;
+    totalOffersAccepted += acc;
+    totalOffersAcceptedAuto += accAuto;
+    totalOffersAcceptedManual += accManual;
+    totalOffersRejected += rej;
+    totalOnlineMinutes += mins;
+    if (acc > 0) activeAcceptingUsers++;
+    if (r.zonesEnabled === false) {
+      if (acc > 0 || seen > 0 || mins > 0) activeUsersZonesDisabled++;
+      if (acc > 0) activeAcceptingZonesDisabled++;
+    }
+    for (const [pk, ps] of Object.entries(r.platforms || {})) {
+      if (!USAGE_ALLOWED_PLATFORMS.has(pk)) continue;
+      if (!platforms[pk]) {
+        platforms[pk] = {
+          users: 0,
+          offersSeen: 0,
+          offersAcceptedAuto: 0,
+          offersAcceptedManual: 0,
+          offersRejected: 0,
+          betaParseOk: 0,
+          betaParseIncomplete: 0,
+          betaParseErrors: 0,
+          _p50Sum: 0,
+          _p50Count: 0,
+          ocrP50MsAvg: 0,
+          ocrP95MsMax: 0
+        };
+      }
+      const agg = platforms[pk];
+      agg.users++;
+      agg.offersSeen += Number(ps.offersSeen) || 0;
+      agg.offersAcceptedAuto += Number(ps.offersAcceptedAuto) || 0;
+      agg.offersAcceptedManual += Number(ps.offersAcceptedManual) || 0;
+      agg.offersRejected += Number(ps.offersRejected) || 0;
+      agg.betaParseOk += Number(ps.betaParseOk) || 0;
+      agg.betaParseIncomplete += Number(ps.betaParseIncomplete) || 0;
+      agg.betaParseErrors += Number(ps.betaParseErrors) || 0;
+      if ((Number(ps.ocrP50Ms) || 0) > 0) {
+        agg._p50Sum += Number(ps.ocrP50Ms);
+        agg._p50Count++;
+      }
+      if ((Number(ps.ocrP95Ms) || 0) > agg.ocrP95MsMax) {
+        agg.ocrP95MsMax = Number(ps.ocrP95Ms);
+      }
+    }
+  }
+
+  const cleanPlatforms = {};
+  const betaReadiness = [];
+  for (const [pk, agg] of Object.entries(platforms)) {
+    const ocrP50MsAvg = agg._p50Count > 0 ? Math.round(agg._p50Sum / agg._p50Count) : 0;
+    const entry = {
+      users: agg.users,
+      offersSeen: agg.offersSeen,
+      offersAcceptedAuto: agg.offersAcceptedAuto,
+      offersAcceptedManual: agg.offersAcceptedManual,
+      offersRejected: agg.offersRejected,
+      betaParseOk: agg.betaParseOk,
+      betaParseIncomplete: agg.betaParseIncomplete,
+      betaParseErrors: agg.betaParseErrors,
+      ocrP50MsAvg,
+      ocrP95MsMax: agg.ocrP95MsMax
+    };
+    cleanPlatforms[pk] = entry;
+    if (pk.endsWith("_beta")) {
+      const totalObs = entry.betaParseOk + entry.betaParseIncomplete + entry.betaParseErrors;
+      betaReadiness.push({
+        platform: pk,
+        users: entry.users,
+        parseOk: entry.betaParseOk,
+        parseIncomplete: entry.betaParseIncomplete,
+        parseErrors: entry.betaParseErrors,
+        totalObservations: totalObs,
+        okRatePct: totalObs > 0 ? Math.round((entry.betaParseOk / totalObs) * 1000) / 10 : 0,
+        ocrP50MsAvg,
+        ocrP95MsMax: entry.ocrP95MsMax
+      });
+    }
+  }
+  betaReadiness.sort((a, b) => b.totalObservations - a.totalObservations || a.platform.localeCompare(b.platform));
+
+  const recent24h = (userRows || []).filter((u) => (Number(u.lastUsageAt) || 0) > now - DAY);
+  return {
+    date: usageDate,
+    reportingUsers: records.length,
+    activeUsersZonesDisabled,
+    activeAcceptingUsers,
+    activeAcceptingZonesDisabled,
+    recentUsersWithUsage24h: recent24h.length,
+    recentZonesDisabledUsers24h: recent24h.filter((u) => u.lastUsageSummary?.zonesEnabled === false).length,
+    totalOffersSeen,
+    totalOffersAccepted,
+    totalOffersAcceptedAuto,
+    totalOffersAcceptedManual,
+    totalOffersRejected,
+    totalOnlineMinutes,
+    byVehicle,
+    byChannel,
+    platforms: cleanPlatforms,
+    betaReadiness
+  };
+}
+
+async function routeUsageSummary(body, event, now = Date.now()) {
+  const rawBodyStr = typeof event?.body === "string"
+    ? (event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body)
+    : JSON.stringify(body || {});
+  if (Buffer.byteLength(rawBodyStr, "utf8") > USAGE_MAX_BYTES) {
+    return fail(413, "PAYLOAD_TOO_LARGE", "Resumo de uso excede o limite permitido (4 KB)");
+  }
+  const { pub } = keys();
+  const r = await sessionFrom(body, pub);
+  if (r.err) return r.err;
+  const sanitized = sanitizeUsageSummary(body, now, r.user.lastChannel || r.user.lastDist || "sideload");
+  if (sanitized.err) return sanitized.err;
+  const clean = sanitized.data;
+  const existing = await store.getUsageDay(clean.date, r.user.sub);
+  const merged = mergeUsageDay(existing, clean, now);
+  await store.putUsageDay(merged.date, r.user.sub, merged);
+  const compactSummary = {
+    date: merged.date,
+    channel: merged.channel,
+    appVersion: merged.appVersion,
+    vehicle: merged.vehicle,
+    zonesEnabled: merged.zonesEnabled,
+    onlineMinutes: merged.onlineMinutes,
+    reason: merged.reason,
+    totalOffersSeen: merged.totalOffersSeen,
+    totalOffersAccepted: merged.totalOffersAccepted,
+    totalOffersAcceptedAuto: merged.totalOffersAcceptedAuto,
+    totalOffersAcceptedManual: merged.totalOffersAcceptedManual,
+    totalOffersRejected: merged.totalOffersRejected,
+    betaParseOk: merged.betaParseOk,
+    betaParseIncomplete: merged.betaParseIncomplete,
+    betaParseErrors: merged.betaParseErrors,
+    updatedAt: now
+  };
+  const updatedUser = {
+    ...r.user,
+    lastSeenAt: Math.max(Number(r.user.lastSeenAt) || 0, now),
+    lastAppVersion: merged.appVersion || r.user.lastAppVersion || 0,
+    lastChannel: merged.channel,
+    lastDist: merged.channel,
+    lastUsageAt: now,
+    lastUsageSummary: compactSummary
+  };
+  await store.putUser(updatedUser);
+  return json(200, { ok: true, date: merged.date, usage: merged });
 }
 
 async function routeCommunity() {
@@ -4769,8 +5199,12 @@ export function createHandler(opts = {}) {
     const path = event.rawPath || "/";
     let body = {};
     if (event.body) {
+      const rawText = event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
+      if (path === "/v1/usage-summary" && Buffer.byteLength(rawText, "utf8") > USAGE_MAX_BYTES) {
+        return fail(413, "PAYLOAD_TOO_LARGE", "Resumo de uso excede o limite permitido (4 KB)");
+      }
       try {
-        const parsed = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body);
+        const parsed = JSON.parse(rawText);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fail(400, "BAD_JSON", "Corpo inválido");
         body = parsed;
       } catch {
@@ -4818,7 +5252,8 @@ async function routeRequest(event, method, path, body, opts = {}) {
     return await routeAdmin(path, body, adm.who, method, opts);
   }
   if (method === "GET" && path === "/v1/app-config") {
-    const { cfg, gate } = await updateInfo(Number(event.queryStringParameters?.v) || 0);
+    const ch = normalizeChannel(event.queryStringParameters?.channel || event.queryStringParameters?.dist);
+    const { cfg, gate } = await updateInfo(Number(event.queryStringParameters?.v) || 0, ch);
     return json(200, { ok: true, update: { ...gate, updateUrl: gate.apk ? "" : gate.updateUrl }, pricing: pricing(cfg) });
   }
   if (method === "GET") return fail(404, "NOT_FOUND", "Página não encontrada");
@@ -4859,7 +5294,9 @@ async function routeRequest(event, method, path, body, opts = {}) {
     case "/v1/push/unregister": return await routePushUnregister(body);
     case "/v1/profile": return await routeProfile(body);
     case "/v1/account/delete": return await routeDeleteOwnAccount(body);
-    case "/v1/license": return await routeLicense(body);
+    case "/v1/license":
+    case "/v1/status": return await routeLicense(body);
+    case "/v1/usage-summary": return await routeUsageSummary(body, event);
     case "/v1/coupon/redeem": return await routeRedeem(body, event);
     case "/v1/billing/verify": return await routeBilling(body);
     case "/v1/billing/rtdn": return await routeBillingRtdn(body, event);

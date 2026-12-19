@@ -493,6 +493,32 @@
             <div id="trafficList"></div>
           </div>
         </div>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Uso Real &amp; Prontidão BETA (Zero-PII)</h3>
+              <div class="muted" id="usageSummarySub">Contadores agregados sem endereços nem dados pessoais — inclui motoristas ativos com zonas desligadas.</div>
+            </div>
+            <span class="pill p-active" id="usageZonesOffPill">Zonas OFF: 0</span>
+          </div>
+          <div class="kpis" id="usageKpis" style="margin-bottom:14px"></div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Plataforma BETA</th>
+                  <th>Motoristas</th>
+                  <th>Parse OK</th>
+                  <th>Incompleto</th>
+                  <th>Erros</th>
+                  <th>Taxa OK</th>
+                  <th>OCR p50 / p95</th>
+                </tr>
+              </thead>
+              <tbody id="betaReadinessBody"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <section class="tab" id="tab-calc">
@@ -1121,6 +1147,29 @@
       </section>
 
       <section class="tab" id="tab-versions">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Política de Atualização por Canal (Sideload vs Google Play)</h3>
+              <div class="muted">APKs marcados como obrigatórios abaixo travam <b>somente Sideload</b>. Usuários da Google Play só recebem trava quando a versão mínima da Google Play for aumentada aqui.</div>
+            </div>
+          </div>
+          <form id="channelUpdateForm">
+            <div class="form-row">
+              <div><label for="cfgMinSideload">Mínima Sideload (versionCode)</label><input id="cfgMinSideload" type="number" min="0" placeholder="0 (usa APK obrigatório)"></div>
+              <div><label for="cfgMinPlay">Mínima Google Play (versionCode)</label><input id="cfgMinPlay" type="number" min="0" placeholder="0 (não trava Play)"></div>
+              <div><label for="cfgLatestPlay">Mais nova na Google Play (versionCode)</label><input id="cfgLatestPlay" type="number" min="0" placeholder="0"></div>
+            </div>
+            <div class="form-row">
+              <div><label for="cfgPlayUrl">URL da Google Play (opcional)</label><input id="cfgPlayUrl" type="url" placeholder="https://play.google.com/store/apps/details?id=com.ligeirinho.filtrocorridas"></div>
+              <div><label for="cfgUpdateMsg">Mensagem da atualização (opcional)</label><input id="cfgUpdateMsg" placeholder="Atualize para continuar usando o Ligeirinho."></div>
+            </div>
+            <div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <button class="btn" type="submit" id="btnSaveChannelCfg">Salvar política por canal</button>
+              <span class="muted" id="channelCfgHint"></span>
+            </div>
+          </form>
+        </div>
         <div class="card">
           <div class="card-head">
             <h3 class="card-title">Publicar nova versão (APK)</h3>
@@ -1900,6 +1949,45 @@
       const pct = Math.min(100, Math.round((x.n / lim) * 100));
       return `<div class="prog-row"><div class="prog-top"><span>${esc(x.email)}</span><span><b>${x.n}</b> / ${lim}</span></div><div class="prog-bar"><div class="prog-fill" style="width:${pct}%;background:${pct > 85 ? "var(--red)" : "linear-gradient(90deg,var(--sky),var(--accent))"}"></div></div></div>`;
     }).join("") : '<p class="muted">Nenhuma consulta de trânsito hoje.</p>';
+
+    const us = DATA.usageSummary || {};
+    const repUsers = Number(us.reportingUsers) || 0;
+    const zonesOffActive = Number(us.activeUsersZonesDisabled) || 0;
+    const zonesOffAcc = Number(us.activeAcceptingZonesDisabled) || 0;
+    const totAcc = Number(us.totalOffersAccepted) || 0;
+    const totAccAuto = Number(us.totalOffersAcceptedAuto) || 0;
+    const totAccMan = Number(us.totalOffersAcceptedManual) || 0;
+    const totSeen = Number(us.totalOffersSeen) || 0;
+    const byVeh = us.byVehicle || {};
+    if ($("usageSummarySub")) {
+      $("usageSummarySub").textContent = `Dia ${us.date || "hoje"} · Moto: ${byVeh.moto || 0} · Carro: ${byVeh.carro || 0} · 24h recentes: ${us.recentUsersWithUsage24h || 0}`;
+    }
+    if ($("usageZonesOffPill")) {
+      $("usageZonesOffPill").textContent = `Zonas OFF ativos: ${zonesOffActive} (${zonesOffAcc} aceitando)`;
+    }
+    if ($("usageKpis")) {
+      $("usageKpis").innerHTML = [
+        { lbl:"Motoristas c/ uso hoje", val: repUsers, sub:`Aceitando: <b>${us.activeAcceptingUsers || 0}</b> · Online: <b>${us.totalOnlineMinutes || 0} min</b>`, col:"#3B82F6" },
+        { lbl:"Ativos com Zonas OFF", val: zonesOffActive, sub:`Aceitando corridas: <b>${zonesOffAcc}</b> · 24h: <b>${us.recentZonesDisabledUsers24h || 0}</b>`, col:"#F59E0B" },
+        { lbl:"Corridas aceitas hoje", val: totAcc, sub:`Auto: <b>${totAccAuto}</b> · Manual: <b>${totAccMan}</b> · Vistas: <b>${totSeen}</b>`, col:"#10B981" }
+      ].map((k) => `<div class="kpi" style="--kcol:${k.col}"><div class="kpi-lbl">${esc(k.lbl)}</div><div class="kpi-val">${esc(k.val)}</div><div class="kpi-sub">${k.sub}</div></div>`).join("");
+    }
+    if ($("betaReadinessBody")) {
+      const betaList = Array.isArray(us.betaReadiness) ? us.betaReadiness : [];
+      $("betaReadinessBody").innerHTML = betaList.length ? betaList.map((b) => {
+        const pct = Number(b.okRatePct) || 0;
+        const pillCls = pct >= 90 ? "p-active" : pct >= 70 ? "p-expired" : "p-blocked";
+        return `<tr>
+          <td><b class="mono">${esc(b.platform)}</b></td>
+          <td>${Number(b.users) || 0}</td>
+          <td><b>${Number(b.parseOk) || 0}</b></td>
+          <td>${Number(b.parseIncomplete) || 0}</td>
+          <td>${Number(b.parseErrors) || 0}</td>
+          <td><span class="pill ${pillCls}">${pct.toFixed(1)}%</span></td>
+          <td class="mono muted">${Number(b.ocrP50MsAvg) || 0} ms / ${Number(b.ocrP95MsMax) || 0} ms</td>
+        </tr>`;
+      }).join("") : '<tr><td colspan="7" class="muted">Sem observações BETA registradas hoje.</td></tr>';
+    }
   }
 
   let CALC_INITIALIZED = false;
@@ -2317,7 +2405,11 @@
     $("usersBody").innerHTML = list.map((u) => {
       const name = [u.firstName, u.lastName].filter(Boolean).join(" ") || "Sem nome";
       const ver = resolveVer(u.lastAppVersion);
-      const distTxt = u.lastDist ? flavorLbl(u.lastDist) : "";
+      const distTxt = (u.lastChannel || u.lastDist) ? flavorLbl(u.lastChannel || u.lastDist) : "";
+      const us = u.lastUsageSummary;
+      const usageTag = us
+        ? `<div class="muted" style="font-size:11px;margin-top:2px">${us.zonesEnabled === false ? '<span class="pill p-expired" style="font-size:10px;padding:1px 6px">Zonas OFF</span> ' : ""}${Number(us.totalOffersAccepted) || 0} aceitas · ${esc(us.vehicle || "moto")}</div>`
+        : "";
       const trialDays = u.status === "trial" && u.until ? Math.max(0, Math.ceil((u.until - now) / 86400000)) : null;
       return `<tr>
         <td>
@@ -2338,6 +2430,7 @@
         <td>
           <span class="mono">${ver.label !== "Sem versão" ? `<b>${esc(ver.label)}</b>${ver.code ? ` <span class="muted">${esc(ver.code)}</span>` : ""}` : "—"}</span>
           ${distTxt ? `<div class="muted" style="font-size:11px">${esc(distTxt)}</div>` : ""}
+          ${usageTag}
         </td>
         <td class="muted"><div>${esc(relTime(u.lastSeenAt))}</div><div style="font-size:11px;opacity:.8">${fmtDateTime(u.lastSeenAt)}</div></td>
         <td><button class="btn btn-ghost btn-sm" type="button" data-action="user-open" data-sub="${esc(u.sub)}">Abrir ficha</button></td>
@@ -2379,6 +2472,7 @@
           <div class="kv-box"><small>Validade</small><b>${u.lifetime ? "Vitalício" : fmtDate(u.until)}</b></div>
           <div class="kv-box"><small>Último acesso / Versão</small><b>${fmtDateTime(u.lastSeenAt)} · ${esc(resolveVer(u.lastAppVersion).label)}${resolveVer(u.lastAppVersion).code ? " (" + esc(resolveVer(u.lastAppVersion).code) + ")" : ""}</b></div>
           <div class="kv-box"><small>Criado em / Cupons</small><b>${fmtDate(u.createdAt)} · ${esc(d.coupons.join(", ") || "nenhum")}</b></div>
+          ${u.lastUsageSummary ? `<div class="kv-box"><small>Último uso agregado (${esc(u.lastUsageSummary.date || "")})</small><b>${u.lastUsageSummary.zonesEnabled === false ? '<span class="pill p-expired">Zonas OFF</span> ' : '<span class="pill p-active">Zonas ON</span> '}${Number(u.lastUsageSummary.totalOffersAccepted) || 0} aceitas · ${Number(u.lastUsageSummary.totalOffersSeen) || 0} vistas · ${esc(u.lastUsageSummary.vehicle || "moto")} · ${Number(u.lastUsageSummary.onlineMinutes) || 0} min</b></div>` : ""}
         </div>
         <div class="btn-group">
           <button class="btn btn-sm" type="button" data-action="user-add-days" data-sub="${esc(u.sub)}" data-days="7">+7 dias</button>
@@ -2938,6 +3032,16 @@
   });
 
   function renderVersions() {
+    const cfg = DATA?.appConfig || {};
+    if ($("cfgMinSideload")) $("cfgMinSideload").value = Number(cfg.minVersionCodeSideload) || "";
+    if ($("cfgMinPlay")) $("cfgMinPlay").value = Number(cfg.minVersionCodePlay) || "";
+    if ($("cfgLatestPlay")) $("cfgLatestPlay").value = Number(cfg.latestVersionCodePlay) || "";
+    if ($("cfgPlayUrl")) $("cfgPlayUrl").value = cfg.playUpdateUrl || "";
+    if ($("cfgUpdateMsg")) $("cfgUpdateMsg").value = cfg.message || "";
+    if ($("channelCfgHint")) {
+      const leg = Number(cfg.minVersionCode) || 0;
+      $("channelCfgHint").textContent = leg > 0 ? `Fallback legado ativo: minVersionCode=${leg} (será zerado ao salvar política por canal).` : "Política independente por canal ativa.";
+    }
     $("versionsBody").innerHTML = (DATA?.versions || []).map((v) => `<tr>
       <td><b>v${esc(v.versionName || v.versionCode)}</b> <span class="mono muted">(code ${v.versionCode})</span></td>
       <td>${fmtBytes(v.size)}</td>
@@ -2953,6 +3057,29 @@
         <button class="btn btn-red btn-sm" type="button" data-action="ver-del" data-code="${v.versionCode}" title="Excluir"><svg class="ic ic-sm"><use href="#i-trash"/></svg></button>
       </td>
     </tr>`).join("") || '<tr><td colspan="5" class="muted">Nenhuma versão publicada.</td></tr>';
+  }
+
+  if ($("channelUpdateForm")) {
+    $("channelUpdateForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("btnSaveChannelCfg").disabled = true;
+      try {
+        await api("/admin/api/app-config", {
+          minVersionCode: 0,
+          minVersionCodeSideload: Math.max(0, Math.floor(Number($("cfgMinSideload").value) || 0)),
+          minVersionCodePlay: Math.max(0, Math.floor(Number($("cfgMinPlay").value) || 0)),
+          latestVersionCodePlay: Math.max(0, Math.floor(Number($("cfgLatestPlay").value) || 0)),
+          playUpdateUrl: $("cfgPlayUrl").value.trim(),
+          message: $("cfgUpdateMsg").value.trim()
+        });
+        await loadOverview();
+        toast("Política de atualização por canal salva!");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        $("btnSaveChannelCfg").disabled = false;
+      }
+    });
   }
 
   $("verForm").addEventListener("submit", async (e) => {

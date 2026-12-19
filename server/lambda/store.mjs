@@ -617,6 +617,7 @@ const CACHE_TTL_MS = 60_000;
 let cfgCache = { at: 0, val: null };
 let versionsCache = { at: 0, val: null };
 let communityCache = { at: 0, val: null };
+let pushLogSeq = 0;
 
 export const store = {
   invalidateCache() {
@@ -1108,13 +1109,35 @@ export const store = {
   async putPushLog(entry) {
     const sentAt = Number(entry?.sentAt || entry?.at) || Date.now();
     const id = String(entry?.id || ("push-" + crypto.randomBytes(6).toString("hex")));
-    const sk = `${String(sentAt).padStart(13, "0")}#${id}`;
+    const seq = String((++pushLogSeq) % 1_000_000).padStart(6, "0");
+    const sk = `${String(sentAt).padStart(13, "0")}#${seq}#${id}`;
     const item = { ...entry, id, sentAt };
     await (await backend()).put("PUSHLOG", sk, item);
     return item;
   },
   async listPushLogs(limit = 30) {
     return (await (await backend()).query("PUSHLOG", limit, false)).map(strip);
+  },
+  // Telemetria agregada de uso diario e prontidao BETA (zero PII, particao por dia USAGE#<YYYY-MM-DD>, TTL 90d)
+  async getUsageDay(date, sub) {
+    if (!date || !sub) return null;
+    return strip(await (await backend()).get(`USAGE#${date}`, `U#${sub}`));
+  },
+  async putUsageDay(date, sub, summary, ttlDays = 90) {
+    if (!date || !sub || !summary) return null;
+    const now = Date.now();
+    const ttl = Math.floor(now / 1000) + ttlDays * 86400;
+    const item = { ...summary, date, sub, updatedAt: Number(summary.updatedAt) || now, ttl };
+    await (await backend()).put(`USAGE#${date}`, `U#${sub}`, item);
+    return item;
+  },
+  async listUsageForDay(date) {
+    if (!date) return [];
+    return (await (await backend()).queryAll(`USAGE#${date}`, "U#")).map(strip);
+  },
+  async deleteUsageDay(date, sub) {
+    if (!date || !sub) return;
+    await (await backend()).del(`USAGE#${date}`, `U#${sub}`);
   },
   _backend: backend
 };
