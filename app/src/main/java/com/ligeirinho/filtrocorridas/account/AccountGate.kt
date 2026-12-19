@@ -113,7 +113,8 @@ object AccountGate {
 
     /** Busca o numero atual de dias gratis no endpoint publico (/v1/app-config), mesmo antes do login. */
     suspend fun fetchPublicTrialDays(context: Context): Int = withContext(Dispatchers.IO) {
-        val r = ServerApi.get("/v1/app-config?v=${BuildConfig.VERSION_CODE}")
+        val channel = if (BuildConfig.IS_PLAY) "play" else "sideload"
+        val r = ServerApi.get("/v1/app-config?v=${BuildConfig.VERSION_CODE}&channel=$channel")
         val days = r.json?.optJSONObject("pricing")?.optInt("trialDays", 0) ?: 0
         if (r.ok && days > 0) {
             savePublicTrialDays(context, days)
@@ -123,12 +124,16 @@ object AccountGate {
         }
     }
 
-    fun baseBody(context: Context): JSONObject = JSONObject()
-        .put("deviceId", DeviceIdentity.id(context))
-        .put("deviceModel", DeviceIdentity.model())
-        .put("appVersion", BuildConfig.VERSION_CODE)
-        .put("cert", DeviceIdentity.signingCert(context))
-        .put("dist", if (BuildConfig.IS_PLAY) "play" else "sideload")
+    fun baseBody(context: Context): JSONObject {
+        val channel = if (BuildConfig.IS_PLAY) "play" else "sideload"
+        return JSONObject()
+            .put("deviceId", DeviceIdentity.id(context))
+            .put("deviceModel", DeviceIdentity.model())
+            .put("appVersion", BuildConfig.VERSION_CODE)
+            .put("cert", DeviceIdentity.signingCert(context))
+            .put("dist", channel)
+            .put("channel", channel)
+    }
 
     private fun attachReferral(context: Context, body: JSONObject, refCode: String?, refSource: String?): Boolean {
         val explicit = ReferralPrefs.sanitizeCode(refCode)
@@ -679,6 +684,8 @@ object AccountGate {
             runCatching { com.ligeirinho.filtrocorridas.storage.EarningsStore.get(app).clearAll() }
             runCatching { com.ligeirinho.filtrocorridas.storage.ConfigRepository(app).clearAllRideScreenshots() }
             runCatching { com.ligeirinho.filtrocorridas.storage.ConfigRepository.clearLogs(app) }
+            runCatching { com.ligeirinho.filtrocorridas.beta.BetaSettings.clearAll(app) }
+            runCatching { UsageTelemetry.clearLocal(app) }
             val prefsToClear = listOf(
                 "uber_area_filter_prefs",
                 "mp_checkout",
@@ -687,7 +694,9 @@ object AccountGate {
                 "earnings_panel",
                 "avisos",
                 ReferralPrefs.PREFS_NAME,
-                com.ligeirinho.filtrocorridas.push.PushRegistrar.PREFS_NAME
+                com.ligeirinho.filtrocorridas.push.PushRegistrar.PREFS_NAME,
+                com.ligeirinho.filtrocorridas.beta.BetaSettings.PREFS_NAME,
+                UsageTelemetry.PREFS_NAME
             )
             prefsToClear.forEach { name ->
                 runCatching { app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit() }

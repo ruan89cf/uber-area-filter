@@ -1451,8 +1451,9 @@ class MainActivity : AppCompatActivity() {
         val uberMinHourly = binding.edtUberMinHourly.text?.toString()?.replace(",", ".")?.toDoubleOrNull() ?: minHourly
         val negociaMinHourly = binding.edtNegociaMinHourly.text?.toString()?.replace(",", ".")?.toDoubleOrNull()
             ?.takeIf { it in 1.0..500.0 } ?: 30.0
-        val fuelPrice = binding.edtFuelPrice.text?.toString()?.replace(",", ".")?.toDoubleOrNull() ?: 6.29
-        val kmPerUnit = binding.edtKmPerUnit.text?.toString()?.replace(",", ".")?.toDoubleOrNull() ?: 35.0
+        val activeVehicle = repository.loadVehicleProfile()
+        val fuelPrice = binding.edtFuelPrice.text?.toString()?.replace(",", ".")?.toDoubleOrNull() ?: activeVehicle.defaultFuelPrice
+        val kmPerUnit = binding.edtKmPerUnit.text?.toString()?.replace(",", ".")?.toDoubleOrNull() ?: activeVehicle.defaultKmPerL
         val bannerDurationSec = (binding.edtBannerDurationSec.text?.toString()?.toIntOrNull() ?: 5).coerceIn(1, 30)
 
         val latest = repository.load()

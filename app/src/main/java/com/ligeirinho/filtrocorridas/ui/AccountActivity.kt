@@ -35,6 +35,7 @@ import com.ligeirinho.filtrocorridas.account.AccountStore
 import com.ligeirinho.filtrocorridas.account.PlanPaymentGateway
 import com.ligeirinho.filtrocorridas.analytics.AppAnalytics
 import com.ligeirinho.filtrocorridas.account.PlanProducts
+import com.ligeirinho.filtrocorridas.account.PlayInAppUpdater
 import com.ligeirinho.filtrocorridas.account.PlayPrice
 import com.ligeirinho.filtrocorridas.account.ReferralInstallBridge
 import com.ligeirinho.filtrocorridas.account.ReferralPrefs
@@ -275,6 +276,7 @@ class AccountActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (previewMode || downloading) return
+        PlayInAppUpdater.resumeIfInProgress(this)
         if (AccountGate.hasSession(this)) {
             paymentGateway?.syncExistingPurchases()
         }
@@ -1384,7 +1386,11 @@ class AccountActivity : AppCompatActivity() {
             ui.text(st.updateMessage.ifBlank { if (mandatory) "Atualize para continuar usando." else "Atualize quando puder." }, 14.5f)
         )
         if (BuildConfig.IS_PLAY) {
-            val btn = ui.button("Atualizar na Google Play") { AccountDialogs.openStoreListing(this) }
+            val btn = ui.button("Atualizar na Google Play") {
+                PlayInAppUpdater.startImmediateOrFallback(this) {
+                    AccountDialogs.openStoreListing(this)
+                }
+            }
             card.addView(btn)
         } else if (st.updateIsApk || st.updateUrl.isNotBlank()) {
             val btn = ui.button("Baixar e instalar") {}
@@ -1435,7 +1441,9 @@ class AccountActivity : AppCompatActivity() {
     private fun startUpdate(st: AccountState, btn: android.widget.Button) {
         if (downloading) return
         if (BuildConfig.IS_PLAY) {
-            AccountDialogs.openStoreListing(this)
+            PlayInAppUpdater.startImmediateOrFallback(this) {
+                AccountDialogs.openStoreListing(this)
+            }
             return
         }
         if (!st.updateIsApk) {

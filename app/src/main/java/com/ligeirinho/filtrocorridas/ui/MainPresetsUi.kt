@@ -214,7 +214,7 @@ internal fun MainActivity.refreshV4Cockpit() {
     // 1. Pílula discreta no cabeçalho + cartões de veículo em Ajustes
     binding.imgVehiclePillIcon.setImageResource(if (vehicle == VehicleProfile.CARRO) R.drawable.ic_car else R.drawable.ic_moto)
     val kmLStr = if (cfg.kmPerUnit % 1.0 == 0.0) "${cfg.kmPerUnit.toInt()}" else String.format(PT_BR, "%.1f", cfg.kmPerUnit)
-    binding.txtVehiclePillLabel.text = "${vehicle.label} · $kmLStr km/L"
+    binding.txtVehiclePillLabel.text = "${vehicle.label} · $kmLStr km/${FilterConfig.fuelUnit(cfg.fuelType)}"
 
     val cPrimary = ContextCompat.getColor(this, R.color.fi_primary)
     val cPrimarySoft = ContextCompat.getColor(this, R.color.fi_secondary_container)
@@ -239,8 +239,10 @@ internal fun MainActivity.refreshV4Cockpit() {
     }
     styleVehicleTile(binding.btnAjustesVehicleMoto, vehicle == VehicleProfile.MOTO)
     styleVehicleTile(binding.btnAjustesVehicleCarro, vehicle == VehicleProfile.CARRO)
-    binding.txtAjustesMotoSub.text = "${fmtKm(repository.loadVehicleKmPerUnit(VehicleProfile.MOTO))} km/L"
-    binding.txtAjustesCarroSub.text = "${fmtKm(repository.loadVehicleKmPerUnit(VehicleProfile.CARRO))} km/L"
+    val motoFuel = repository.loadVehicleFuel(VehicleProfile.MOTO)
+    val carroFuel = repository.loadVehicleFuel(VehicleProfile.CARRO)
+    binding.txtAjustesMotoSub.text = "${fmtKm(motoFuel.kmPerUnit)} km/${FilterConfig.fuelUnit(motoFuel.fuelType)}"
+    binding.txtAjustesCarroSub.text = "${fmtKm(carroFuel.kmPerUnit)} km/${FilterConfig.fuelUnit(carroFuel.fuelType)}"
 
     // 2. Deck de Propostas Ativas (2 colunas)
     val grid = binding.presetGridContainer
@@ -922,22 +924,28 @@ private fun MainActivity.refreshFavoritesPreview() {
 internal fun MainActivity.switchVehicleProfile(target: VehicleProfile, showToast: Boolean = true) {
     val current = repository.loadVehicleProfile()
     val cfg = repository.load()
-    repository.saveVehicleKmPerUnit(current, cfg.kmPerUnit)
+    repository.saveVehicleFuel(current, cfg.fuelType, cfg.fuelPricePerUnit, cfg.kmPerUnit)
     repository.markVehiclePicked()
     if (current == target) {
         refreshV4Cockpit()
         return
     }
-    repository.saveVehicleProfile(target)
+    val nextFuel = repository.switchVehicleProfile(target)
     ajustesPresetGuideTab = if (target == VehicleProfile.CARRO) 1 else 0
-    val nextKmL = repository.loadVehicleKmPerUnit(target)
     val nextPresetId = repository.loadActiveModePresetId(target)
     val nextPreset = repository.loadModePresets(target).firstOrNull { it.id == nextPresetId }
         ?: repository.loadModePresets(target).first()
-    val updated = nextPreset.applyTo(cfg.copy(kmPerUnit = nextKmL))
+    val updated = nextPreset.applyTo(
+        cfg.copy(
+            fuelType = nextFuel.fuelType,
+            fuelPricePerUnit = nextFuel.fuelPricePerUnit,
+            kmPerUnit = nextFuel.kmPerUnit
+        )
+    )
     repository.save(updated)
     loadConfigIntoUi()
-    if (showToast) v7Toast("${target.label} ativado (${fmtKm(nextKmL)} km/L · ${nextPreset.name})")
+    val unit = FilterConfig.fuelUnit(nextFuel.fuelType)
+    if (showToast) v7Toast("${target.label} ativado (${fmtKm(nextFuel.kmPerUnit)} km/$unit · ${nextPreset.name})")
 }
 
 internal fun MainActivity.applyModePreset(preset: ModePreset, showToast: Boolean = true) {
@@ -977,7 +985,7 @@ internal fun MainActivity.saveAndSyncPreset(updated: FilterConfig) {
         if (p.id == activeId) p.syncFrom(updated) else p
     }
     repository.saveModePresets(vehicle, list)
-    repository.saveVehicleKmPerUnit(vehicle, updated.kmPerUnit)
+    repository.saveVehicleFuel(vehicle, updated.fuelType, updated.fuelPricePerUnit, updated.kmPerUnit)
     repository.save(updated)
     loadConfigIntoUi()
 }
@@ -998,7 +1006,7 @@ internal fun MainActivity.syncV4PresetsFromUiSave(saved: FilterConfig) {
         if (p.id == activeId) p.syncFrom(saved) else p
     }
     repository.saveModePresets(vehicle, list)
-    repository.saveVehicleKmPerUnit(vehicle, saved.kmPerUnit)
+    repository.saveVehicleFuel(vehicle, saved.fuelType, saved.fuelPricePerUnit, saved.kmPerUnit)
     syncActiveZonePresetFromConfig(saved)
     refreshV4Cockpit()
 }

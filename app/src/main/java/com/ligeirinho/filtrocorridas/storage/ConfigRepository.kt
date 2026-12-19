@@ -23,6 +23,7 @@ import com.ligeirinho.filtrocorridas.model.ZoneMode
 import com.ligeirinho.filtrocorridas.model.ZonePreset
 import com.ligeirinho.filtrocorridas.model.ZoneShape
 import com.ligeirinho.filtrocorridas.model.ZoneStreetIndex
+import com.ligeirinho.filtrocorridas.overlay.ColorBlindMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -188,6 +189,8 @@ class ConfigRepository(private val appContext: Context) {
             prefs.getInt(KEY_TRAFFIC_TIME_MARGIN_MINUTES, FilterConfig.TRAFFIC_TIME_MARGIN_DEFAULT_MINUTES)
         )
 
+        val activeVehicle = loadVehicleProfile()
+        val activeFuel = loadVehicleFuel(activeVehicle)
         val loaded = FilterConfig(
             isEnabled = prefs.getBoolean(KEY_ENABLED, true),
             actionsPaused = prefs.getBoolean(KEY_ACTIONS_PAUSED, false),
@@ -276,14 +279,16 @@ class ConfigRepository(private val appContext: Context) {
             bannerScale = prefs.getInt(KEY_BANNER_SCALE, 2),
             showRideInfoBannerEnabled = prefs.getBoolean(KEY_SHOW_RIDE_BANNER, true),
             bannerAutoHideSeconds = prefs.getInt(KEY_BANNER_DURATION_SEC, 5).coerceIn(1, 30),
+            showProfitMarginPct = prefs.getBoolean(KEY_SHOW_PROFIT_MARGIN_PCT, false),
+            colorBlindMode = ColorBlindMode.fromKey(prefs.getString(KEY_COLOR_BLIND_MODE, ColorBlindMode.NORMAL.key)).key,
             colorInsideHex = prefs.getString(KEY_COLOR_INSIDE, "#0A2E1D") ?: "#0A2E1D",
             colorOutsideHex = prefs.getString(KEY_COLOR_OUTSIDE, "#330A0A") ?: "#330A0A",
             colorInterZoneHex = prefs.getString(KEY_COLOR_INTER_ZONE, "#271252") ?: "#271252",
             colorYellowReturnHex = prefs.getString(KEY_COLOR_YELLOW_RETURN, "#3B2806") ?: "#3B2806",
             fuelCostEnabled = prefs.getBoolean(KEY_FUEL_ENABLED, true),
-            fuelType = prefs.getString(KEY_FUEL_TYPE, FilterConfig.FUEL_GASOLINA) ?: FilterConfig.FUEL_GASOLINA,
-            fuelPricePerUnit = getDouble(KEY_FUEL_PRICE, 6.29),
-            kmPerUnit = getDouble(KEY_KM_PER_UNIT, 47.0),
+            fuelType = activeFuel.fuelType,
+            fuelPricePerUnit = activeFuel.fuelPricePerUnit,
+            kmPerUnit = activeFuel.kmPerUnit,
             voiceCommandsEnabled = prefs.getBoolean(KEY_VOICE_COMMANDS, false),
             voicePauseInRide = prefs.getBoolean(KEY_VOICE_PAUSE_IN_RIDE, true),
             voiceSpeakSummaryEnabled = prefs.getBoolean(KEY_VOICE_SPEAK_SUMMARY, false),
@@ -304,6 +309,7 @@ class ConfigRepository(private val appContext: Context) {
         }
 
         val zonesArray = serializeMapZones(config.mapZones)
+        val activeVehicle = loadVehicleProfile()
 
         prefs.edit {
             putBoolean(KEY_ENABLED, config.isEnabled)
@@ -377,6 +383,8 @@ class ConfigRepository(private val appContext: Context) {
             putInt(KEY_BANNER_SCALE, config.bannerScale)
             putBoolean(KEY_SHOW_RIDE_BANNER, config.showRideInfoBannerEnabled)
             putInt(KEY_BANNER_DURATION_SEC, config.bannerAutoHideSeconds.coerceIn(1, 30))
+            putBoolean(KEY_SHOW_PROFIT_MARGIN_PCT, config.showProfitMarginPct)
+            putString(KEY_COLOR_BLIND_MODE, ColorBlindMode.fromKey(config.colorBlindMode).key)
             putString(KEY_COLOR_INSIDE, config.colorInsideHex)
             putString(KEY_COLOR_OUTSIDE, config.colorOutsideHex)
             putString(KEY_COLOR_INTER_ZONE, config.colorInterZoneHex)
@@ -385,6 +393,9 @@ class ConfigRepository(private val appContext: Context) {
             putString(KEY_FUEL_TYPE, config.fuelType)
             putLong(KEY_FUEL_PRICE, java.lang.Double.doubleToRawLongBits(config.fuelPricePerUnit))
             putLong(KEY_KM_PER_UNIT, java.lang.Double.doubleToRawLongBits(config.kmPerUnit))
+            putString(fuelTypeKeyFor(activeVehicle), config.fuelType)
+            putLong(fuelPriceKeyFor(activeVehicle), java.lang.Double.doubleToRawLongBits(config.fuelPricePerUnit))
+            putLong(kmPerUnitKeyFor(activeVehicle), java.lang.Double.doubleToRawLongBits(config.kmPerUnit))
             putBoolean(KEY_VOICE_COMMANDS, config.voiceCommandsEnabled)
             putBoolean(KEY_VOICE_PAUSE_IN_RIDE, config.voicePauseInRide)
             putBoolean(KEY_VOICE_SPEAK_SUMMARY, config.voiceSpeakSummaryEnabled)
@@ -1043,14 +1054,139 @@ class ConfigRepository(private val appContext: Context) {
         prefs.edit { putBoolean(KEY_VEHICLE_PICKED, true) }
     }
 
-    fun loadVehicleKmPerUnit(profile: VehicleProfile): Double {
-        val key = if (profile == VehicleProfile.CARRO) KEY_CARRO_KM_PER_L else KEY_MOTO_KM_PER_L
-        return if (prefs.contains(key)) getDouble(key, profile.defaultKmPerL) else profile.defaultKmPerL
+    data class VehicleFuelConfig(
+        val fuelType: String,
+        val fuelPricePerUnit: Double,
+        val kmPerUnit: Double
+    )
+
+    private fun fuelTypeKeyFor(profile: VehicleProfile): String =
+        if (profile == VehicleProfile.CARRO) KEY_CARRO_FUEL_TYPE else KEY_MOTO_FUEL_TYPE
+
+    private fun fuelPriceKeyFor(profile: VehicleProfile): String =
+        if (profile == VehicleProfile.CARRO) KEY_CARRO_FUEL_PRICE else KEY_MOTO_FUEL_PRICE
+
+    private fun kmPerUnitKeyFor(profile: VehicleProfile): String =
+        if (profile == VehicleProfile.CARRO) KEY_CARRO_KM_PER_L else KEY_MOTO_KM_PER_L
+
+    /**
+     * Carrega combustivel e consumo do veiculo com migracao preguicosa nao-destrutiva:
+     * - Se as chaves v4_<veiculo>_* existirem, usa-as.
+     * - Se ausentes e [profile] for o veiculo ativo atual, cai nas chaves legadas (sem sobrescreve-las).
+     * - Caso contrario, usa os padroes seguros do veiculo (Gasolina, R$ 6,29, defaultKmPerL).
+     */
+    fun loadVehicleFuel(profile: VehicleProfile): VehicleFuelConfig {
+        val activeProfile = loadVehicleProfile()
+        val isActive = profile == activeProfile
+        val typeKey = fuelTypeKeyFor(profile)
+        val priceKey = fuelPriceKeyFor(profile)
+        val kmKey = kmPerUnitKeyFor(profile)
+
+        val fuelType = when {
+            prefs.contains(typeKey) -> prefs.getString(typeKey, FilterConfig.FUEL_GASOLINA) ?: FilterConfig.FUEL_GASOLINA
+            isActive && prefs.contains(KEY_FUEL_TYPE) -> prefs.getString(KEY_FUEL_TYPE, FilterConfig.FUEL_GASOLINA) ?: FilterConfig.FUEL_GASOLINA
+            else -> FilterConfig.FUEL_GASOLINA
+        }
+        val fuelPrice = when {
+            prefs.contains(priceKey) -> getDouble(priceKey, profile.defaultFuelPrice)
+            isActive && prefs.contains(KEY_FUEL_PRICE) -> getDouble(KEY_FUEL_PRICE, profile.defaultFuelPrice)
+            else -> profile.defaultFuelPrice
+        }
+        val kmPerUnit = when {
+            prefs.contains(kmKey) -> getDouble(kmKey, profile.defaultKmPerL)
+            isActive && prefs.contains(KEY_KM_PER_UNIT) -> getDouble(KEY_KM_PER_UNIT, profile.defaultKmPerL)
+            else -> profile.defaultKmPerL
+        }
+        return VehicleFuelConfig(
+            fuelType = fuelType,
+            fuelPricePerUnit = fuelPrice,
+            kmPerUnit = kmPerUnit
+        )
+    }
+
+    fun loadVehicleFuelType(profile: VehicleProfile): String = loadVehicleFuel(profile).fuelType
+
+    fun loadVehicleFuelPrice(profile: VehicleProfile): Double = loadVehicleFuel(profile).fuelPricePerUnit
+
+    fun loadVehicleKmPerUnit(profile: VehicleProfile): Double = loadVehicleFuel(profile).kmPerUnit
+
+    /**
+     * Salva combustivel e consumo do veiculo. Quando [profile] e o veiculo ativo, tambem sincroniza
+     * as chaves legadas (KEY_FUEL_TYPE / KEY_FUEL_PRICE / KEY_KM_PER_UNIT) para 100% de compatibilidade.
+     */
+    fun saveVehicleFuel(profile: VehicleProfile, fuel: VehicleFuelConfig) {
+        saveVehicleFuel(profile, fuel.fuelType, fuel.fuelPricePerUnit, fuel.kmPerUnit)
+    }
+
+    fun saveVehicleFuel(profile: VehicleProfile, fuelType: String, fuelPricePerUnit: Double, kmPerUnit: Double) {
+        val isActive = profile == loadVehicleProfile()
+        prefs.edit {
+            putString(fuelTypeKeyFor(profile), fuelType)
+            putLong(fuelPriceKeyFor(profile), java.lang.Double.doubleToRawLongBits(fuelPricePerUnit))
+            putLong(kmPerUnitKeyFor(profile), java.lang.Double.doubleToRawLongBits(kmPerUnit))
+            if (isActive) {
+                putString(KEY_FUEL_TYPE, fuelType)
+                putLong(KEY_FUEL_PRICE, java.lang.Double.doubleToRawLongBits(fuelPricePerUnit))
+                putLong(KEY_KM_PER_UNIT, java.lang.Double.doubleToRawLongBits(kmPerUnit))
+            }
+        }
+        if (isActive) invalidateCache()
+    }
+
+    fun saveVehicleFuelType(profile: VehicleProfile, fuelType: String) {
+        val isActive = profile == loadVehicleProfile()
+        prefs.edit {
+            putString(fuelTypeKeyFor(profile), fuelType)
+            if (isActive) putString(KEY_FUEL_TYPE, fuelType)
+        }
+        if (isActive) invalidateCache()
+    }
+
+    fun saveVehicleFuelPrice(profile: VehicleProfile, fuelPricePerUnit: Double) {
+        val isActive = profile == loadVehicleProfile()
+        prefs.edit {
+            putLong(fuelPriceKeyFor(profile), java.lang.Double.doubleToRawLongBits(fuelPricePerUnit))
+            if (isActive) putLong(KEY_FUEL_PRICE, java.lang.Double.doubleToRawLongBits(fuelPricePerUnit))
+        }
+        if (isActive) invalidateCache()
     }
 
     fun saveVehicleKmPerUnit(profile: VehicleProfile, kmPerUnit: Double) {
-        val key = if (profile == VehicleProfile.CARRO) KEY_CARRO_KM_PER_L else KEY_MOTO_KM_PER_L
-        prefs.edit { putLong(key, java.lang.Double.doubleToRawLongBits(kmPerUnit)) }
+        val isActive = profile == loadVehicleProfile()
+        prefs.edit {
+            putLong(kmPerUnitKeyFor(profile), java.lang.Double.doubleToRawLongBits(kmPerUnit))
+            if (isActive) putLong(KEY_KM_PER_UNIT, java.lang.Double.doubleToRawLongBits(kmPerUnit))
+        }
+        if (isActive) invalidateCache()
+    }
+
+    /**
+     * Troca o perfil de veiculo preservando o combustivel atual em `v4_<atual>_*`, carregando o combustivel
+     * do [target] ANTES de trocar o perfil ativo (evita vazar chaves legadas do veiculo anterior) e sincronizando
+     * as chaves legadas com o novo veiculo ativo.
+     */
+    fun switchVehicleProfile(target: VehicleProfile): VehicleFuelConfig {
+        val current = loadVehicleProfile()
+        val currentFuel = loadVehicleFuel(current)
+        if (current == target) {
+            saveVehicleFuel(current, currentFuel)
+            return currentFuel
+        }
+        val targetFuel = loadVehicleFuel(target)
+        prefs.edit {
+            putString(fuelTypeKeyFor(current), currentFuel.fuelType)
+            putLong(fuelPriceKeyFor(current), java.lang.Double.doubleToRawLongBits(currentFuel.fuelPricePerUnit))
+            putLong(kmPerUnitKeyFor(current), java.lang.Double.doubleToRawLongBits(currentFuel.kmPerUnit))
+            putString(KEY_VEHICLE_PROFILE, target.key)
+            putString(fuelTypeKeyFor(target), targetFuel.fuelType)
+            putLong(fuelPriceKeyFor(target), java.lang.Double.doubleToRawLongBits(targetFuel.fuelPricePerUnit))
+            putLong(kmPerUnitKeyFor(target), java.lang.Double.doubleToRawLongBits(targetFuel.kmPerUnit))
+            putString(KEY_FUEL_TYPE, targetFuel.fuelType)
+            putLong(KEY_FUEL_PRICE, java.lang.Double.doubleToRawLongBits(targetFuel.fuelPricePerUnit))
+            putLong(KEY_KM_PER_UNIT, java.lang.Double.doubleToRawLongBits(targetFuel.kmPerUnit))
+        }
+        invalidateCache()
+        return targetFuel
     }
 
     fun loadModePresets(profile: VehicleProfile): List<ModePreset> {
@@ -1291,6 +1427,12 @@ class ConfigRepository(private val appContext: Context) {
         private const val KEY_VEHICLE_PICKED = "v4_vehicle_picked"
         private const val KEY_MOTO_KM_PER_L = "v4_moto_km_per_l"
         private const val KEY_CARRO_KM_PER_L = "v4_carro_km_per_l"
+        private const val KEY_MOTO_FUEL_TYPE = "v4_moto_fuel_type"
+        private const val KEY_MOTO_FUEL_PRICE = "v4_moto_fuel_price"
+        private const val KEY_CARRO_FUEL_TYPE = "v4_carro_fuel_type"
+        private const val KEY_CARRO_FUEL_PRICE = "v4_carro_fuel_price"
+        private const val KEY_SHOW_PROFIT_MARGIN_PCT = "v4_show_profit_margin_pct"
+        private const val KEY_COLOR_BLIND_MODE = "v4_color_blind_mode"
         private const val KEY_MODE_PRESETS_MOTO = "v4_mode_presets_moto_json"
         private const val KEY_MODE_PRESETS_CARRO = "v4_mode_presets_carro_json"
         private const val KEY_ACTIVE_PRESET_MOTO = "v4_active_preset_moto"

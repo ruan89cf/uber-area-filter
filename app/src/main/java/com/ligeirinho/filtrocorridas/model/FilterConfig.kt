@@ -138,6 +138,8 @@ data class FilterConfig(
     val bannerScale: Int = 2, // 0 = Compacto, 1 = Medio, 2 = Grande
     val showRideInfoBannerEnabled: Boolean = true,
     val bannerAutoHideSeconds: Int = 5,
+    val showProfitMarginPct: Boolean = false,
+    val colorBlindMode: String = "normal",
     val colorInsideHex: String = "#0A2E1D",
     val colorOutsideHex: String = "#330A0A",
     val colorInterZoneHex: String = "#271252",
@@ -233,7 +235,7 @@ data class FilterConfig(
         "locaisBloqueados" to blockedPlaces.size.toString(),
         "ruasConfiaveis" to trustedStreets.size.toString(),
         "locaisAprendidos" to learnedPlaces.size.toString(),
-        "card" to "tam=$bannerScale ${bannerAutoHideSeconds}s mostra=$showRideInfoBannerEnabled",
+        "card" to "tam=$bannerScale ${bannerAutoHideSeconds}s mostra=$showRideInfoBannerEnabled margem=$showProfitMarginPct dalt=$colorBlindMode",
         "botaoFlutuante" to "$floatingButtonEnabled tam=$floatingButtonSize sempre=$floatingButtonAlwaysOnTop",
         "botaoOffMin" to offButtonMinutes.toString(),
         "raioX" to "$debugMode/$xrayDiagnosticEnabled",

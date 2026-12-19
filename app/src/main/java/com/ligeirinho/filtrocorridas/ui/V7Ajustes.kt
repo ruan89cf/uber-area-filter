@@ -19,10 +19,14 @@ import com.ligeirinho.filtrocorridas.R
 import com.ligeirinho.filtrocorridas.account.AccountGate
 import com.ligeirinho.filtrocorridas.account.PlanProducts
 import com.ligeirinho.filtrocorridas.account.SyncManager
+import com.ligeirinho.filtrocorridas.beta.BetaProfileRegistry
+import com.ligeirinho.filtrocorridas.beta.BetaSettings
+import com.ligeirinho.filtrocorridas.beta.OfferDomain
 import com.ligeirinho.filtrocorridas.model.FilterConfig
 import com.ligeirinho.filtrocorridas.model.ModePreset
 import com.ligeirinho.filtrocorridas.model.VehicleProfile
 import com.ligeirinho.filtrocorridas.overlay.CardPalette
+import com.ligeirinho.filtrocorridas.overlay.ColorBlindMode
 import com.ligeirinho.filtrocorridas.setup.SetupChecks
 import com.ligeirinho.filtrocorridas.storage.ConfigRepository
 import java.text.SimpleDateFormat
@@ -464,18 +468,35 @@ private fun MainActivity.propostasPart(v: V7): View {
 // --------------------------------------------------------------- combustivel
 
 private fun MainActivity.fuelSection(v: V7, cfg: FilterConfig): View {
+    val vehicle = repository.loadVehicleProfile()
+    val motoFuel = if (vehicle == VehicleProfile.MOTO) {
+        ConfigRepository.VehicleFuelConfig(cfg.fuelType, cfg.fuelPricePerUnit, cfg.kmPerUnit)
+    } else {
+        repository.loadVehicleFuel(VehicleProfile.MOTO)
+    }
+    val carroFuel = if (vehicle == VehicleProfile.CARRO) {
+        ConfigRepository.VehicleFuelConfig(cfg.fuelType, cfg.fuelPricePerUnit, cfg.kmPerUnit)
+    } else {
+        repository.loadVehicleFuel(VehicleProfile.CARRO)
+    }
     val unit = FilterConfig.fuelUnit(cfg.fuelType)
     val unitLong = when (cfg.fuelType) { FilterConfig.FUEL_GNV -> "m³"; FilterConfig.FUEL_ELETRICO -> "kWh"; else -> "litro" }
-    val vehicle = repository.loadVehicleProfile()
-    val kmMoto = if (vehicle == VehicleProfile.MOTO) cfg.kmPerUnit else repository.loadVehicleKmPerUnit(VehicleProfile.MOTO)
-    val kmCarro = if (vehicle == VehicleProfile.CARRO) cfg.kmPerUnit else repository.loadVehicleKmPerUnit(VehicleProfile.CARRO)
+    val motoUnit = FilterConfig.fuelUnit(motoFuel.fuelType)
+    val carroUnit = FilterConfig.fuelUnit(carroFuel.fuelType)
     val example = 6.7 / cfg.kmPerUnit.coerceAtLeast(0.1) * cfg.fuelPricePerUnit
 
-    fun editKm(target: VehicleProfile, current: Double) {
+    fun editKm(target: VehicleProfile, targetFuel: ConfigRepository.VehicleFuelConfig) {
+        val targetUnit = FilterConfig.fuelUnit(targetFuel.fuelType)
+        val targetUnitLong = when (targetFuel.fuelType) {
+            FilterConfig.FUEL_GNV -> "m³"
+            FilterConfig.FUEL_ELETRICO -> "kWh"
+            else -> "litro"
+        }
         v7Keypad(KeypadSpec(
             if (target == VehicleProfile.MOTO) "Consumo da moto" else "Consumo do carro",
-            "Quantos km faz com 1 $unitLong", "", "km/$unit", 1, 1.0, 99.0,
-            if (target == VehicleProfile.MOTO) listOf(30.0, 35.0, 40.0, 47.0) else listOf(8.0, 10.0, 12.0, 14.0), current
+            "Quantos km faz com 1 $targetUnitLong (${targetFuel.fuelType})", "", "km/$targetUnit", 1, 1.0, 99.0,
+            if (target == VehicleProfile.MOTO) listOf(30.0, 35.0, 40.0, 47.0) else listOf(8.0, 10.0, 12.0, 14.0),
+            targetFuel.kmPerUnit
         )) { x ->
             if (target == repository.loadVehicleProfile()) {
                 v7SetNumber(binding.edtKmPerUnit, x, 1)
@@ -492,22 +513,34 @@ private fun MainActivity.fuelSection(v: V7, cfg: FilterConfig): View {
             v.switchRow("Mostrar gasto e lucro no card", "Ex.: “R$ 1,20 de gasolina · Lucro R$ 17,70”.", binding.switchFuelEnabled),
             v.vbox().apply {
                 setPadding(v.dp(16), v.dp(12), v.dp(16), v.dp(12))
-                addView(v.tv("Tipo", 14.5f, 700, v.cText, line = 1.3f))
+                addView(v.tv("Tipo (${vehicle.label})", 14.5f, 700, v.cText, line = 1.3f))
                 addView(v.chipsWrap(FilterConfig.FUEL_TYPES.map { t ->
                     v.chip(t, cfg.fuelType == t) {
                         currentFuelType = t
+                        repository.saveVehicleFuelType(vehicle, t)
                         saveConfigFromUi(silent = true)
                         scheduleV7Render()
                     }
                 }), v.lp(top = v.dp(10)))
             },
-            v.valueRow("Preço por $unitLong", null, moneyBr(cfg.fuelPricePerUnit)) {
-                v7Keypad(KeypadSpec("Preço por $unitLong", cfg.fuelType, "R$", "", 2, 0.3, 20.0, listOf(5.89, 6.29, 6.49, 6.99), cfg.fuelPricePerUnit)) {
+            v.valueRow("Preço por $unitLong (${vehicle.label})", cfg.fuelType, moneyBr(cfg.fuelPricePerUnit)) {
+                v7Keypad(KeypadSpec("Preço por $unitLong", "${cfg.fuelType} (${vehicle.label})", "R$", "", 2, 0.3, 20.0, listOf(5.89, 6.29, 6.49, 6.99), cfg.fuelPricePerUnit)) {
+                    repository.saveVehicleFuelPrice(vehicle, it)
                     v7SetNumber(binding.edtFuelPrice, it, 2)
                 }
             },
-            v.valueRow("Consumo da moto", null, "${numBr(kmMoto)} km/$unit", lead = v.leadIcon(R.drawable.v7_ic_moto)) { editKm(VehicleProfile.MOTO, kmMoto) },
-            v.valueRow("Consumo do carro", null, "${numBr(kmCarro)} km/$unit", lead = v.leadIcon(R.drawable.v7_ic_car)) { editKm(VehicleProfile.CARRO, kmCarro) },
+            v.valueRow(
+                "Consumo da moto",
+                "${motoFuel.fuelType} · ${moneyBr(motoFuel.fuelPricePerUnit)}/$motoUnit",
+                "${numBr(motoFuel.kmPerUnit)} km/$motoUnit",
+                lead = v.leadIcon(R.drawable.v7_ic_moto)
+            ) { editKm(VehicleProfile.MOTO, motoFuel) },
+            v.valueRow(
+                "Consumo do carro",
+                "${carroFuel.fuelType} · ${moneyBr(carroFuel.fuelPricePerUnit)}/$carroUnit",
+                "${numBr(carroFuel.kmPerUnit)} km/$carroUnit",
+                lead = v.leadIcon(R.drawable.v7_ic_car)
+            ) { editKm(VehicleProfile.CARRO, carroFuel) },
             v.hbox().apply {
                 setPadding(v.dp(16), v.dp(12), v.dp(16), v.dp(12))
                 addView(v.note(SpannableStringBuilder("Exemplo em 6,7 km de ${if (vehicle == VehicleProfile.MOTO) "moto" else "carro"}: ").apply {
@@ -515,7 +548,7 @@ private fun MainActivity.fuelSection(v: V7, cfg: FilterConfig): View {
                     append(moneyBr(example))
                     setSpan(ForegroundColorSpan(v.cText), s, length, 0)
                     setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), s, length, 0)
-                    append(" de ${FilterConfig.fuelNoun(cfg.fuelType)}.")
+                    append(" de ${FilterConfig.fuelNoun(cfg.fuelType)}. Moto e Carro guardam tipo, preço e consumo separados.")
                 }), v.lp())
             }
         )
@@ -683,12 +716,80 @@ private fun MainActivity.appsAndAutoParts(v: V7, cfg: FilterConfig): List<View?>
             v.switchRow("Esperar um instante antes de tocar", "Toque com jeito de gente, não de robô.", binding.switchHumanDelay)
         )
     }
+    val betaSection = buildBetaSettingsSection(v)
     return listOf(
         v.section("Apps de corrida", null, appsCard),
         dualSection,
         v.section("Rota real e trânsito", null, trafficCard),
-        v.section("Ações automáticas", null, autoCard)
+        v.section("Ações automáticas", null, autoCard),
+        betaSection
     )
+}
+
+/**
+ * Secao opt-in de Leitura BETA (Somente Observacao):
+ * - Oculta e desabilitada em builds da Google Play (`!BetaSettings.isAvailableInBuild`).
+ * - Desligada de fabrica; nunca aceita, recusa nem toca na tela.
+ */
+private fun MainActivity.buildBetaSettingsSection(v: V7): View? {
+    val betaSettings = BetaSettings(this)
+    if (!betaSettings.isAvailableInBuild) return null
+
+    val masterOn = betaSettings.isMasterEnabled()
+    val registry = BetaProfileRegistry.default()
+    val pilotProfiles = registry.pilotReadyProfiles()
+    val preparedProfiles = registry.allProfiles().filterNot { it.readyForBetaPilot }
+    val preparedNames = preparedProfiles.joinToString(", ") { it.displayName }
+
+    val betaCard = v.card()
+    val rows = mutableListOf<View?>()
+    rows += v.hbox().apply {
+        setPadding(v.dp(16), v.dp(12), v.dp(16), v.dp(12))
+        addView(
+            v.note(
+                "Modo experimental somente leitura: mostra um card informativo separado sem nunca aceitar, recusar ou tocar na tela. Uber e 99 têm prioridade total."
+            ),
+            v.lp()
+        )
+    }
+    rows += v.row(
+        "Ativar leitura BETA",
+        if (masterOn) "Ativo em segundo plano ocioso (somente leitura)." else "Desligado por padrão (zero consumo de memória ou OCR).",
+        v.newSwitch(masterOn) { checked ->
+            betaSettings.setMasterEnabled(checked)
+            scheduleV7Render()
+        }
+    )
+    if (masterOn) {
+        for (profile in pilotProfiles) {
+            val domainTxt = when (profile.domain) {
+                OfferDomain.FOOD_DELIVERY -> "Somente leitura · entrega"
+                OfferDomain.PARCEL_DELIVERY -> "Somente leitura · pacote"
+                OfferDomain.PASSENGER_RIDE -> "Somente leitura · corridas"
+            }
+            rows += v.row(
+                profile.displayName,
+                domainTxt,
+                v.newSwitch(betaSettings.isPlatformEnabled(profile.platformId)) { checked ->
+                    betaSettings.setPlatformEnabled(profile.platformId, checked)
+                    scheduleV7Render()
+                }
+            )
+        }
+    }
+    if (preparedNames.isNotEmpty()) {
+        rows += v.vbox().apply {
+            setPadding(v.dp(16), v.dp(10), v.dp(16), v.dp(12))
+            addView(
+                v.tv(
+                    "Em preparação (somente leitura futura): $preparedNames.",
+                    12f, 400, v.cMuted, line = 1.4f
+                )
+            )
+        }
+    }
+    with(v) { betaCard.rows(*rows.toTypedArray()) }
+    return v.section("Leitura BETA (Somente Observação)", null, betaCard)
 }
 
 // ------------------------------------------------ controles de rota e transito
@@ -1156,6 +1257,34 @@ private fun MainActivity.visualSubParts(v: V7, cfg: FilterConfig): List<View?> {
                     scheduleV7Render()
                 }, v.lp(top = v.dp(10)))
                 addView(v.tv(sizeDesc, 12.5f, 400, v.cMuted, line = 1.4f), v.lp(top = v.dp(10)))
+            } else null,
+            if (showCard) v.row(
+                "Mostrar margem de lucro (%)",
+                "Ex.: “Lucro R$ 14,20 (68%)” na mesma linha, sem aumentar o card.",
+                v.newSwitch(cfg.showProfitMarginPct) { checked ->
+                    val updated = repository.load().copy(showProfitMarginPct = checked)
+                    repository.save(updated)
+                    scheduleV7Render()
+                }
+            ) else null,
+            if (showCard) v.vbox().apply {
+                setPadding(v.dp(16), v.dp(12), v.dp(16), v.dp(12))
+                val activeCb = ColorBlindMode.fromKey(cfg.colorBlindMode)
+                addView(v.tv("Paleta para daltonismo", 14.5f, 700, v.cText, line = 1.3f))
+                addView(v.tv("Ajusta as cores do card com alto contraste para facilitar a distinção.", 12.5f, 400, v.cMuted, line = 1.4f), v.lp(top = v.dp(2)))
+                val cbModes = listOf(
+                    ColorBlindMode.NORMAL to "Normal",
+                    ColorBlindMode.PROTANOPIA to "Protanopia",
+                    ColorBlindMode.DEUTERANOPIA to "Deuteranopia",
+                    ColorBlindMode.TRITANOPIA to "Tritanopia"
+                )
+                addView(v.chipsWrap(cbModes.map { (mode, label) ->
+                    v.chip(label, activeCb == mode) {
+                        val updated = repository.load().copy(colorBlindMode = mode.key)
+                        repository.save(updated)
+                        scheduleV7Render()
+                    }
+                }), v.lp(top = v.dp(10)))
             } else null,
             if (showCard) v.vbox().apply {
                 setPadding(v.dp(16), v.dp(12), v.dp(16), v.dp(12))

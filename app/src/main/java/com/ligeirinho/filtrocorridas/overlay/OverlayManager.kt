@@ -39,6 +39,7 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.ligeirinho.filtrocorridas.beta.OcrRect
 import com.ligeirinho.filtrocorridas.engine.Decision
 import com.ligeirinho.filtrocorridas.storage.ConfigRepository
 import java.util.Calendar
@@ -276,6 +277,38 @@ class OverlayManager(private val context: Context) {
         val top = bannerScreenTopPx
         val bottom = bannerScreenBottomPx
         return if (bottom > top) top..bottom else null
+    }
+
+    /**
+     * Retorna os retangulos em coordenadas de tela de todos os overlays atualmente anexados e visiveis
+     * do Ligeirinho (card, botao ✓, pill flutuante, chip de trava, aviso de favoritos) para exclusao de OCR
+     * na camada BETA sem alterar layout ou comportamento da camada estavel Moto.
+     */
+    fun currentOverlayExclusionRects(): List<OcrRect> {
+        val out = mutableListOf<OcrRect>()
+        fun collect(view: View?, lp: WindowManager.LayoutParams?) {
+            if (view == null) return
+            runCatching {
+                if (!view.isAttachedToWindow || view.visibility != View.VISIBLE) return@runCatching
+                val w = view.width
+                val h = view.height
+                if (w <= 0 || h <= 0) return@runCatching
+                val loc = IntArray(2)
+                view.getLocationOnScreen(loc)
+                val left = if (loc[0] == 0 && loc[1] == 0 && lp != null && (lp.x != 0 || lp.y != 0)) lp.x else loc[0]
+                val top = if (loc[0] == 0 && loc[1] == 0 && lp != null && (lp.x != 0 || lp.y != 0)) lp.y else loc[1]
+                val rect = OcrRect(left, top, left + w, top + h)
+                if (!rect.isEmpty) out.add(rect)
+            }
+        }
+        if (bannerShowing) {
+            collect(bannerContainer, bannerParams)
+            collect(quickView, quickParams)
+        }
+        collect(floatingRootView, floatingParams)
+        collect(rideLockChipView, rideLockParams)
+        collect(heartBannerView, null)
+        return out
     }
 
     private fun updateBannerScreenBounds(v: View) {
@@ -798,7 +831,8 @@ class OverlayManager(private val context: Context) {
             showZoneFooterZ3 -> "UNCERTAIN_Z3:$destHexNorm"
             else -> model.zoneColorHex?.trim()?.uppercase().orEmpty()
         }
-        val visualKey = "${model.decision}:$visualStyle:$isChecking:$night"
+        val colorBlindMode = ColorBlindMode.fromKey(cfg?.colorBlindMode)
+        val visualKey = "${model.decision}:$visualStyle:$isChecking:$night:${colorBlindMode.key}"
         val sweepSnapshot = if (
             allowSweep &&
             lastCardVisualKey != null &&
@@ -816,10 +850,24 @@ class OverlayManager(private val context: Context) {
         }
 
         val pal = if (isWorseRoute) {
-            CardPalette.buildWorseRouteCardPalette(model.destinationZoneColorHex, night)
+            CardPalette.applyColorBlindMode(
+                colors = CardPalette.buildWorseRouteCardPalette(model.destinationZoneColorHex, night),
+                decision = model.decision,
+                night = night,
+                mode = colorBlindMode,
+                isChecking = false,
+                isWorseRoute = true,
+                isNoTraffic = false
+            )
         } else {
             val zoneColor = model.zoneColorHex?.takeIf { it.isNotBlank() }?.let { CardPalette.parseHex(it) }
-            CardPalette.build(zoneColor ?: userColorFor(model.decision, cfg), model.decision, night, isChecking = isChecking)
+            CardPalette.build(
+                userArgb = zoneColor ?: userColorFor(model.decision, cfg),
+                decision = model.decision,
+                night = night,
+                isChecking = isChecking,
+                colorBlindMode = colorBlindMode
+            )
         }
         currentQuickCheckLightBg = pal.isLightBg
         currentQuickCheckSizeDp = spec.inlineCheckDp

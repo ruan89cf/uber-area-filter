@@ -218,16 +218,24 @@ internal fun MainActivity.v7VehicleSheet(firstLaunch: Boolean = false) {
     sheet = V7Sheet(this) { c ->
         val current = repository.loadVehicleProfile()
         val cfg = repository.load()
-        val unit = FilterConfig.fuelUnit(cfg.fuelType)
         title(
             c,
             if (firstLaunch) "Você roda de moto ou de carro?" else "Trocar o veículo",
-            "Cada veículo tem as suas propostas e o seu consumo."
+            "Cada veículo tem as suas propostas, combustível e consumo."
         )
         val row = v.hbox(center = false)
         listOf(VehicleProfile.MOTO, VehicleProfile.CARRO).forEachIndexed { i, veh ->
             val on = veh == current && !firstLaunch
-            val km = if (veh == current) cfg.kmPerUnit else repository.loadVehicleKmPerUnit(veh)
+            val vehFuel = if (veh == current) {
+                com.ligeirinho.filtrocorridas.storage.ConfigRepository.VehicleFuelConfig(
+                    fuelType = cfg.fuelType,
+                    fuelPricePerUnit = cfg.fuelPricePerUnit,
+                    kmPerUnit = cfg.kmPerUnit
+                )
+            } else {
+                repository.loadVehicleFuel(veh)
+            }
+            val vehUnit = FilterConfig.fuelUnit(vehFuel.fuelType)
             val card = v.vbox().apply {
                 minimumHeight = v.dp(88)
                 val pad = if (on) 11 else 12
@@ -238,7 +246,7 @@ internal fun MainActivity.v7VehicleSheet(firstLaunch: Boolean = false) {
                 head.addView(v.tv(veh.label, 14f, 800, if (on) v.cPrimary else v.cText), v.lp(0, WRAP_CONTENT, 1f, start = v.dp(7)))
                 if (on) head.addView(v.leadIcon(R.drawable.v7_ic_check, v.cPrimaryFill, Color.WHITE, 22f, 11f, 14f), v.lp(v.dp(22), v.dp(22)))
                 addView(head)
-                addView(v.tv("${numBr(km)} km/$unit", 12.5f, 600, v.cMuted, tnum = true), v.lp(top = v.dp(6)))
+                addView(v.tv("${vehFuel.fuelType} · ${numBr(vehFuel.kmPerUnit)} km/$vehUnit", 12.5f, 600, v.cMuted, tnum = true, maxLines = 1), v.lp(top = v.dp(6)))
                 addView(v.tv(activePresetOf(veh).name, 12.5f, 600, v.cMuted, maxLines = 1), v.lp(top = v.dp(6)))
                 v.pressable(this, 18f) {
                     sheet.close()
@@ -248,7 +256,7 @@ internal fun MainActivity.v7VehicleSheet(firstLaunch: Boolean = false) {
             row.addView(card, v.lp(0, MATCH_PARENT, 1f, start = if (i > 0) v.dp(10) else 0))
         }
         c.addView(row, v.lp(top = v.dp(14)))
-        c.addView(v.hint("O consumo de cada um fica em Ajustes › Combustível."), v.lp(top = v.dp(10)))
+        c.addView(v.hint("O combustível e consumo de cada veículo ficam em Ajustes › Combustível."), v.lp(top = v.dp(10)))
     }
     sheet.show()
 }
@@ -256,11 +264,15 @@ internal fun MainActivity.v7VehicleSheet(firstLaunch: Boolean = false) {
 internal fun MainActivity.v7SelectVehicle(target: VehicleProfile) {
     val beforeCfg = repository.load()
     val beforeVehicle = repository.loadVehicleProfile()
+    val beforeMotoFuel = repository.loadVehicleFuel(VehicleProfile.MOTO)
+    val beforeCarroFuel = repository.loadVehicleFuel(VehicleProfile.CARRO)
     switchVehicleProfile(target, showToast = false)
     val cfg = repository.load()
     val p = activePresetOf(target)
-    v7Toast("${target.label} · ${numBr(cfg.kmPerUnit)} km/${FilterConfig.fuelUnit(cfg.fuelType)} · proposta ${p.name}.", undo = {
+    v7Toast("${target.label} · ${cfg.fuelType} · ${numBr(cfg.kmPerUnit)} km/${FilterConfig.fuelUnit(cfg.fuelType)} · proposta ${p.name}.", undo = {
         repository.saveVehicleProfile(beforeVehicle)
+        repository.saveVehicleFuel(VehicleProfile.MOTO, beforeMotoFuel)
+        repository.saveVehicleFuel(VehicleProfile.CARRO, beforeCarroFuel)
         repository.save(beforeCfg)
         loadConfigIntoUi()
     })

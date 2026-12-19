@@ -1,6 +1,7 @@
 package com.ligeirinho.filtrocorridas.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import com.ligeirinho.filtrocorridas.analytics.AppAnalytics
 import android.accessibilityservice.GestureDescription
 import android.app.NotificationChannel
@@ -8,6 +9,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -79,6 +81,17 @@ import com.ligeirinho.filtrocorridas.setup.SetupChecks
 import com.ligeirinho.filtrocorridas.storage.ConfigRepository
 import com.ligeirinho.filtrocorridas.ui.FavoritesActivity
 import com.ligeirinho.filtrocorridas.account.AccountGate
+import com.ligeirinho.filtrocorridas.account.UsageTelemetry
+import com.ligeirinho.filtrocorridas.beta.AndroidBetaFrameSource
+import com.ligeirinho.filtrocorridas.beta.BetaEligibilityContext
+import com.ligeirinho.filtrocorridas.beta.BetaObservationOverlay
+import com.ligeirinho.filtrocorridas.beta.BetaObserverCoordinator
+import com.ligeirinho.filtrocorridas.beta.BetaPlatformId
+import com.ligeirinho.filtrocorridas.beta.BetaProfileRegistry
+import com.ligeirinho.filtrocorridas.beta.BetaSettings
+import com.ligeirinho.filtrocorridas.beta.BetaTelemetrySink
+import com.ligeirinho.filtrocorridas.beta.BetaWindowResolver
+import com.ligeirinho.filtrocorridas.beta.WindowResolutionResult
 import com.ligeirinho.filtrocorridas.voice.OfflineVoiceListener
 import com.ligeirinho.filtrocorridas.voice.RouteAlertPlayer
 import com.ligeirinho.filtrocorridas.voice.VoiceCommandParser
@@ -232,6 +245,16 @@ class UberAccessibilityService : AccessibilityService() {
     private var lastVoiceSkipLogAt: Long = 0L
     private var voiceHandledFingerprint: String = ""
     private var voiceHandledAt: Long = 0L
+
+    // Sandbox BETA (somente observacao, 100% lazy e isolado da camada estavel Moto)
+    private val betaSettingsLazy = lazy { BetaSettings(this) }
+    @Volatile private var betaCoordinator: BetaObserverCoordinator? = null
+
+    // Telemetria agregada zero-PII (O(1) local) e guarda de mustUpdate em corrida ativa
+    private var lastTelemetryOnlineTickAt: Long = 0L
+    private var lastTelemetryRejectedFp: String = ""
+    private var lastTelemetryRejectedAt: Long = 0L
+    private var lastMustUpdateDeferLogAt: Long = 0L
 
     internal data class VisibleDriverState(
         val isMonitored: Boolean,
@@ -392,7 +415,10 @@ class UberAccessibilityService : AccessibilityService() {
                 }
             }
             if (state.isMonitored) {
+                betaCoordinator?.preemptNow("windows_changed_driver")
                 currentForegroundPkg = state.resolvedPkg
+            } else if (state.preferredAppSource == "UBER" && state.uberWindowBounds != null) {
+                betaCoordinator?.preemptNow("windows_changed_uber_popup")
             }
             syncFloatingPill(config, state.isMonitored)
             return
@@ -481,6 +507,7 @@ class UberAccessibilityService : AccessibilityService() {
                             if (looksLikeRejectText || closeTo(lastOfferRejectTapPoint) || looksLikeTopRejectButton) {
                                 offerCycleGuard.commitUserRejectedToCache(now)?.let { rejected ->
                                     ledger.onUserRejected(rejected.offer)
+                                    recordTelemetryRejectedOnce(rejected.offer, config, now)
                                     log("[CACHE-OFERTA] Você recusou manualmente: salvei no cache caso toque de novo")
                                 }
                                 offerCycleGuard.clearActiveLock()
@@ -499,6 +526,7 @@ class UberAccessibilityService : AccessibilityService() {
         ) {
             lastUberEventAt = now
             lastUberBackgroundProbeUntil = maxOf(lastUberBackgroundProbeUntil, now + 7000L)
+            betaCoordinator?.preemptNow("uber_probe_event")
             if (config.debugMode && config.xrayDiagnosticEnabled && now - lastXrayWinEventAt > 4000L) {
                 lastXrayWinEventAt = now
                 log("[RAIO-X WIN-EVENT] ev=$eventType pkg=$pkg | ${buildWindowsXraySummary()}")
@@ -516,6 +544,9 @@ class UberAccessibilityService : AccessibilityService() {
                 return
             }
             val resolvedPkg = state.resolvedPkg.ifEmpty { pkg }
+            if (state.isMonitored) {
+                betaCoordinator?.preemptNow("driver_foreground_event")
+            }
             if (state.isMonitored || state.hasFullscreenNonDriverApp || isEnabledDriverPkg) {
                 currentForegroundPkg = resolvedPkg
             }
@@ -811,6 +842,7 @@ class UberAccessibilityService : AccessibilityService() {
                 when (latest.runState) {
                     RunState.ON -> {
                         configRepository.setRunStateQuick(RunState.PAUSED)
+                        betaCoordinator?.onPauseOrScreenOff()
                         cancelPendingAutoAction("filtro pausado no botão flutuante")
                         stopVoiceWindow()
                         offerCycleGuard.clearActiveLock()
@@ -864,6 +896,8 @@ class UberAccessibilityService : AccessibilityService() {
     private fun turnOffScreenReading(origin: String) {
         if (offRequested) return
         offRequested = true
+        betaCoordinator?.preemptNow("service_off")
+        UsageTelemetry.flushOnShiftEnd(applicationContext)
         cancelPendingAutoAction("filtro desligado")
         stopVoiceWindow()
         heartPromptPolicy.reset()
@@ -895,6 +929,8 @@ class UberAccessibilityService : AccessibilityService() {
         activeAsyncTrafficJob = null
         offerCycleGuard.clearActiveLock()
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        lastTelemetryOnlineTickAt = System.currentTimeMillis()
         scannerLoopJob = serviceScope.launch {
             while (isActive) {
                 var nextDelayMs = 780L
@@ -907,6 +943,8 @@ class UberAccessibilityService : AccessibilityService() {
                     }
                     // Tela apagada: nao gasta bateria tirando print nem rodando OCR
                     if (powerManager != null && !powerManager.isInteractive) {
+                        betaCoordinator?.onPauseOrScreenOff()
+                        lastTelemetryOnlineTickAt = System.currentTimeMillis()
                         if (heartPromptPolicy.onMonitoredAppLeft() == HeartPromptPolicy.Action.HIDE) {
                             overlayManager.hideHeartPrompt()
                         }
@@ -966,14 +1004,56 @@ class UberAccessibilityService : AccessibilityService() {
                     }
                     syncFloatingPill(config, state.isMonitored)
                     ledger.tickWork(now, config.runState)
+                    maybeRecordTelemetryOnlineAndFlush(now, config)
                     maybeLogStatus(now, config, state.isMonitored)
 
+                    val hasOpenStableRide = ledger.hasOpenRide() ||
+                        dualCoordinator.primaryRide != null ||
+                        dualCoordinator.queuedRide != null
+
                     if (config.isEnabled && (state.isMonitored || hasQuietUberProbe)) {
+                        betaCoordinator?.preemptNow(if (state.isMonitored) "stable_driver_monitored" else "quiet_uber_probe")
                         scanActiveScreen(
                             config = config,
                             visibleState = state,
                             quietProbeOnly = !state.isMonitored
                         )
+                    } else {
+                        val isKeyguardLocked = keyguardManager?.isKeyguardLocked == true
+                        val canRunBetaIdle = config.isEnabled &&
+                            !config.actionsPaused &&
+                            !state.isMonitored &&
+                            !hasQuietUberProbe &&
+                            !inOwnSettings &&
+                            !isKeyguardLocked &&
+                            !hasOpenStableRide &&
+                            (now - lastActiveRideScreenAt > 15_000L)
+                        if (canRunBetaIdle) {
+                            val betaSettings = betaSettingsLazy.value
+                            if (betaSettings.isAvailableInBuild &&
+                                betaSettings.isMasterEnabled() &&
+                                betaSettings.getEnabledPlatforms().isNotEmpty()
+                            ) {
+                                val eligibility = BetaEligibilityContext(
+                                    serviceEnabled = config.isEnabled,
+                                    licenseValid = AccountGate.isLicensed(applicationContext),
+                                    screenInteractive = powerManager?.isInteractive != false,
+                                    keyguardLocked = isKeyguardLocked,
+                                    userPaused = config.actionsPaused,
+                                    hasActiveOrQueuedStableRide = hasOpenStableRide,
+                                    hasQuietUberProbeActive = hasQuietUberProbe,
+                                    hasPendingStableActions = hasActiveAutoActionCountdown() || isRouteCheckInFlight(),
+                                    hasVisibleStableDriverWindow = state.isMonitored,
+                                    isOwnSettingsOpen = inOwnSettings,
+                                    hasStableOverlayVisible = overlayManager.isBannerVisible()
+                                )
+                                ensureBetaCoordinator().launchTickIfEligible(serviceScope, eligibility)
+                            } else {
+                                betaCoordinator?.preemptNow("beta_disabled")
+                            }
+                        } else {
+                            betaCoordinator?.preemptNow("beta_ineligible_idle")
+                        }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -1010,8 +1090,11 @@ class UberAccessibilityService : AccessibilityService() {
         if (!licenseAllowsWork()) return
         // Usa exclusivamente takeScreenshot + ML Kit OCR + Roteador Modular (99 / Uber) + Inspecao Visual de Pixels
         val frameStartedAt = System.currentTimeMillis()
-        val ownBannerRange = overlayManager.visibleBannerVerticalRange()
-        val bitmap = captureScreenBitmap() ?: return
+        val ownBannerRange = QuietUberProbeGuard.mergeExclusionVerticalRange(
+            stableRange = overlayManager.visibleBannerVerticalRange(),
+            betaExclusionRects = betaCoordinator?.currentBetaOverlayExclusionRects().orEmpty()
+        )
+        val bitmap = captureScreenBitmapWithBetaCooldownRetry() ?: return
         val visionText: Text
         val width: Int
         val height: Int
@@ -1130,6 +1213,29 @@ class UberAccessibilityService : AccessibilityService() {
             return
         }
 
+        val probeVerdict = QuietUberProbeGuard.evaluate(
+            parsed = ocrParsed,
+            quietProbeOnly = quietProbeOnly,
+            hasFullscreenNonDriverApp = visibleState.hasFullscreenNonDriverApp,
+            hasUberWindowBounds = visibleState.uberWindowBounds != null
+        )
+        if (!probeVerdict.allowed) {
+            if (visibleState.hasFullscreenNonDriverApp) {
+                val nowGuard = System.currentTimeMillis()
+                if (heartPromptPolicy.onMonitoredAppLeft() == HeartPromptPolicy.Action.HIDE) {
+                    overlayManager.hideHeartPrompt()
+                }
+                if (nowGuard - lastOfferSeenAt > 1200L) {
+                    cancelPendingAutoAction("app não monitorado em primeiro plano")
+                    offerCycleGuard.clearActiveLock()
+                    if (overlayManager.hideOfferBannerIfShowing(minAgeMs = 0L)) {
+                        resetActiveBannerOffer()
+                    }
+                }
+            }
+            return
+        }
+
         consecutiveNullOcrTicks = 0
         if (ocrParsed.isRideOffer) {
             // Nova oferta diferente na tela: limpa imediatamente qualquer banner antigo (ex.: RECUSANDO da oferta anterior)
@@ -1155,10 +1261,9 @@ class UberAccessibilityService : AccessibilityService() {
             }
         } else {
             val now = System.currentTimeMillis()
-            // Com outro app em tela cheia na frente (ex.: WhatsApp/YouTube) e so um banner flutuante da 99/Uber
-            // (ex.: "14 corrida(s) nas opcoes de corridas"), textos do WhatsApp/prints nao podem disparar
-            // transicoes de ciclo (EM_VIAGEM / AVALIACAO / CANCELADA / OCIOSO).
-            if (visibleState.hasFullscreenNonDriverApp && !ocrParsed.isContinuePrompt) {
+            // Com outro app em tela cheia na frente (ex.: iFood/inDrive/WhatsApp/YouTube) e so um banner flutuante
+            // da 99/Uber, textos do app em 1o plano nunca podem disparar transicoes de ciclo nem auto-clique em OK/Continuar.
+            if (visibleState.hasFullscreenNonDriverApp) {
                 if (heartPromptPolicy.onMonitoredAppLeft() == HeartPromptPolicy.Action.HIDE) {
                     overlayManager.hideHeartPrompt()
                 }
@@ -1247,7 +1352,11 @@ class UberAccessibilityService : AccessibilityService() {
             parsed = resolvedParsed,
             config = config,
             source = "OCR-${resolvedParsed.appSource}",
-            pendingShotBytes = pendingShotBytes
+            pendingShotBytes = pendingShotBytes,
+            allowContinuePrompt = QuietUberProbeGuard.shouldAllowContinuePrompt(
+                hasFullscreenNonDriverApp = visibleState.hasFullscreenNonDriverApp,
+                quietProbeOnly = quietProbeOnly
+            )
         )
     }
 
@@ -1404,12 +1513,24 @@ class UberAccessibilityService : AccessibilityService() {
         parsed: ParsedRideOffer,
         config: FilterConfig,
         source: String,
-        pendingShotBytes: ByteArray? = null
+        pendingShotBytes: ByteArray? = null,
+        allowContinuePrompt: Boolean = true
     ) {
         val now = System.currentTimeMillis()
         if (parsed.isInActiveRide) lastActiveRideScreenAt = now
+        val openBefore = ledger.openCount(parsed.appSource)
         runCatching { ledger.onScreen(parsed, now) }.onFailure {
             AppLog.failure("ganhos:ciclo", "Ganhos: erro no ciclo", it, applicationContext)
+        }
+        val openAfter = ledger.openCount(parsed.appSource)
+        if (openAfter > openBefore && !parsed.isRideOffer) {
+            UsageTelemetry.recordOfferAccepted(
+                context = applicationContext,
+                platformKey = parsed.appSource,
+                auto = false,
+                vehicle = configRepository.loadVehicleProfile().key,
+                zonesEnabled = config.zonesEnabled
+            )
         }
 
         dualCoordinator.onScreenObserved(parsed, config, now)?.let { evt ->
@@ -1465,7 +1586,7 @@ class UberAccessibilityService : AccessibilityService() {
         advanceCounterOfferJob(now)
 
         // A) Janela "Varias solicitacoes seguidas recusadas" ou aviso de cancelamento com "Confirm"/"Confirmar"/"Continuar conectado"
-        if (parsed.isContinuePrompt && !parsed.isRideOffer && config.autoClickContinueEnabled) {
+        if (allowContinuePrompt && parsed.isContinuePrompt && !parsed.isRideOffer && config.autoClickContinueEnabled) {
             if (now - lastContinueClickAt > 1200L) {
                 lastContinueClickAt = now
                 if (pendingShotBytes != null && config.saveRideScreenshotsEnabled && config.debugMode) {
@@ -1946,6 +2067,12 @@ class UberAccessibilityService : AccessibilityService() {
                         FuelCalculator.estimate(km, cached.offer.ridePrice, cached.offer.hourlyRate, config, requireFuelDisplayEnabled = false)?.cost
                     }
                     ledger.onOfferEvaluated(cached.offer, cached.evaluation.decision.name, ledgerFuel, now)
+                    UsageTelemetry.recordOfferSeen(
+                        context = applicationContext,
+                        platformKey = cached.offer.appSource,
+                        vehicle = configRepository.loadVehicleProfile().key,
+                        zonesEnabled = rawConfig.zonesEnabled
+                    )
                     statOffers++
 
                     val pickNeedsLearn = cached.trafficVerdict?.pickupPinDoubtful == true ||
@@ -2273,6 +2400,12 @@ class UberAccessibilityService : AccessibilityService() {
         }
         ledger.onOfferEvaluated(parsed, if (negotiatePriceOnly) "NEGOCIA" else decided.decision.name, ledgerFuel, now)
         if (!isSameOffer) {
+            UsageTelemetry.recordOfferSeen(
+                context = applicationContext,
+                platformKey = parsed.appSource,
+                vehicle = configRepository.loadVehicleProfile().key,
+                zonesEnabled = rawConfig.zonesEnabled
+            )
             logRouteSample(
                 parsed, config, driverFix, decided.decision.name,
                 knownPickup = decided.pickupCoords.firstOrNull(),
@@ -2294,7 +2427,7 @@ class UberAccessibilityService : AccessibilityService() {
         } else {
             rawHrFmt
         }
-        val profitLabel = fuelEstimate?.profitText
+        val profitLabel = RideCardBuilder.formatProfitText(fuelEstimate, parsed.ridePrice, config.showProfitMarginPct)
         val secondaryList = listOf(kmFmt, totKmFmt, ratingFmt, stopsFmt).filter { it.isNotEmpty() }
 
         var savedShotPath = ""
@@ -4201,8 +4334,11 @@ class UberAccessibilityService : AccessibilityService() {
 
     private suspend fun checkSameOfferSnapshot(parsed: ParsedRideOffer, config: FilterConfig): OfferScreenCheck {
         lastScreenshotErrorCode = 0
-        val ownBannerRange = overlayManager.visibleBannerVerticalRange()
-        val bitmap = captureScreenBitmap()
+        val ownBannerRange = QuietUberProbeGuard.mergeExclusionVerticalRange(
+            stableRange = overlayManager.visibleBannerVerticalRange(),
+            betaExclusionRects = betaCoordinator?.currentBetaOverlayExclusionRects().orEmpty()
+        )
+        val bitmap = captureScreenBitmapWithBetaCooldownRetry()
         if (bitmap == null) {
             return if (lastScreenshotErrorCode == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
                 OfferScreenCheck.CAPTURE_THROTTLED
@@ -4324,7 +4460,10 @@ class UberAccessibilityService : AccessibilityService() {
                 appTag = appTag,
                 now = now,
                 skipPreTapDelay = false,
-                onWillTap = { ledger.onAutoRejected(parsed, rejectReason, now) }
+                onWillTap = {
+                    ledger.onAutoRejected(parsed, rejectReason, now)
+                    recordTelemetryRejectedOnce(parsed, config, now)
+                }
             )
             return
         }
@@ -4412,7 +4551,10 @@ class UberAccessibilityService : AccessibilityService() {
                             appTag = appTag,
                             now = fireNow,
                             skipPreTapDelay = true,
-                            onWillTap = { ledger.onAutoRejected(tapOffer, rejectReason, fireNow) }
+                            onWillTap = {
+                                ledger.onAutoRejected(tapOffer, rejectReason, fireNow)
+                                recordTelemetryRejectedOnce(tapOffer, latestActionCfg, fireNow)
+                            }
                         )
                     }
                     is AutoActionDelay.Result.Aborted -> {
@@ -4633,6 +4775,20 @@ class UberAccessibilityService : AccessibilityService() {
             com.ligeirinho.filtrocorridas.account.SyncManager.syncInBackground(ctx)
         }
         if (com.ligeirinho.filtrocorridas.account.AccountGate.isLicensed(ctx)) return true
+        val accState = com.ligeirinho.filtrocorridas.account.AccountGate.state(ctx)
+        val hasOpenRide = (::ledger.isInitialized && ledger.hasOpenRide()) || dualCoordinator.primaryRide != null
+        if (QuietUberProbeGuard.shouldDeferMustUpdateForActiveRide(
+                mustUpdate = accState?.mustUpdate == true,
+                accountStatus = accState?.status,
+                hasOpenRide = hasOpenRide
+            )
+        ) {
+            if (now - lastMustUpdateDeferLogAt > 60_000L) {
+                lastMustUpdateDeferLogAt = now
+                log("[CONTA] Atualização obrigatória detectada com corrida em andamento: adiando bloqueio até o fim da corrida")
+            }
+            return true
+        }
         // Ao abrir o app de manha apos a licenca vencer de madrugada, aguarda ate 8s pela renovacao em andamento
         // antes de exibir "Filtro parado" ou logar erro (continua retornando false ate validar!).
         if (com.ligeirinho.filtrocorridas.account.AccountGate.hasSession(ctx) && now - licenseRefreshStartedAt in 0L..8_000L) {
@@ -4644,7 +4800,6 @@ class UberAccessibilityService : AccessibilityService() {
         }
         if (now - lastLicenseCardAt > 60_000L) {
             lastLicenseCardAt = now
-            val accState = com.ligeirinho.filtrocorridas.account.AccountGate.state(ctx)
             val headline = if (accState?.mustUpdate == true) "Atualização obrigatória" else "Filtro parado"
             val detail = if (accState?.mustUpdate == true) {
                 "Abra o Ligeirinho para instalar a nova versão"
@@ -5035,7 +5190,8 @@ class UberAccessibilityService : AccessibilityService() {
         config: FilterConfig,
         priceFmt: String,
         now: Long,
-        dropoffCoord: Pair<Double, Double>? = null
+        dropoffCoord: Pair<Double, Double>? = null,
+        auto: Boolean = true
     ) {
         stopRouteAlert()
         offerCycleGuard.clearActiveLock()
@@ -5044,6 +5200,13 @@ class UberAccessibilityService : AccessibilityService() {
             activeRideDropoffCoords[parsed.appSource] = parsed.dropoffAddress to dropoffCoord
         }
         ledger.onAccepted(parsed, now, alreadyInActiveRide = alreadyInActive)
+        UsageTelemetry.recordOfferAccepted(
+            context = applicationContext,
+            platformKey = parsed.appSource,
+            auto = auto,
+            vehicle = configRepository.loadVehicleProfile().key,
+            zonesEnabled = config.zonesEnabled
+        )
         dualCoordinator.onRideAccepted(parsed, config, priceFmt, now)?.let { evt ->
             log(evt.message)
             syncFloatingPill(config, true)
@@ -5268,7 +5431,7 @@ class UberAccessibilityService : AccessibilityService() {
                             log("[VOZ] $appTag Comando ACEITAR ('$spoken') disparado em ${parsed.acceptTapPoint} (sucesso=$ok)")
                             if (ok) {
                                 recordPostVoiceAcceptCooldown(parsed, System.currentTimeMillis())
-                                registerAccepted(parsed, latestCfg, priceFmt, fireNow, dropoffCoord)
+                                registerAccepted(parsed, latestCfg, priceFmt, fireNow, dropoffCoord, auto = false)
                             } else {
                                 clearPostVoiceAcceptCooldown()
                             }
@@ -5287,6 +5450,7 @@ class UberAccessibilityService : AccessibilityService() {
                                 log("[CACHE-OFERTA] Recusa por voz salva no cache caso toque de novo")
                             }
                             ledger.onAutoRejected(parsed, "Recusa por voz ('$spoken')", fireNow)
+                            recordTelemetryRejectedOnce(parsed, latestCfg, fireNow)
                             executeSurgicalReject(parsed, latestCfg, appTag, fireNow)
                         }
                     }
@@ -5331,7 +5495,7 @@ class UberAccessibilityService : AccessibilityService() {
                 val ok = performAcceptForOffer(parsed)
                 log("[LIBERADA] Botão do card: oferta ainda na tela, aceite disparado (sucesso=$ok) • ${parsed.pickupAddress} → ${parsed.dropoffAddress}")
                 if (ok) {
-                    registerAccepted(parsed, cfg, parsed.ridePrice?.let { String.format(PT_BR, "R$ %.2f", it) } ?: "", now)
+                    registerAccepted(parsed, cfg, parsed.ridePrice?.let { String.format(PT_BR, "R$ %.2f", it) } ?: "", now, auto = false)
                     overlayManager.confirmQuickAction("✓ Aceita")
                     return@launch
                 }
@@ -5468,8 +5632,151 @@ class UberAccessibilityService : AccessibilityService() {
         ConfigRepository.appendLog("[$time] $message", applicationContext)
     }
 
+    private fun betaPlatformTelemetryKey(id: BetaPlatformId): String = when (id) {
+        BetaPlatformId.IFOOD -> "ifood_beta"
+        BetaPlatformId.INDRIVE -> "indrive_beta"
+        BetaPlatformId.KEETA -> "keeta_beta"
+        BetaPlatformId.URBANO_NORTE -> "urbano_norte_beta"
+        BetaPlatformId.LADY_DRIVER -> "lady_driver_beta"
+        BetaPlatformId.MACHINE_WL -> "machine_wl_beta"
+        BetaPlatformId.FABRICA704_WL -> "fabrica704_wl_beta"
+    }
+
+    private fun resolveTopNonOverlayExactPackageForBeta(): String? {
+        val ownPkg = packageName
+        val wins = runCatching { windows }.getOrNull().orEmpty().sortedByDescending { it.layer }
+        val rect = Rect()
+        for (win in wins) {
+            val pkg = runCatching { win.root?.packageName?.toString() }.getOrNull() ?: continue
+            if (pkg == ownPkg && win.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue
+            win.getBoundsInScreen(rect)
+            if (rect.width() <= 0 || rect.height() <= BetaWindowResolver.MIN_WINDOW_HEIGHT_PX) continue
+            if (win.isInPictureInPictureMode) continue
+            if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION && rect.width() == rect.height()) continue
+            return pkg
+        }
+        return null
+    }
+
+    private fun ensureBetaCoordinator(): BetaObserverCoordinator {
+        betaCoordinator?.let { return it }
+        val telemetrySink = object : BetaTelemetrySink {
+            override fun onBetaObservation(
+                platformId: BetaPlatformId,
+                parseOk: Boolean,
+                incomplete: Boolean,
+                hadError: Boolean,
+                ocrMs: Long
+            ) {
+                val cfg = runCatching { configRepository.load() }.getOrNull()
+                val vehicle = runCatching { configRepository.loadVehicleProfile().key }.getOrDefault("moto")
+                UsageTelemetry.recordBetaObservation(
+                    context = applicationContext,
+                    platformKey = betaPlatformTelemetryKey(platformId),
+                    parseOk = parseOk,
+                    incomplete = incomplete,
+                    hadError = hadError,
+                    ocrMs = ocrMs,
+                    vehicle = vehicle,
+                    zonesEnabled = cfg?.zonesEnabled ?: false
+                )
+            }
+        }
+        val settings = betaSettingsLazy.value
+        val frameSource = AndroidBetaFrameSource(this)
+        val betaOverlay = BetaObservationOverlay(this)
+        val created = BetaObserverCoordinator(
+            settings = settings,
+            registry = BetaProfileRegistry.default(),
+            extractors = BetaObserverCoordinator.defaultExtractors(),
+            frameSource = frameSource,
+            overlay = betaOverlay,
+            windowResolver = { reg, enabled ->
+                when (val resolved = BetaWindowResolver.resolveFromService(this, reg, enabled)) {
+                    is WindowResolutionResult.Matched -> {
+                        val stableRects = if (::overlayManager.isInitialized) {
+                            overlayManager.currentOverlayExclusionRects()
+                        } else {
+                            emptyList()
+                        }
+                        if (stableRects.isEmpty()) resolved
+                        else resolved.copy(ownOverlayScreenRects = (resolved.ownOverlayScreenRects + stableRects).distinct())
+                    }
+                    else -> resolved
+                }
+            },
+            currentExactPackageProvider = { resolveTopNonOverlayExactPackageForBeta() },
+            telemetry = telemetrySink
+        )
+        betaCoordinator = created
+        return created
+    }
+
+    /**
+     * Protecao contra o cooldown fisico de 1 s do Android `takeScreenshot` quando a camada BETA acabou de
+     * capturar uma tela e a Uber/99 assumiu o primeiro plano logo em seguida. Quando BETA esta desligada
+     * (`lastBetaScreenshotAtMs == 0L`), devolve `null` imediatamente com zero atraso e zero alteracao na Moto.
+     */
+    private suspend fun captureScreenBitmapWithBetaCooldownRetry(): Bitmap? {
+        val first = captureScreenBitmap()
+        if (first != null) return first
+        val lastBetaAt = betaCoordinator?.lastBetaScreenshotAtMs ?: 0L
+        if (QuietUberProbeGuard.shouldRetryMotoCaptureAfterBetaCooldown(
+                nowMs = System.currentTimeMillis(),
+                lastBetaScreenshotAtMs = lastBetaAt,
+                lastErrorCode = lastScreenshotErrorCode,
+                secureWindowErrorCode = ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
+            )
+        ) {
+            delay(QuietUberProbeGuard.BETA_SCREENSHOT_RETRY_DELAY_MS)
+            return captureScreenBitmap()
+        }
+        return null
+    }
+
+    private fun recordTelemetryRejectedOnce(parsed: ParsedRideOffer, config: FilterConfig, now: Long) {
+        val fp = parsed.fingerprint.ifBlank { "${parsed.appSource}:${parsed.ridePrice}:${parsed.dropoffAddress}" }
+        if (fp == lastTelemetryRejectedFp && now - lastTelemetryRejectedAt < 10_000L) return
+        lastTelemetryRejectedFp = fp
+        lastTelemetryRejectedAt = now
+        UsageTelemetry.recordOfferRejected(
+            context = applicationContext,
+            platformKey = parsed.appSource,
+            vehicle = configRepository.loadVehicleProfile().key,
+            zonesEnabled = config.zonesEnabled
+        )
+    }
+
+    private fun maybeRecordTelemetryOnlineAndFlush(now: Long, config: FilterConfig) {
+        if (lastTelemetryOnlineTickAt <= 0L || now < lastTelemetryOnlineTickAt) {
+            lastTelemetryOnlineTickAt = now
+        } else if (config.runState == RunState.ON) {
+            val elapsedMs = now - lastTelemetryOnlineTickAt
+            if (elapsedMs >= 60_000L) {
+                val wholeMin = (elapsedMs / 60_000L).toInt()
+                val deltaMin = wholeMin.coerceIn(1, 15)
+                lastTelemetryOnlineTickAt = if (wholeMin > 15) now else lastTelemetryOnlineTickAt + wholeMin * 60_000L
+                UsageTelemetry.recordOnlineMinutes(
+                    context = applicationContext,
+                    deltaMinutes = deltaMin,
+                    vehicle = configRepository.loadVehicleProfile().key,
+                    zonesEnabled = config.zonesEnabled
+                )
+            }
+        } else {
+            lastTelemetryOnlineTickAt = now
+        }
+        UsageTelemetry.maybeFlushPeriodic(applicationContext)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        betaCoordinator?.onConfigurationChanged()
+    }
+
     override fun onInterrupt() {
         log("[SERVICO] O Android interrompeu a leitura de tela (onInterrupt)")
+        betaCoordinator?.onInterrupt()
         cancelPendingAutoAction("serviço interrompido")
         stopRouteAlert()
         stopVoiceWindow()
@@ -5510,6 +5817,9 @@ class UberAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        betaCoordinator?.shutdown()
+        betaCoordinator = null
+        UsageTelemetry.flushOnShiftEnd(applicationContext)
         if (::ledger.isInitialized) runCatching { ledger.flush() }
         log("Servico encerrado (onDestroy)")
         running = false
