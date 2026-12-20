@@ -21,6 +21,7 @@ import com.ligeirinho.filtrocorridas.account.PlanProducts
 import com.ligeirinho.filtrocorridas.account.SyncManager
 import com.ligeirinho.filtrocorridas.platforms.DriverFallbackModality
 import com.ligeirinho.filtrocorridas.platforms.OfferDomain
+import com.ligeirinho.filtrocorridas.platforms.PlatformId
 import com.ligeirinho.filtrocorridas.platforms.PlatformProfileRegistry
 import com.ligeirinho.filtrocorridas.platforms.PlatformReaderSettings
 import com.ligeirinho.filtrocorridas.model.FilterConfig
@@ -28,6 +29,7 @@ import com.ligeirinho.filtrocorridas.model.ModePreset
 import com.ligeirinho.filtrocorridas.model.VehicleProfile
 import com.ligeirinho.filtrocorridas.overlay.CardPalette
 import com.ligeirinho.filtrocorridas.overlay.ColorBlindMode
+import com.ligeirinho.filtrocorridas.setup.OemSettingsNavigator
 import com.ligeirinho.filtrocorridas.setup.SetupChecks
 import com.ligeirinho.filtrocorridas.storage.ConfigRepository
 import java.text.SimpleDateFormat
@@ -797,9 +799,86 @@ private fun MainActivity.buildBetaSettingsSection(v: V7): View? {
                 }
             )
         }
+        val customRegional = readerSettings.getCustomRegionalBindings()
+        for (binding in customRegional) {
+            val familyLabel = if (binding.familyPlatformId == PlatformId.MACHINE_WL) "Machine" else "Fábrica 704"
+            rows += v.row(
+                binding.exactPackage,
+                "App regional · $familyLabel (somente leitura)",
+                v.button("Remover", V7.Btn.DANGER, small = true) {
+                    readerSettings.removeCustomRegionalPackage(binding.exactPackage)
+                    scheduleV7Render()
+                }
+            )
+        }
+        rows += v.row(
+            "Adicionar app regional",
+            "Escolha outro app Machine ou Fábrica 704 instalado no celular.",
+            v.button("Adicionar", V7.Btn.TONAL, small = true) {
+                showAddRegionalAppDialog(readerSettings)
+            }
+        )
     }
     with(v) { card.rows(*rows.toTypedArray()) }
     return v.section("Outras plataformas (BETA) · ${vehicle.label}", null, card)
+}
+
+private fun MainActivity.showAddRegionalAppDialog(readerSettings: PlatformReaderSettings) {
+    val container = android.widget.LinearLayout(this).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        val pad = (resources.displayMetrics.density * 20).toInt()
+        setPadding(pad, (resources.displayMetrics.density * 12).toInt(), pad, 0)
+    }
+    val input = android.widget.EditText(this).apply {
+        hint = "Ex.: br.com.suacooperativa.motorista"
+        isSingleLine = true
+    }
+    val lastPkg = PlatformReaderSettings.getLastExternalPackage(this)
+    if (!lastPkg.isNullOrBlank()) {
+        val fillBtn = com.google.android.material.button.MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply {
+            text = "Usar último aberto: $lastPkg"
+            isAllCaps = false
+            setOnClickListener { input.setText(lastPkg) }
+        }
+        container.addView(fillBtn)
+    }
+    container.addView(input)
+    val familyGroup = android.widget.RadioGroup(this).apply {
+        orientation = android.widget.LinearLayout.HORIZONTAL
+        setPadding(0, (resources.displayMetrics.density * 10).toInt(), 0, 0)
+    }
+    val rbMachine = android.widget.RadioButton(this).apply {
+        id = android.view.View.generateViewId()
+        text = "Machine"
+        isChecked = true
+    }
+    val rb704 = android.widget.RadioButton(this).apply {
+        id = android.view.View.generateViewId()
+        text = "Fábrica 704"
+    }
+    familyGroup.addView(rbMachine)
+    familyGroup.addView(rb704)
+    container.addView(familyGroup)
+
+    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        .setTitle("Adicionar app regional")
+        .setMessage("Modo somente leitura (BETA). Não aceita Uber, 99 nem apps do sistema.")
+        .setView(container)
+        .setNegativeButton("Cancelar", null)
+        .setPositiveButton("Salvar") { _, _ ->
+            val pkg = input.text?.toString().orEmpty().trim()
+            val family = if (rb704.isChecked) PlatformId.FABRICA704_WL else PlatformId.MACHINE_WL
+            val ok = readerSettings.addCustomRegionalPackage(pkg, family, packageName)
+            if (ok) {
+                v7Toast("App regional adicionado")
+                scheduleV7Render()
+            } else {
+                v7Toast("Pacote inválido, já cadastrado ou protegido")
+            }
+        }
+        .show()
 }
 
 // ------------------------------------------------ controles de rota e transito
@@ -1167,6 +1246,11 @@ private fun MainActivity.optionalPermsParts(v: V7): List<View?> {
     val overlayOk = snap?.overlayOk ?: android.provider.Settings.canDrawOverlays(this)
     val guide = SetupChecks.brandGuide()
 
+    val oemBtnLabel = if (guide.family == OemSettingsNavigator.OemFamily.XIAOMI_MIUI_HYPEROS) {
+        "Inicialização automática e pop-up"
+    } else {
+        "Permissões da ${guide.brand}"
+    }
     val card = v.card()
     with(v) {
         card.rows(
@@ -1186,7 +1270,9 @@ private fun MainActivity.optionalPermsParts(v: V7): List<View?> {
                 if (BuildConfig.IS_PLAY) "Evita que o Android feche o filtro em segundo plano (abra Bateria › Sem restrição)."
                 else "Evita que o Android feche o filtro no meio do turno.",
                 if (batteryOk) v.badge("Liberado", V7.Tone.OK, R.drawable.v7_ic_check, 14f)
-                else v.button("Liberar", V7.Btn.TONAL, small = true) { SetupChecks.open(this@optionalPermsParts, SetupChecks.batteryIntents(this@optionalPermsParts)) },
+                else v.button("Liberar", V7.Btn.TONAL, small = true) {
+                    SetupChecks.open(this@optionalPermsParts, SetupChecks.batteryIntents(this@optionalPermsParts), guide.batteryExtra)
+                },
                 lead = v.leadIcon(
                     R.drawable.v7_ic_battery,
                     if (batteryOk) v.cOkSoft else v.cElev,
@@ -1197,7 +1283,13 @@ private fun MainActivity.optionalPermsParts(v: V7): List<View?> {
                 "Testar o card (Sobrepor apps)",
                 "Só para ver a prévia do card aqui no painel. O card em cima das corridas já funciona sem isso.",
                 if (overlayOk) v.badge("Liberado", V7.Tone.OK, R.drawable.v7_ic_check, 14f)
-                else v.button("Liberar", V7.Btn.TONAL, small = true) { SetupChecks.open(this@optionalPermsParts, SetupChecks.overlayIntents(this@optionalPermsParts)) },
+                else v.button("Liberar", V7.Btn.TONAL, small = true) {
+                    SetupChecks.open(
+                        this@optionalPermsParts,
+                        SetupChecks.overlayIntents(this@optionalPermsParts),
+                        "Ative “Sobrepor a outros apps” para o Ligeirinho."
+                    )
+                },
                 lead = v.leadIcon(
                     R.drawable.v7_ic_layers,
                     if (overlayOk) v.cOkSoft else v.cElev,
@@ -1206,10 +1298,22 @@ private fun MainActivity.optionalPermsParts(v: V7): List<View?> {
             )
         )
     }
+    val oemButton = if (guide.needsOemBackgroundButton) {
+        v.button(oemBtnLabel, V7.Btn.TONAL, iconRes = R.drawable.v7_ic_shield) {
+            SetupChecks.open(this, SetupChecks.oemBackgroundIntents(this), guide.batteryExtra)
+        }
+    } else null
+    val pathsHint = v.hint(
+        "Caminhos no seu ${guide.brand}:\n" +
+            "• Acessibilidade: ${guide.accessibilityPath}\n" +
+            "• Configurações restritas: ${guide.restrictedPath}"
+    )
     return listOf(
         v.note("O filtro já funciona sem estas permissões. Libere só o que você quiser usar."),
         v.section("Opcionais", null, card),
-        if (!batteryOk && guide.batteryExtra != null) v.hint(guide.batteryExtra) else null
+        oemButton,
+        if (!batteryOk && guide.batteryExtra != null) v.hint(guide.batteryExtra) else null,
+        pathsHint
     )
 }
 

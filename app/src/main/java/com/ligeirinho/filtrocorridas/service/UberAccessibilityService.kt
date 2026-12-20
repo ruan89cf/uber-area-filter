@@ -28,6 +28,7 @@ import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.app.NotificationCompat
 import com.google.mlkit.vision.common.InputImage
@@ -277,6 +278,7 @@ class UberAccessibilityService : AccessibilityService() {
         }
     private var vehicleChangeHandle: AutoCloseable? = null
     @Volatile private var betaCoordinator: PlatformObserverCoordinator? = null
+    @Volatile private var betaCoordinatorRegionalSig: String = ""
     private val driverFallbackDedup = OfferObservationDedup()
     private val driverFallbackOverlayLazy = lazy { PlatformOverlayCard(this) }
     @Volatile private var driverFallbackOverlayActive: Boolean = false
@@ -296,8 +298,20 @@ class UberAccessibilityService : AccessibilityService() {
         val resolvedPkg: String,
         val preferredAppSource: String?,
         val uberWindowBounds: Rect?,
-        val hasFullscreenNonDriverApp: Boolean
+        val hasFullscreenNonDriverApp: Boolean,
+        val nineNineWindowBounds: Rect? = null
     )
+
+    private fun currentScreenSizePx(): Pair<Int, Int> {
+        val wmBounds = runCatching {
+            (getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.currentWindowMetrics?.bounds
+        }.getOrNull()
+        if (wmBounds != null && wmBounds.width() > 0 && wmBounds.height() > 0) {
+            return wmBounds.width() to wmBounds.height()
+        }
+        val dm = resources.displayMetrics
+        return dm.widthPixels.coerceAtLeast(1) to dm.heightPixels.coerceAtLeast(1)
+    }
 
     // Somente apps de MOTORISTA (evita monitorar com.ubercab passageiro, com.taxis99 passageiro, uberchip, digio.uber...)
     private val nineNinePkgKeywords = listOf("com.app99.driver", "com.didiglobal.driver", "com.didi.driver")
@@ -497,9 +511,7 @@ class UberAccessibilityService : AccessibilityService() {
                             src?.contentDescription?.let { append(' ').append(it) }
                         }
                     )
-                    val dm = resources.displayMetrics
-                    val screenW = dm.widthPixels
-                    val screenH = dm.heightPixels
+                    val (screenW, screenH) = currentScreenSizePx()
                     fun closeTo(pt: Pair<Float, Float>?): Boolean {
                         if (pt == null || rect.isEmpty) return false
                         return hypot((rect.centerX() - pt.first).toDouble(), (rect.centerY() - pt.second).toDouble()) <= 180.0
@@ -613,8 +625,7 @@ class UberAccessibilityService : AccessibilityService() {
             return true
         }
         if (pipMediaKeywords.any { pkg.contains(it) }) {
-            val screenW = resources.displayMetrics.widthPixels
-            val screenH = resources.displayMetrics.heightPixels
+            val (screenW, screenH) = currentScreenSizePx()
             val winRect = Rect()
             var hasFullscreenWindow = false
             try {
@@ -675,8 +686,7 @@ class UberAccessibilityService : AccessibilityService() {
             return VisibleDriverState(false, "", null, null, false)
         }
 
-        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val (screenW, screenH) = currentScreenSizePx()
         val minCardWindowHeight = (screenH * 0.18f).toInt()
         val fullscreenHeight = (screenH * 0.72f).toInt()
         val now = System.currentTimeMillis()
@@ -685,6 +695,7 @@ class UberAccessibilityService : AccessibilityService() {
         var topUberRect: Rect? = null
         var topUberLayer = Int.MIN_VALUE
         var top99Pkg = ""
+        var top99Rect: Rect? = null
         var top99Layer = Int.MIN_VALUE
         var topOtherFullscreenPkg = ""
         var topOtherFullscreenLayer = Int.MIN_VALUE
@@ -734,6 +745,7 @@ class UberAccessibilityService : AccessibilityService() {
                     if (win.layer > top99Layer) {
                         top99Layer = win.layer
                         top99Pkg = wPkg.ifEmpty { "com.app99.driver" }
+                        top99Rect = Rect(rect)
                     }
                 } else if (com.ligeirinho.filtrocorridas.BuildConfig.DEBUG && config.debugMode && debugExtraPkgKeywords.any { wPkg.contains(it) } && rect.height() >= minCardWindowHeight) {
                     if (win.layer > top99Layer) {
@@ -785,7 +797,8 @@ class UberAccessibilityService : AccessibilityService() {
                     resolvedPkg = top99Pkg,
                     preferredAppSource = "99",
                     uberWindowBounds = null,
-                    hasFullscreenNonDriverApp = false
+                    hasFullscreenNonDriverApp = false,
+                    nineNineWindowBounds = top99Rect
                 )
             }
         }
@@ -1189,7 +1202,9 @@ class UberAccessibilityService : AccessibilityService() {
                 packageKey = visibleState.resolvedPkg.ifBlank { visibleState.preferredAppSource ?: "driver" },
                 captureMode = captureMode,
                 uberWindowBounds = visibleState.uberWindowBounds,
-                recognizer = textRecognizer
+                recognizer = textRecognizer,
+                nineNineWindowBounds = visibleState.nineNineWindowBounds,
+                allowSingle99Crop = true
             )
             if (pass1.failed || remainingMs() <= 0) return
             var curLines = outsideBeta(pass1.orderedLines)
@@ -2256,7 +2271,7 @@ class UberAccessibilityService : AccessibilityService() {
                     )
 
                     val bannerHideMs = config.bannerAutoHideSeconds.coerceIn(1, 30) * 1000L
-                    val cachedScreenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+                    val (_, cachedScreenH) = currentScreenSizePx()
                     val cachedRejectYFrac = rawParsed.rejectTapPoint?.second?.let { it / cachedScreenH.toFloat() }
                     val cachedAnchorMode = CardLayoutMetrics.resolveAnchorMode(
                         appSource = rawParsed.appSource,
@@ -2704,7 +2719,7 @@ class UberAccessibilityService : AccessibilityService() {
 
         val bannerHideMs = config.bannerAutoHideSeconds.coerceIn(1, 30) * 1000L
         val sameBannerOffer = isSameActiveBannerOffer(parsed)
-        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val (_, screenH) = currentScreenSizePx()
         val rejectYFrac = (parsed.rejectTapPoint?.second ?: rawParsed.rejectTapPoint?.second)?.let { it / screenH.toFloat() }
         val offerAnchorMode = CardLayoutMetrics.resolveAnchorMode(
             appSource = parsed.appSource,
@@ -5826,6 +5841,7 @@ class UberAccessibilityService : AccessibilityService() {
 
     private fun resolveTopNonOverlayExactPackageForBeta(): String? {
         val ownPkg = packageName
+        val (_, screenH) = currentScreenSizePx()
         val wins = runCatching { windows }.getOrNull().orEmpty().sortedByDescending { it.layer }
         val rect = Rect()
         for (win in wins) {
@@ -5835,6 +5851,18 @@ class UberAccessibilityService : AccessibilityService() {
             if (rect.width() <= 0 || rect.height() <= PlatformWindowResolver.MIN_WINDOW_HEIGHT_PX) continue
             if (win.isInPictureInPictureMode) continue
             if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION && rect.width() == rect.height()) continue
+            if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                rect.height() >= (screenH * 0.50f).toInt() &&
+                pkg != ownPkg &&
+                !PlatformProfileRegistry.isProtectedStableDriverPackage(pkg) &&
+                !pkg.startsWith("android") &&
+                !pkg.startsWith("com.android.") &&
+                !pkg.startsWith("com.google.android.") &&
+                !pkg.contains("launcher", ignoreCase = true) &&
+                !PlatformProfileRegistry.default().isKnownPlatformPackage(pkg)
+            ) {
+                PlatformReaderSettings.recordLastExternalPackage(applicationContext, pkg)
+            }
             return pkg
         }
         return null
@@ -5883,8 +5911,12 @@ class UberAccessibilityService : AccessibilityService() {
     }
 
     private fun ensureBetaCoordinator(vehicle: VehicleProfile): PlatformObserverCoordinator {
+        val settings = platformSettingsFor(vehicle)
+        val regionalSig = settings.getCustomRegionalBindings()
+            .sortedBy { it.exactPackage }
+            .joinToString(",") { "${it.exactPackage}|${it.familyPlatformId.name}" }
         betaCoordinator?.let { existing ->
-            if (existing.settings.vehicle == vehicle) return existing
+            if (existing.settings.vehicle == vehicle && betaCoordinatorRegionalSig == regionalSig) return existing
             existing.shutdown()
             betaCoordinator = null
         }
@@ -5910,12 +5942,11 @@ class UberAccessibilityService : AccessibilityService() {
             }
         }
         val readers = readersFor(vehicle)
-        val settings = platformSettingsFor(vehicle)
         val frameSource = AndroidPlatformFrameSource(this)
         val platformOverlay = PlatformOverlayCard(this)
         val created = PlatformObserverCoordinator(
             settings = settings,
-            registry = readers.registry(PlatformRulesStore.buildRegistry(this)),
+            registry = settings.applyCustomRegionalBindings(readers.registry(PlatformRulesStore.buildRegistry(this))),
             extractors = PlatformObserverCoordinator.defaultExtractors(),
             frameSource = frameSource,
             overlay = platformOverlay,
@@ -5948,6 +5979,7 @@ class UberAccessibilityService : AccessibilityService() {
             telemetry = telemetrySink,
             platformExtractors = readers.extractors
         )
+        betaCoordinatorRegionalSig = regionalSig
         betaCoordinator = created
         return created
     }

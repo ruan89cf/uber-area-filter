@@ -12,13 +12,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
 import com.ligeirinho.filtrocorridas.adb.StandaloneAdbBridge
 import com.ligeirinho.filtrocorridas.model.FilterConfig
 import com.ligeirinho.filtrocorridas.service.DriverLocationProvider
 import com.ligeirinho.filtrocorridas.service.UberAccessibilityService
 import com.ligeirinho.filtrocorridas.shizuku.ShizukuTapBridge
-import androidx.core.net.toUri
 import androidx.core.content.edit
 
 /**
@@ -418,68 +418,85 @@ object SetupChecks {
     // Telas do Android (cada uma com plano B se o fabricante mudou o caminho)
     // ------------------------------------------------------------------
 
-    private const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"
+    fun accessibilityIntents(context: Context): List<Intent> =
+        OemSettingsNavigator.accessibilityIntents(
+            serviceComponent = serviceComponent(context).flattenToString(),
+            device = OemSettingsNavigator.DeviceInfo.current()
+        ).map { it.toIntent() }
 
-    fun accessibilityIntents(context: Context): List<Intent> = listOf(
-        // A chave extra so destaca o Filtro na lista (Pixel/Motorola); os outros ignoram
-        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            .putExtra(EXTRA_FRAGMENT_ARG_KEY, serviceComponent(context).flattenToString()),
-        Intent(Settings.ACTION_SETTINGS)
-    )
+    fun appDetailsIntents(context: Context): List<Intent> =
+        OemSettingsNavigator.appDetailsIntents(context.packageName).map { it.toIntent() }
 
-    fun appDetailsIntents(context: Context): List<Intent> = listOf(
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
-        Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
-    )
-
-    fun notificationIntents(context: Context): List<Intent> = listOf(
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
-    )
-
-    @SuppressLint("BatteryLife")
-    fun batteryIntents(context: Context): List<Intent> = if (com.ligeirinho.filtrocorridas.BuildConfig.IS_PLAY) {
-        listOf(
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        )
-    } else {
-        listOf(
-            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()),
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
-        )
+    fun notificationIntents(context: Context): List<Intent> {
+        val uid = runCatching { context.applicationInfo.uid }.getOrDefault(-1)
+        return OemSettingsNavigator.notificationIntents(context.packageName, uid).map { it.toIntent() }
     }
 
-    fun overlayIntents(context: Context): List<Intent> = listOf(
-        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri()),
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
-    )
+    @SuppressLint("BatteryLife")
+    fun batteryIntents(context: Context): List<Intent> {
+        val appLabel = runCatching {
+            context.applicationInfo.loadLabel(context.packageManager).toString()
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: context.packageName
+        return OemSettingsNavigator.batteryIntents(
+            packageName = context.packageName,
+            appLabel = appLabel,
+            isPlay = com.ligeirinho.filtrocorridas.BuildConfig.IS_PLAY,
+            device = OemSettingsNavigator.DeviceInfo.current()
+        ).map { it.toIntent() }
+    }
 
-    fun aboutPhoneIntents(): List<Intent> = listOf(
-        Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).putExtra(EXTRA_FRAGMENT_ARG_KEY, "build_number"),
-        Intent(Settings.ACTION_SETTINGS)
-    )
+    fun oemBackgroundIntents(context: Context): List<Intent> {
+        val device = OemSettingsNavigator.DeviceInfo.current()
+        val intents = OemSettingsNavigator.oemBackgroundIntents(context.packageName, device)
+            .map { it.toIntent() }
+            .toMutableList()
+        if (OemSettingsNavigator.detectFamily(device) == OemSettingsNavigator.OemFamily.XIAOMI_MIUI_HYPEROS) {
+            val launch = runCatching {
+                context.packageManager.getLaunchIntentForPackage(OemSettingsNavigator.PKG_MIUI_SECURITY_CENTER)
+            }.getOrNull()
+            if (launch != null) {
+                val fallbackIdx = intents.indexOfFirst { it.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS }
+                if (fallbackIdx >= 0) intents.add(fallbackIdx, launch) else intents.add(launch)
+            }
+        }
+        return intents
+    }
+
+    fun overlayIntents(context: Context): List<Intent> =
+        OemSettingsNavigator.overlayIntents(
+            packageName = context.packageName,
+            device = OemSettingsNavigator.DeviceInfo.current()
+        ).map { it.toIntent() }
+
+    fun aboutPhoneIntents(): List<Intent> =
+        OemSettingsNavigator.aboutPhoneIntents().map { it.toIntent() }
 
     /** Abre as Opcoes do desenvolvedor ja com "Depuracao por Wi-Fi" destacada (quando o Android aceita). */
-    fun developerOptionsIntents(highlightWireless: Boolean): List<Intent> = listOf(
-        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
-            if (highlightWireless) putExtra(EXTRA_FRAGMENT_ARG_KEY, "toggle_adb_wireless")
-        },
-        Intent(Settings.ACTION_SETTINGS)
-    )
+    fun developerOptionsIntents(highlightWireless: Boolean): List<Intent> =
+        OemSettingsNavigator.developerOptionsIntents(highlightWireless).map { it.toIntent() }
 
-    fun wifiIntents(): List<Intent> = listOf(
-        Intent(Settings.Panel.ACTION_WIFI),
-        Intent(Settings.ACTION_WIFI_SETTINGS)
-    )
+    fun wifiIntents(): List<Intent> =
+        OemSettingsNavigator.wifiIntents().map { it.toIntent() }
 
-    /** Tenta cada tela em ordem; devolve false se nenhuma abriu. */
-    fun open(activity: Activity, intents: List<Intent>): Boolean {
+    /**
+     * Tenta cada tela em ordem; nunca descarta intents padrao por resolveActivity nulo (Android 11+).
+     * Se cair no fallback generico ACTION_SETTINGS ou nada abrir, exibe Toast com [fallbackHint].
+     */
+    fun open(activity: Activity, intents: List<Intent>, fallbackHint: String? = null): Boolean {
         for (intent in intents) {
             val ok = runCatching { activity.startActivity(intent) }.isSuccess
-            if (ok) return true
+            if (ok) {
+                val isGenericSettings = intent.action == Settings.ACTION_SETTINGS &&
+                    !intent.hasExtra(OemSettingsNavigator.EXTRA_FRAGMENT_ARG_KEY)
+                if (isGenericSettings && !fallbackHint.isNullOrBlank()) {
+                    Toast.makeText(activity, fallbackHint, Toast.LENGTH_LONG).show()
+                }
+                return true
+            }
         }
+        val msg = fallbackHint?.takeIf { it.isNotBlank() }
+            ?: "Não foi possível abrir esta tela automaticamente. Abra as Configurações do celular."
+        Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
         return false
     }
 
@@ -487,70 +504,6 @@ object SetupChecks {
     // Caminhos por fabricante (o nome das telas muda de marca para marca)
     // ------------------------------------------------------------------
 
-    data class BrandGuide(
-        val brand: String,
-        val aboutPath: String,
-        val buildLabel: String,
-        val devOptionsPath: String,
-        val batteryExtra: String?,
-        val tapExtra: String?
-    )
-
-    fun brandGuide(): BrandGuide {
-        val m = (Build.MANUFACTURER ?: "").lowercase()
-        return when {
-            m.contains("samsung") -> BrandGuide(
-                brand = "Samsung",
-                aboutPath = "Configurações > Sobre o telefone > Informações do software",
-                buildLabel = "Número de compilação",
-                devOptionsPath = "Configurações > Opções do desenvolvedor (no fim da lista)",
-                batteryExtra = "Na Samsung, confira também: Configurações > Bateria > Limites de uso em segundo plano, " +
-                    "e tire o Ligeirinho de “Apps em suspensão”.",
-                tapExtra = null
-            )
-            m.contains("xiaomi") || m.contains("redmi") || m.contains("poco") -> BrandGuide(
-                brand = "Xiaomi / Redmi / POCO",
-                aboutPath = "Configurações > Sobre o telefone",
-                buildLabel = "Versão do HyperOS (ou Versão da MIUI)",
-                devOptionsPath = "Configurações > Configurações adicionais > Opções do desenvolvedor",
-                batteryExtra = "Na Xiaomi, confira também: Configurações > Apps > Gerenciar apps > Ligeirinho > " +
-                    "Economia de bateria > Sem restrições, e ligue “Inicialização automática”.",
-                tapExtra = "Na Xiaomi, ligue também “Depuração USB (configurações de segurança)” nas Opções do " +
-                    "desenvolvedor. Sem ela o Android recusa os toques automáticos."
-            )
-            m.contains("motorola") || m.contains("lenovo") -> BrandGuide(
-                brand = "Motorola",
-                aboutPath = "Configurações > Sobre o telefone",
-                buildLabel = "Número da versão (último item da tela)",
-                devOptionsPath = "Configurações > Sistema > Opções do desenvolvedor",
-                batteryExtra = null,
-                tapExtra = null
-            )
-            m.contains("google") -> BrandGuide(
-                brand = "Google Pixel",
-                aboutPath = "Configurações > Sobre o telefone",
-                buildLabel = "Número da versão (último item da tela)",
-                devOptionsPath = "Configurações > Sistema > Opções do desenvolvedor",
-                batteryExtra = null,
-                tapExtra = null
-            )
-            m.contains("oppo") || m.contains("realme") || m.contains("oneplus") -> BrandGuide(
-                brand = Build.MANUFACTURER.replaceFirstChar { it.uppercase() },
-                aboutPath = "Configurações > Sobre o dispositivo > Versão",
-                buildLabel = "Número da versão",
-                devOptionsPath = "Configurações > Configurações adicionais > Opções do desenvolvedor",
-                batteryExtra = "Confira também: Configurações > Bateria > permita a atividade em segundo plano do Ligeirinho.",
-                tapExtra = "Se os toques não funcionarem, ligue também “Desativar monitoramento de permissões” " +
-                    "nas Opções do desenvolvedor."
-            )
-            else -> BrandGuide(
-                brand = (Build.MANUFACTURER ?: "Android").replaceFirstChar { it.uppercase() },
-                aboutPath = "Configurações > Sobre o telefone (às vezes dentro de “Informações do software”)",
-                buildLabel = "Número da versão (ou “Número de compilação”)",
-                devOptionsPath = "Configurações > Sistema > Opções do desenvolvedor",
-                batteryExtra = null,
-                tapExtra = null
-            )
-        }
-    }
+    fun brandGuide(): OemSettingsNavigator.BrandGuide =
+        OemSettingsNavigator.brandGuide(OemSettingsNavigator.DeviceInfo.current())
 }

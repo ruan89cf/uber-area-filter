@@ -403,12 +403,12 @@ class InDriveExtractor : PlatformCardExtractor {
         val cardLines = region.lines
         if (cardLines.isEmpty()) return null
 
-        val (payout, negotiation) = parseCardPayoutAndNegotiation(cardLines, region, profile.currencyCode)
+        val (payout, negotiation) = parseCardPayoutAndNegotiation(cardLines, region, profile.currencyCode, profile.extraPriceRegexes)
         // Sem preco confiavel (ex.: cartao parcialmente rolado onde o preco saiu da tela), nao fabricamos oferta.
         if (payout.primaryCents == null) return null
 
-        val distance = parseCardDistance(cardLines)
-        val duration = PlatformTextParsing.offerDuration(cardLines)
+        val distance = parseCardDistance(cardLines, profile.extraDistanceRegexes)
+        val duration = PlatformTextParsing.offerDuration(cardLines, profile.extraDurationRegexes)
         val rating = if (profile.capabilities.hasPassengerRating) parseCardRating(cardLines) else null
         val ratingState = when {
             !profile.capabilities.hasPassengerRating -> FieldState.NOT_APPLICABLE
@@ -472,7 +472,8 @@ class InDriveExtractor : PlatformCardExtractor {
     private fun parseCardPayoutAndNegotiation(
         cardLines: List<OcrLine>,
         region: CardRegion,
-        currencyCode: String
+        currencyCode: String,
+        profileExtraPriceRegexes: List<String> = emptyList()
     ): Pair<PayoutBreakdown, NegotiationSpec?> {
         // Agrupa por linha visual dentro do cartao para distinguir botoes rapidos horizontais ("R$ 22" "R$ 24" "R$ 26").
         val visualRows = groupIntoRows(cardLines)
@@ -499,7 +500,7 @@ class InDriveExtractor : PlatformCardExtractor {
             }
 
             val rowMatches = row.flatMap { line ->
-                PlatformTextParsing.extractMoneyMatches(line.text).map { line to it }
+                PlatformTextParsing.extractMoneyMatchesWithExtras(line.text, profileExtraPriceRegexes).map { line to it }
             }
             if (rowMatches.isEmpty()) {
                 if (rowFolded == "oferecer" || rowFolded.startsWith("oferecer ") ||
@@ -608,7 +609,10 @@ class InDriveExtractor : PlatformCardExtractor {
         return payout to negotiation
     }
 
-    private fun parseCardDistance(cardLines: List<OcrLine>): DistanceSpec {
+    private fun parseCardDistance(
+        cardLines: List<OcrLine>,
+        extraDistanceRegexes: List<String> = emptyList()
+    ): DistanceSpec {
         var explicitTotal: Int? = null
         var toPickup: Int? = null
         var rideDist: Int? = null
@@ -616,7 +620,7 @@ class InDriveExtractor : PlatformCardExtractor {
 
         for (line in cardLines) {
             val folded = PlatformTextParsing.fold(line.text)
-            val dists = PlatformTextParsing.extractDistancesMeters(line.text)
+            val dists = PlatformTextParsing.extractDistancesMetersWithExtras(line.text, extraDistanceRegexes)
             if (dists.isEmpty()) continue
 
             when {
@@ -839,13 +843,30 @@ class WhiteLabelRideExtractor : PlatformCardExtractor {
         profile: PlatformProfile
     ): PlatformExtractionResult {
         val result = delegate.extract(observation, profile)
+        val bundleRegex = MULTI_RIDE_BUNDLE_REGEX
+        fun annotateBundle(offer: PlatformCardOffer): PlatformCardOffer {
+            val bundleCount = offer.evidenceLines.firstNotNullOfOrNull { line ->
+                val f = PlatformTextParsing.fold(line.text)
+                bundleRegex.find(f)?.groupValues?.get(1)?.toIntOrNull()
+            } ?: return offer
+            val warn = "Pacote com $bundleCount viagens (valor total do pacote)"
+            return offer.copy(
+                orderCount = bundleCount,
+                isStackedOrder = true,
+                warnings = (offer.warnings + warn).distinct()
+            )
+        }
         if (profile.platformId == PlatformId.FABRICA704_WL && result.offers.size >= 2) {
             return result.copy(
-                offers = result.offers.map { it.copy(surface = OfferSurface.MULTI_OFFER_LIST) }
+                offers = result.offers.map { annotateBundle(it.copy(surface = OfferSurface.MULTI_OFFER_LIST)) }
             )
         }
         return result.copy(
-            offers = result.offers.take(1).map { it.copy(surface = OfferSurface.SINGLE_CARD) }
+            offers = result.offers.take(1).map { annotateBundle(it.copy(surface = OfferSurface.SINGLE_CARD)) }
         )
+    }
+
+    companion object {
+        private val MULTI_RIDE_BUNDLE_REGEX = Regex("""\b([2-9]|[1-9]\d)\s+viagens\b""")
     }
 }

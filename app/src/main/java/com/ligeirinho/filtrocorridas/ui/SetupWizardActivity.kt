@@ -27,6 +27,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -35,6 +36,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.ligeirinho.filtrocorridas.R
 import com.ligeirinho.filtrocorridas.adb.AdbPairingReceiver
 import com.ligeirinho.filtrocorridas.adb.StandaloneAdbBridge
+import com.ligeirinho.filtrocorridas.setup.OemSettingsNavigator
 import com.ligeirinho.filtrocorridas.setup.SetupChecks
 import com.ligeirinho.filtrocorridas.setup.SetupChecks.A11y
 import com.ligeirinho.filtrocorridas.shizuku.ShizukuTapBridge
@@ -83,6 +85,9 @@ class SetupWizardActivity : AppCompatActivity() {
     private var refreshing = false
     private var focusUberPending = false
     private var pendingPairAfterNotif = false
+    private var notifPermLaunchAtMs = 0L
+    private var fgLocPermLaunchAtMs = 0L
+    private var bgLocPermLaunchAtMs = 0L
     private val guide = SetupChecks.brandGuide()
     private val handler = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
@@ -94,14 +99,72 @@ class SetupWizardActivity : AppCompatActivity() {
 
     private val backgroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { refresh(force = true) }
+    ) { ok ->
+        if (!ok) {
+            val prefs = getPreferences(Context.MODE_PRIVATE)
+            val elapsed = System.currentTimeMillis() - bgLocPermLaunchAtMs
+            val askedBefore = prefs.getBoolean(PREF_BG_LOC_DENIED_ONCE, false)
+            val rationale = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            when {
+                rationale -> {
+                    prefs.edit { putBoolean(PREF_BG_LOC_DENIED_ONCE, true) }
+                    toast("Para confirmar embarques em segundo plano, escolha “Permitir o tempo todo”.")
+                }
+                askedBefore || elapsed < 400L -> {
+                    val hint = "Abra Permissões > Localização > Permitir o tempo todo."
+                    toast(hint)
+                    SetupChecks.open(this, SetupChecks.appDetailsIntents(this), hint)
+                }
+                else -> {
+                    toast("Localização em segundo plano não liberada.")
+                }
+            }
+        }
+        refresh(force = true)
+    }
 
     private val locationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
+        val coarse = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
         val background = granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        if (fine && !background) askBackgroundLocation() else refresh(force = true)
+        if (fine && !background) {
+            askBackgroundLocation()
+            return@registerForActivityResult
+        }
+        if (!fine) {
+            val prefs = getPreferences(Context.MODE_PRIVATE)
+            val elapsed = System.currentTimeMillis() - fgLocPermLaunchAtMs
+            val askedBefore = prefs.getBoolean(PREF_FG_LOC_DENIED_ONCE, false)
+            val rationaleFine = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+            val rationaleCoarse = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)
+            when {
+                coarse -> {
+                    if (rationaleFine) {
+                        prefs.edit { putBoolean(PREF_FG_LOC_DENIED_ONCE, true) }
+                        toast("Ative a localização precisa para confirmar ruas na divisa.")
+                    } else if (askedBefore || elapsed < 400L) {
+                        val hint = "Abra Permissões > Localização > Permitir o tempo todo (com localização precisa)."
+                        toast(hint)
+                        SetupChecks.open(this, SetupChecks.appDetailsIntents(this), hint)
+                    } else {
+                        toast("Ative a localização precisa para confirmar ruas na divisa.")
+                    }
+                }
+                rationaleFine || rationaleCoarse -> {
+                    prefs.edit { putBoolean(PREF_FG_LOC_DENIED_ONCE, true) }
+                    toast("Localização não liberada. Ela ajuda a confirmar embarques e ruas na divisa.")
+                }
+                askedBefore || elapsed < 400L -> {
+                    val hint = "A localização foi bloqueada pelo Android. Abra Permissões > Localização > Permitir o tempo todo."
+                    toast(hint)
+                    SetupChecks.open(this, SetupChecks.appDetailsIntents(this), hint)
+                }
+                else -> toast("Localização não liberada.")
+            }
+        }
+        refresh(force = true)
     }
 
     private val notificationLauncher = registerForActivityResult(
@@ -110,7 +173,26 @@ class SetupWizardActivity : AppCompatActivity() {
         val resumePair = pendingPairAfterNotif
         pendingPairAfterNotif = false
         if (!ok) {
-            SetupChecks.open(this, SetupChecks.notificationIntents(this))
+            val prefs = getPreferences(Context.MODE_PRIVATE)
+            val elapsed = System.currentTimeMillis() - notifPermLaunchAtMs
+            val askedBefore = prefs.getBoolean(PREF_NOTIF_DENIED_ONCE, false)
+            val rationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            when {
+                rationale -> {
+                    prefs.edit { putBoolean(PREF_NOTIF_DENIED_ONCE, true) }
+                    toast(
+                        if (resumePair) "Libere as notificações para receber o campo do código."
+                        else "Notificações não liberadas. Você pode ativar quando quiser."
+                    )
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (askedBefore || elapsed < 400L) -> {
+                    val hint = "As notificações foram bloqueadas pelo Android. Ative em Configurações > Notificações."
+                    toast(hint)
+                    SetupChecks.open(this, SetupChecks.notificationIntents(this), hint)
+                }
+                else -> toast("Notificações não liberadas.")
+            }
         } else if (resumePair) {
             startPairingFlow(last?.wifi ?: StandaloneAdbBridge.isWifiConnected(this))
         }
@@ -350,10 +432,14 @@ class SetupWizardActivity : AppCompatActivity() {
             "**Desligue** a chave e **ligue de novo**.",
             "Se voltar a parar, libere a **bateria** em **Ajustes › Permissões opcionais**."
         )))
+        box.addView(caption("Caminho na ${guide.brand}: ${guide.accessibilityPath}."))
         box.addView(
             if (s.writeSecureSettings) secondary("Abrir Acessibilidade") { openAccessibility() }
             else primary("Abrir Acessibilidade") { openAccessibility() }
         )
+        if (guide.needsOemBackgroundButton) {
+            box.addView(tonal(oemBackgroundButtonLabel()) { openOemBackgroundSettings() })
+        }
     }
 
     private fun a11yOffBody(box: LinearLayout, s: SetupChecks.Snapshot, label: String) {
@@ -365,13 +451,16 @@ class SetupWizardActivity : AppCompatActivity() {
         if (s.restrictedLikely) box.addView(restrictedSettingsNote(highlight = true))
         box.addView(numbered(listOf(
             "Toque em **Abrir Acessibilidade**.",
-            "Entre em **$label** (pode estar em “Apps instalados” ou “Apps baixados”).",
+            "Siga: **${guide.accessibilityPath}** (procure por **$label**).",
             "Ligue a chave e toque em **Permitir**."
         )))
         box.addView(
             if (s.writeSecureSettings) secondary("Abrir Acessibilidade") { openAccessibility() }
             else primary("Abrir Acessibilidade") { openAccessibility() }
         )
+        if (guide.needsOemBackgroundButton) {
+            box.addView(tonal(oemBackgroundButtonLabel()) { openOemBackgroundSettings() })
+        }
         if (!s.restrictedLikely && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !s.writeSecureSettings) {
             box.addView(restrictedSettingsNote(highlight = false))
         }
@@ -382,7 +471,7 @@ class SetupWizardActivity : AppCompatActivity() {
             box.addView(para("O Android **recusou o último toque** na Uber."))
             box.addView(note(guide.tapExtra ?: "Nas Opções do desenvolvedor, ligue a opção de segurança de depuração ou de toques (algumas marcas pedem isso). Depois volte aqui."))
             box.addView(secondary("Abrir Opções do desenvolvedor") {
-                SetupChecks.open(this, SetupChecks.developerOptionsIntents(highlightWireless = false))
+                SetupChecks.open(this, SetupChecks.developerOptionsIntents(highlightWireless = false), guide.devOptionsPath)
             })
             return
         }
@@ -397,7 +486,9 @@ class SetupWizardActivity : AppCompatActivity() {
                 "Toque **7 vezes** em **${guide.buildLabel}** (se pedir, digite a senha).",
                 "Apareceu “Você agora é um desenvolvedor”? Volte para cá."
             )))
-            box.addView(primary("Abrir Sobre o telefone") { SetupChecks.open(this, SetupChecks.aboutPhoneIntents()) })
+            box.addView(primary("Abrir Sobre o telefone") {
+                SetupChecks.open(this, SetupChecks.aboutPhoneIntents(), guide.aboutPath)
+            })
             box.addView(caption("Não abriu? O caminho é: ${guide.aboutPath}."))
         }
 
@@ -492,10 +583,12 @@ class SetupWizardActivity : AppCompatActivity() {
         inner.addView(numbered(listOf(
             "Tente ligar a chave e toque em **OK** no aviso.",
             "Toque em **Abrir dados do app**.",
-            "Toque nos **⋮** (canto de cima) e em **Permitir configurações restritas**.",
+            guide.restrictedPath,
             "Volte e ligue a chave."
         )))
-        inner.addView(secondary("Abrir dados do app") { SetupChecks.open(this, SetupChecks.appDetailsIntents(this)) })
+        inner.addView(secondary("Abrir dados do app") {
+            SetupChecks.open(this, SetupChecks.appDetailsIntents(this), guide.restrictedPath)
+        })
         return boxed(inner)
     }
 
@@ -503,8 +596,21 @@ class SetupWizardActivity : AppCompatActivity() {
     // Ações
     // ------------------------------------------------------------------
 
+    private fun oemBackgroundButtonLabel(): String =
+        if (guide.family == OemSettingsNavigator.OemFamily.XIAOMI_MIUI_HYPEROS) {
+            "Inicialização automática e pop-up"
+        } else {
+            "Permissões da ${guide.brand}"
+        }
+
+    private fun openOemBackgroundSettings() {
+        SetupChecks.open(this, SetupChecks.oemBackgroundIntents(this), guide.batteryExtra)
+    }
+
     private fun openAccessibility() {
-        Disclosures.accessibility(this) { SetupChecks.open(this, SetupChecks.accessibilityIntents(this)) }
+        Disclosures.accessibility(this) {
+            SetupChecks.open(this, SetupChecks.accessibilityIntents(this), guide.accessibilityPath)
+        }
     }
 
     private fun enableAccessibility() = Disclosures.accessibility(this) {
@@ -539,14 +645,20 @@ class SetupWizardActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !granted(Manifest.permission.POST_NOTIFICATIONS)
         ) {
+            notifPermLaunchAtMs = System.currentTimeMillis()
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            SetupChecks.open(this, SetupChecks.notificationIntents(this))
+            SetupChecks.open(
+                this,
+                SetupChecks.notificationIntents(this),
+                "Ative as notificações do Ligeirinho em Configurações > Notificações."
+            )
         }
     }
 
     private fun requestLocation() = Disclosures.location(this) {
         if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            fgLocPermLaunchAtMs = System.currentTimeMillis()
             locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         } else {
             askBackgroundLocation()
@@ -558,6 +670,7 @@ class SetupWizardActivity : AppCompatActivity() {
             .setTitle("Último passo")
             .setMessage("Na próxima tela, escolha “Permitir o tempo todo”.")
             .setPositiveButton("Abrir") { _, _ ->
+                bgLocPermLaunchAtMs = System.currentTimeMillis()
                 backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             }
             .setNegativeButton("Agora não", null)
@@ -582,7 +695,7 @@ class SetupWizardActivity : AppCompatActivity() {
         }
         StandaloneAdbBridge.startPairingDiscovery(this)
         AdbPairingReceiver.showPairingPromptNotification(this)
-        SetupChecks.open(this, SetupChecks.developerOptionsIntents(highlightWireless = true))
+        SetupChecks.open(this, SetupChecks.developerOptionsIntents(highlightWireless = true), guide.devOptionsPath)
         toast("Ligue a “Depuração por Wi-Fi”, entre nela e toque em “Parear dispositivo com código”.")
     }
 
@@ -639,7 +752,7 @@ class SetupWizardActivity : AppCompatActivity() {
                     }
                 }
             }
-            SetupChecks.open(this, SetupChecks.developerOptionsIntents(highlightWireless = true))
+            SetupChecks.open(this, SetupChecks.developerOptionsIntents(highlightWireless = true), guide.devOptionsPath)
             return
         }
         toast("Ligando o toque automático…")
@@ -648,7 +761,7 @@ class SetupWizardActivity : AppCompatActivity() {
             if (!enabled) {
                 withContext(Dispatchers.Main) {
                     toast("Não deu para ligar a Depuração por Wi-Fi sozinho. Ligue à mão e volte aqui.")
-                    SetupChecks.open(this@SetupWizardActivity, SetupChecks.developerOptionsIntents(highlightWireless = true))
+                    SetupChecks.open(this@SetupWizardActivity, SetupChecks.developerOptionsIntents(highlightWireless = true), guide.devOptionsPath)
                 }
                 return@launch
             }
@@ -689,7 +802,7 @@ class SetupWizardActivity : AppCompatActivity() {
             withContext(Dispatchers.Main) {
                 toast(res.detail)
                 if (res.outcome == StandaloneAdbBridge.ConnectOutcome.WIFI_DEBUG_OFF) {
-                    SetupChecks.open(this@SetupWizardActivity, SetupChecks.developerOptionsIntents(highlightWireless = true))
+                    SetupChecks.open(this@SetupWizardActivity, SetupChecks.developerOptionsIntents(highlightWireless = true), guide.devOptionsPath)
                 }
                 refresh(force = true)
             }
@@ -875,6 +988,18 @@ class SetupWizardActivity : AppCompatActivity() {
         }
     }
 
+    private fun tonal(text: String, onClick: () -> Unit): MaterialButton =
+        MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
+            this.text = text
+            minHeight = dp(50)
+            layoutParams = buttonParams()
+            UiPolish.attachSpringTouch(this)
+            setOnClickListener {
+                UiPolish.tick(it)
+                onClick()
+            }
+        }
+
     private fun secondary(text: String, onClick: () -> Unit): MaterialButton =
         MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             this.text = text
@@ -917,6 +1042,9 @@ class SetupWizardActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_FOCUS_UBER = "extra_focus_uber"
+        private const val PREF_NOTIF_DENIED_ONCE = "wizard_notif_denied_once_v1"
+        private const val PREF_FG_LOC_DENIED_ONCE = "wizard_fg_loc_denied_once_v1"
+        private const val PREF_BG_LOC_DENIED_ONCE = "wizard_bg_loc_denied_once_v1"
 
         fun open(context: Context, focusUber: Boolean = false) {
             context.startActivity(

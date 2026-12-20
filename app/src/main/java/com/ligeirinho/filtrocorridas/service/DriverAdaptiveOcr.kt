@@ -37,14 +37,26 @@ class DriverAdaptiveOcr(
         packageKey: String,
         captureMode: CaptureMode,
         uberWindowBounds: Rect?,
-        recognizer: TextRecognizer
+        recognizer: TextRecognizer,
+        nineNineWindowBounds: Rect? = null,
+        allowSingle99Crop: Boolean = false
     ): DriverOcrResult {
         val fullW = bitmap.width
         val fullH = bitmap.height
-        val safeBounds = uberWindowBounds?.let {
+        val safeUberBounds = uberWindowBounds?.let {
             OcrRect(it.left, it.top, it.right, it.bottom)
         }
-        val crop = computeSafeCrop(fullW, fullH, captureMode, safeBounds)
+        val safe99Bounds = nineNineWindowBounds?.let {
+            OcrRect(it.left, it.top, it.right, it.bottom)
+        }
+        val crop = computeSafeCrop(
+            screenW = fullW,
+            screenH = fullH,
+            captureMode = captureMode,
+            uberWindowBounds = safeUberBounds,
+            nineNineWindowBounds = safe99Bounds,
+            allowSingle99Crop = allowSingle99Crop
+        )
 
         val plan = scalePlanner.planScale(crop.width, crop.height, packageKey)
         val isFullUnscaled = (crop.left == 0 && crop.top == 0 && crop.width == fullW && crop.height == fullH && !plan.requiresResize)
@@ -208,20 +220,29 @@ class DriverAdaptiveOcr(
         )
 
         /**
-         * Recorta para a janela da Uber SOMENTE em modo exclusivo SINGLE_UBER com limites validos.
-         * Em DUAL (Uber + 99 juntos) mantem sempre tela cheia para nunca esconder ofertas da 99.
+         * Recorta para a janela da Uber em SINGLE_UBER, ou para a janela da 99 em SINGLE_99
+         * quando [allowSingle99Crop] estiver ativo (Moto e Carro em split-screen / janela flutuante;
+         * em tela cheia o recorte coincide com o frame inteiro).
+         * Em DUAL (Uber + 99 juntos) mantem sempre tela cheia para nunca esconder o outro app.
          */
         fun computeSafeCrop(
             screenW: Int,
             screenH: Int,
             captureMode: CaptureMode,
-            uberWindowBounds: OcrRect?
+            uberWindowBounds: OcrRect?,
+            nineNineWindowBounds: OcrRect? = null,
+            allowSingle99Crop: Boolean = false
         ): OcrRect {
             val full = OcrRect(0, 0, screenW.coerceAtLeast(1), screenH.coerceAtLeast(1))
-            if (captureMode != CaptureMode.SINGLE_UBER || uberWindowBounds == null || uberWindowBounds.isEmpty) {
+            val targetBounds = when (captureMode) {
+                CaptureMode.SINGLE_UBER -> uberWindowBounds
+                CaptureMode.SINGLE_99 -> if (allowSingle99Crop) nineNineWindowBounds else null
+                else -> null
+            }
+            if (targetBounds == null || targetBounds.isEmpty) {
                 return full
             }
-            val clamped = uberWindowBounds.intersect(full) ?: return full
+            val clamped = targetBounds.intersect(full) ?: return full
             return if (clamped.width >= 200 && clamped.height > MIN_VALID_CROP_HEIGHT) clamped else full
         }
 

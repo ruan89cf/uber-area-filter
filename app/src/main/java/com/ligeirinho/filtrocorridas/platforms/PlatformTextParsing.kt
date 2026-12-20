@@ -94,6 +94,23 @@ internal object PlatformTextParsing {
         return results
     }
 
+    /** Fallback declarativo seguro: so executa [extraPriceRegexes] se o parser padrao nao achar valor. */
+    fun extractMoneyMatchesWithExtras(text: String, extraPriceRegexes: List<String>): List<MoneyMatch> {
+        val base = extractMoneyMatches(text)
+        if (base.isNotEmpty() || extraPriceRegexes.isEmpty()) return base
+        val normalized = normalizeUnicodeSpaces(text)
+        for (rawRx in extraPriceRegexes) {
+            if (!PlatformRulesConfig.isSafeDeclarativeRegex(rawRx)) continue
+            val m = runCatching { Regex(rawRx, RegexOption.IGNORE_CASE).find(normalized) }.getOrNull() ?: continue
+            val rawNum = m.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() } ?: continue
+            val cents = parseBrlToCents(rawNum) ?: continue
+            if (cents in 50..500_000) {
+                return listOf(MoneyMatch(cents, hasPlusPrefix = false, m.range.first, m.range.last + 1))
+            }
+        }
+        return emptyList()
+    }
+
     fun parseBrlToCents(raw: String): Int? {
         val s = raw.trim()
         if (s.isEmpty()) return null
@@ -157,6 +174,23 @@ internal object PlatformTextParsing {
         return found.sortedBy { it.first }.map { it.second }
     }
 
+    /** Fallback declarativo seguro: usa [extraDistanceRegexes] apenas quando o padrao nao encontra distancia. */
+    fun extractDistancesMetersWithExtras(text: String, extraDistanceRegexes: List<String>): List<Int> {
+        val base = extractDistancesMeters(text)
+        if (base.isNotEmpty() || extraDistanceRegexes.isEmpty()) return base
+        val normalized = normalizeUnicodeSpaces(text)
+        for (rawRx in extraDistanceRegexes) {
+            if (!PlatformRulesConfig.isSafeDeclarativeRegex(rawRx)) continue
+            val m = runCatching { Regex(rawRx, RegexOption.IGNORE_CASE).find(normalized) }.getOrNull() ?: continue
+            val rawVal = m.groupValues.getOrNull(1)?.trim()?.replace(',', '.') ?: continue
+            val numeric = rawVal.toDoubleOrNull() ?: continue
+            val isMeters = m.value.contains("m", ignoreCase = true) && !m.value.contains("km", ignoreCase = true)
+            val meters = if (isMeters) numeric.roundToInt() else (numeric * 1000.0).roundToInt()
+            if (meters in 20..500_000) return listOf(meters)
+        }
+        return emptyList()
+    }
+
     private val nonEta = Regex("""\b(aceit\w*|recus\w*|respon\w*|expir\w*|restam?|restante|esper\w*|preparo|retir\w* em|ha|atras|online|offline|cancel\w*|limite|oferta valida|chega em)\b""")
     private val pickupTime = Regex("""\b(ate (?:a |o )?(?:coleta|loja|restaurante|embarque|passageiro|voce)|para coleta|coleta:|embarque:)""")
     private val tripTime = Regex("""\b(ate (?:o |a )?(?:cliente|entrega|destino)|para entrega|trecho entrega|entrega:|viagem:)""")
@@ -165,14 +199,14 @@ internal object PlatformTextParsing {
     private val timeOnly = Regex("""(?:\d{1,2}\s*h\s*)?(?:\d{1,3}\s*(?:min|minutos?|mins)|\d{1,2}\s*h)""")
 
     // A contagem de aceite e o tempo de preparo não fazem parte do deslocamento.
-    fun offerDuration(lines: List<OcrLine>): DurationSpec {
+    fun offerDuration(lines: List<OcrLine>, extraDurationRegexes: List<String> = emptyList()): DurationSpec {
         val totals = mutableSetOf<Int>()
         val rowTimes = mutableListOf<Int>()
         val pickup = mutableListOf<Int>()
         val trip = mutableListOf<Int>()
         for (line in lines) {
             val text = fold(line.text)
-            val values = extractDurationsSeconds(text)
+            val values = extractDurationsSecondsWithExtras(text, extraDurationRegexes)
             if (values.isEmpty() || nonEta.containsMatchIn(text)) continue
             val isPickup = pickupTime.containsMatchIn(text)
             val isTrip = tripTime.containsMatchIn(text)
@@ -235,6 +269,20 @@ internal object PlatformTextParsing {
             }
         }
         return found.sortedBy { it.first }.map { it.second }
+    }
+
+    /** Fallback declarativo seguro: usa [extraDurationRegexes] (grupo 1 em minutos) quando o padrao nao acha duracao. */
+    fun extractDurationsSecondsWithExtras(text: String, extraDurationRegexes: List<String>): List<Int> {
+        val base = extractDurationsSeconds(text)
+        if (base.isNotEmpty() || extraDurationRegexes.isEmpty()) return base
+        val normalized = normalizeUnicodeSpaces(text)
+        for (rawRx in extraDurationRegexes) {
+            if (!PlatformRulesConfig.isSafeDeclarativeRegex(rawRx)) continue
+            val m = runCatching { Regex(rawRx, RegexOption.IGNORE_CASE).find(normalized) }.getOrNull() ?: continue
+            val mins = m.groupValues.getOrNull(1)?.trim()?.toIntOrNull() ?: continue
+            if (mins in 1..300) return listOf(mins * 60)
+        }
+        return emptyList()
     }
 
     /** Extrai nota de passageiro (1.0..5.0) evitando confusao com R$, km ou min. */

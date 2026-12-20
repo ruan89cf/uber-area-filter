@@ -22,6 +22,7 @@ android {
         targetSdk = 36
         versionCode = 77
         versionName = "3.55"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
 
         // ID do cliente Web do Google (login). google.properties na raiz, linha: webClientId=xxxx.apps.googleusercontent.com
@@ -186,6 +187,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // org.json de verdade nos testes (no android.jar dos testes ele e so um esqueleto que nao le nada)
     testImplementation("org.json:json:20260814")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:core-ktx:1.6.1")
 }
 
 // Nomes antigos continuam funcionando (monitor/scripts): testReleaseUnitTest = testes da versao sideload

@@ -220,21 +220,22 @@ internal fun MainActivity.renderHealth(snap: SetupChecks.Snapshot) {
 
 /** O que cada botão "Resolver" da verificação faz. */
 internal fun MainActivity.runFix(fix: SetupChecks.Fix) {
+    val guide = SetupChecks.brandGuide()
     when (fix) {
         SetupChecks.Fix.TURN_ON -> binding.switchEnabled.isChecked = true
         SetupChecks.Fix.ACCESSIBILITY -> Disclosures.accessibility(this) {
             if (!SetupChecks.enableOwnAccessibilityService(this)) {
-                SetupChecks.open(this, SetupChecks.accessibilityIntents(this))
+                SetupChecks.open(this, SetupChecks.accessibilityIntents(this), guide.accessibilityPath)
             } else {
                 Toast.makeText(this, R.string.painel_leitura_das_corridas_ligada, Toast.LENGTH_SHORT).show()
                 binding.root.postDelayed({ updatePermissionStatus() }, 1500L)
             }
         }
-        SetupChecks.Fix.RESTRICTED -> SetupChecks.open(this, SetupChecks.appDetailsIntents(this))
+        SetupChecks.Fix.RESTRICTED -> SetupChecks.open(this, SetupChecks.appDetailsIntents(this), guide.restrictedPath)
         SetupChecks.Fix.UBER_TAP -> binding.btnStandaloneAdb.performClick()
-        SetupChecks.Fix.BATTERY -> SetupChecks.open(this, SetupChecks.batteryIntents(this))
+        SetupChecks.Fix.BATTERY -> SetupChecks.open(this, SetupChecks.batteryIntents(this), guide.batteryExtra)
         SetupChecks.Fix.NOTIFICATIONS -> requestOptionalNotifications()
-        SetupChecks.Fix.OVERLAY -> SetupChecks.open(this, SetupChecks.overlayIntents(this))
+        SetupChecks.Fix.OVERLAY -> SetupChecks.open(this, SetupChecks.overlayIntents(this), "Ative “Sobrepor a outros apps” para o Ligeirinho.")
         SetupChecks.Fix.LOCATION -> requestDriverLocationPermission()
         SetupChecks.Fix.MAP -> binding.btnOpenMap.performClick()
     }

@@ -2802,6 +2802,9 @@ test("regras declarativas remotas (/v1/platform-rules): sanitizacao estrita, sem
         triggerViewIds: ["br.com.ifood.driver.app:id/offer_card", "bad id with spaces"],
         extraPositiveMarkers: ["Aceitar corrida", "x"],
         extraNegativeMarkers: ["Extrato semanal"],
+        extraPriceRegexes: ["valor:\\s*(\\d+,\\d{2})", "(a+)+", "no_group", "(?<=x)(\\d+)"],
+        extraDistanceRegexes: ["dist:\\s*(\\d+[.,]?\\d*)\\s*km"],
+        extraDurationRegexes: ["tempo:\\s*(\\d+)\\s*m"],
         extraPackages: ["com.ubercab.driver", "br.com.ifood.driver.alt"],
         script: "return evil()",
         lua: "print(1)",
@@ -2819,6 +2822,9 @@ test("regras declarativas remotas (/v1/platform-rules): sanitizacao estrita, sem
   assert.deepEqual(ifood.triggerViewIds, ["br.com.ifood.driver.app:id/offer_card"]);
   assert.deepEqual(ifood.extraPositiveMarkers, ["Aceitar corrida"]);
   assert.deepEqual(ifood.extraNegativeMarkers, ["Extrato semanal"]);
+  assert.deepEqual(ifood.extraPriceRegexes, ["valor:\\s*(\\d+,\\d{2})"]);
+  assert.deepEqual(ifood.extraDistanceRegexes, ["dist:\\s*(\\d+[.,]?\\d*)\\s*km"]);
+  assert.deepEqual(ifood.extraDurationRegexes, ["tempo:\\s*(\\d+)\\s*m"]);
   assert.equal(ifood.extraPackages, undefined);
   assert.equal(ifood.script, undefined);
   assert.equal(ifood.lua, undefined);

@@ -113,6 +113,32 @@ const ALLOWED_PLATFORM_RULE_KEYS = new Set([
   "FABRICA704_WL"
 ]);
 const SAFE_VIEW_ID_RE = /^[a-zA-Z0-9._:/-]{3,120}$/;
+const UNSAFE_REGEX_BACKREF_RE = /\\[1-9]/;
+const UNSAFE_REGEX_NESTED_RE = /(?:\([^)]*[+*][^)]*\)[+*?{]|[+*]\)[+*?]|\)[+*]\{|\{[^}]+\}\)[+*]|\.\*\.\*)/;
+
+function sanitizeSafeRegexList(list) {
+  if (!Array.isArray(list)) return undefined;
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (out.length >= 4) break;
+    const p = String(item || "").trim();
+    if (p.length < 3 || p.length > 80) continue;
+    if (!p.includes("(") || !p.includes(")")) continue;
+    if (p.includes("(?<=") || p.includes("(?<!")) continue;
+    if (UNSAFE_REGEX_BACKREF_RE.test(p) || UNSAFE_REGEX_NESTED_RE.test(p)) continue;
+    try {
+      new RegExp(p, "i");
+    } catch {
+      continue;
+    }
+    if (!seen.has(p)) {
+      seen.add(p);
+      out.push(p);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
 
 export function sanitizePlatformRules(raw) {
   const out = {};
@@ -142,6 +168,10 @@ export function sanitizePlatformRules(raw) {
           .map((x) => String(x || "").trim().slice(0, 40))
           .filter((x) => x.length >= 2)
       )].slice(0, 25);
+    }
+    for (const rxField of ["extraPriceRegexes", "extraDistanceRegexes", "extraDurationRegexes"]) {
+      const cleaned = sanitizeSafeRegexList(v[rxField]);
+      if (cleaned) entry[rxField] = cleaned;
     }
     // O servidor não pode incluir aplicativos novos no conjunto de pacotes autorizados.
     if (v.sadThreshold !== undefined) {

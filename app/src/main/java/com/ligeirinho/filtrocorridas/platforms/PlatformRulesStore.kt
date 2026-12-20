@@ -19,6 +19,9 @@ data class PlatformRuleOverride(
     val extraPositiveMarkers: List<String> = emptyList(),
     val extraNegativeMarkers: List<String> = emptyList(),
     val extraPackages: List<String> = emptyList(),
+    val extraPriceRegexes: List<String> = emptyList(),
+    val extraDistanceRegexes: List<String> = emptyList(),
+    val extraDurationRegexes: List<String> = emptyList(),
     val sadThreshold: Double? = null,
     val forceRefreshMs: Long? = null
 )
@@ -37,13 +40,19 @@ data class PlatformRulesConfig(
             val mergedTriggers = (profile.triggerViewIds + ov.triggerViewIds).distinct().take(MAX_TRIGGERS)
             val mergedPos = (profile.positiveMarkers + ov.extraPositiveMarkers).distinct().take(40)
             val mergedNeg = (profile.negativeMarkers + ov.extraNegativeMarkers).distinct().take(40)
+            val mergedPriceRx = (profile.extraPriceRegexes + ov.extraPriceRegexes).distinct().take(MAX_REGEXES)
+            val mergedDistRx = (profile.extraDistanceRegexes + ov.extraDistanceRegexes).distinct().take(MAX_REGEXES)
+            val mergedDurRx = (profile.extraDurationRegexes + ov.extraDurationRegexes).distinct().take(MAX_REGEXES)
             // O catálogo de pacotes é local. Uma regra de rede não pode ampliar o escopo da leitura.
             profile.copy(
                 sadThreshold = ov.sadThreshold,
                 forceRefreshMs = ov.forceRefreshMs,
                 triggerViewIds = mergedTriggers,
                 positiveMarkers = mergedPos,
-                negativeMarkers = mergedNeg
+                negativeMarkers = mergedNeg,
+                extraPriceRegexes = mergedPriceRx,
+                extraDistanceRegexes = mergedDistRx,
+                extraDurationRegexes = mergedDurRx
             )
         }
         return PlatformProfileRegistry(updated)
@@ -53,8 +62,25 @@ data class PlatformRulesConfig(
         private const val MAX_TRIGGERS = 20
         private const val MAX_MARKERS = 25
         private const val MAX_PACKAGES = 20
+        private const val MAX_REGEXES = 4
         private val SAFE_VIEW_ID_REGEX = Regex("""^[a-zA-Z0-9._:/-]{3,120}$""")
         private val SAFE_PACKAGE_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$""")
+        private val BACKREF_REGEX = Regex("""\\[1-9]""")
+        private val NESTED_QUANTIFIER_REGEX = Regex("""(?:\([^)]*[+*][^)]*\)[+*?{]|[+*]\)[+*?]|\)[+*]\{|\{[^}]+\}\)[+*]|\.\*\.\*)""")
+
+        /**
+         * Valida regex estritamente declarativa contra ReDoS, backreferences e lookbehinds.
+         * Exige exatamente um grupo de captura `( ... )` para extrair o valor/distancia/duracao.
+         */
+        fun isSafeDeclarativeRegex(pattern: String): Boolean {
+            if (pattern.length !in 3..80) return false
+            if ('(' !in pattern || ')' !in pattern) return false
+            if (pattern.contains("(?<=") || pattern.contains("(?<!")) return false
+            if (BACKREF_REGEX.containsMatchIn(pattern)) return false
+            if (NESTED_QUANTIFIER_REGEX.containsMatchIn(pattern)) return false
+            val compiled = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull() ?: return false
+            return compiled.pattern.isNotEmpty()
+        }
 
         val EMPTY = PlatformRulesConfig()
 
@@ -83,18 +109,27 @@ data class PlatformRulesConfig(
                         it.length in 2..40
                     }
                     val pkgs = emptyList<String>()
+                    val priceRx = readSafeStrings(entry.optJSONArray("extraPriceRegexes"), MAX_REGEXES, ::isSafeDeclarativeRegex)
+                    val distRx = readSafeStrings(entry.optJSONArray("extraDistanceRegexes"), MAX_REGEXES, ::isSafeDeclarativeRegex)
+                    val durRx = readSafeStrings(entry.optJSONArray("extraDurationRegexes"), MAX_REGEXES, ::isSafeDeclarativeRegex)
                     val sad = if (entry.has("sadThreshold")) {
                         entry.optDouble("sadThreshold", Double.NaN).takeIf { it.isFinite() }?.coerceIn(1.0, 20.0)
                     } else null
                     val forceMs = if (entry.has("forceRefreshMs")) {
                         entry.optLong("forceRefreshMs", -1L).takeIf { it > 0L }?.coerceIn(3_000L, 60_000L)
                     } else null
-                    if (triggers.isNotEmpty() || pos.isNotEmpty() || neg.isNotEmpty() || pkgs.isNotEmpty() || sad != null || forceMs != null) {
+                    if (triggers.isNotEmpty() || pos.isNotEmpty() || neg.isNotEmpty() || pkgs.isNotEmpty() ||
+                        priceRx.isNotEmpty() || distRx.isNotEmpty() || durRx.isNotEmpty() ||
+                        sad != null || forceMs != null
+                    ) {
                         map[platformId] = PlatformRuleOverride(
                             triggerViewIds = triggers,
                             extraPositiveMarkers = pos,
                             extraNegativeMarkers = neg,
                             extraPackages = pkgs,
+                            extraPriceRegexes = priceRx,
+                            extraDistanceRegexes = distRx,
+                            extraDurationRegexes = durRx,
                             sadThreshold = sad,
                             forceRefreshMs = forceMs
                         )

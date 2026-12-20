@@ -19,6 +19,9 @@ data class PlatformProfile(
     val triggerViewIds: List<String> = emptyList(),
     val positiveMarkers: List<String> = emptyList(),
     val negativeMarkers: List<String> = emptyList(),
+    val extraPriceRegexes: List<String> = emptyList(),
+    val extraDistanceRegexes: List<String> = emptyList(),
+    val extraDurationRegexes: List<String> = emptyList(),
     val sadThreshold: Double? = null,
     val forceRefreshMs: Long? = null
 ) {

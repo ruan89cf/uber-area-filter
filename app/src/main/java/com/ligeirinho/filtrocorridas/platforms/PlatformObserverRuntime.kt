@@ -185,6 +185,70 @@ class PlatformReaderSettings(
         store.putStringSet(scoped(KEY_ENABLED_FALLBACK_MODALITIES), current)
     }
 
+    data class CustomRegionalBinding(
+        val exactPackage: String,
+        val familyPlatformId: PlatformId
+    )
+
+    fun getCustomRegionalBindings(): List<CustomRegionalBinding> {
+        val raw = store.getStringSet(scoped(KEY_CUSTOM_REGIONAL_PACKAGES))
+        return raw.mapNotNull { entry ->
+            val parts = entry.split('|')
+            if (parts.size != 2) return@mapNotNull null
+            val pkg = parts[0].trim()
+            val family = runCatching { PlatformId.valueOf(parts[1].trim()) }.getOrNull() ?: return@mapNotNull null
+            if (family != PlatformId.MACHINE_WL && family != PlatformId.FABRICA704_WL) return@mapNotNull null
+            if (!SAFE_PACKAGE_REGEX.matches(pkg) || isDisallowedCustomPackage(pkg, "")) return@mapNotNull null
+            CustomRegionalBinding(pkg, family)
+        }.sortedBy { it.exactPackage }
+    }
+
+    fun addCustomRegionalPackage(
+        rawPackage: String,
+        family: PlatformId,
+        ownPackageName: String = ""
+    ): Boolean {
+        if (family != PlatformId.MACHINE_WL && family != PlatformId.FABRICA704_WL) return false
+        val pkg = rawPackage.trim()
+        if (!SAFE_PACKAGE_REGEX.matches(pkg)) return false
+        if (isDisallowedCustomPackage(pkg, ownPackageName)) return false
+        if (PlatformProfileRegistry.default().isKnownPlatformPackage(pkg)) return false
+        val current = store.getStringSet(scoped(KEY_CUSTOM_REGIONAL_PACKAGES))
+            .filterNot { it.startsWith("$pkg|") }
+            .toMutableSet()
+        if (current.size >= MAX_CUSTOM_REGIONAL_PACKAGES) return false
+        current.add("$pkg|${family.name}")
+        store.putStringSet(scoped(KEY_CUSTOM_REGIONAL_PACKAGES), current)
+        return true
+    }
+
+    fun removeCustomRegionalPackage(rawPackage: String) {
+        val pkg = rawPackage.trim()
+        val updated = store.getStringSet(scoped(KEY_CUSTOM_REGIONAL_PACKAGES))
+            .filterNot { it.startsWith("$pkg|") }
+            .toSet()
+        store.putStringSet(scoped(KEY_CUSTOM_REGIONAL_PACKAGES), updated)
+    }
+
+    fun applyCustomRegionalBindings(registry: PlatformProfileRegistry): PlatformProfileRegistry {
+        val custom = getCustomRegionalBindings()
+        if (custom.isEmpty()) return registry
+        var acc = registry
+        for (binding in custom) {
+            val targetProfile = acc.findByPlatform(binding.familyPlatformId) ?: continue
+            val alreadyBound = acc.isKnownPlatformPackage(binding.exactPackage)
+            if (alreadyBound) continue
+            val added = runCatching {
+                acc.withAdditionalBindings(
+                    binding.familyPlatformId,
+                    listOf(PackageBinding(binding.exactPackage, targetProfile.layoutFamily.familyId))
+                )
+            }.getOrNull()
+            if (added != null) acc = added
+        }
+        return acc
+    }
+
     fun observeChanges(listener: () -> Unit) {
         stopObserving()
         activeObservationHandle = store.registerListener(listener)
@@ -205,6 +269,41 @@ class PlatformReaderSettings(
         private const val KEY_MASTER_ENABLED = "multiplatform_master_enabled"
         private const val KEY_ENABLED_PLATFORMS = "multiplatform_enabled_platforms"
         private const val KEY_ENABLED_FALLBACK_MODALITIES = "multiplatform_enabled_fallback_modalities"
+        private const val KEY_CUSTOM_REGIONAL_PACKAGES = "custom_regional_packages"
+        private const val KEY_LAST_EXTERNAL_PACKAGE = "last_external_package"
+        private const val MAX_CUSTOM_REGIONAL_PACKAGES = 15
+        private val SAFE_PACKAGE_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$""")
+
+        private fun isDisallowedCustomPackage(pkg: String, ownPackageName: String): Boolean {
+            if (PlatformProfileRegistry.isProtectedStableDriverPackage(pkg)) return true
+            val lower = pkg.lowercase()
+            if (ownPackageName.isNotBlank() && lower == ownPackageName.lowercase()) return true
+            return lower == "android" ||
+                lower.startsWith("com.android.") ||
+                lower.startsWith("com.google.android.") ||
+                lower.contains("launcher")
+        }
+
+        fun recordLastExternalPackage(context: Context, exactPackage: String) {
+            val pkg = exactPackage.trim()
+            if (!SAFE_PACKAGE_REGEX.matches(pkg)) return
+            if (isDisallowedCustomPackage(pkg, context.packageName)) return
+            runCatching {
+                context.applicationContext
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_LAST_EXTERNAL_PACKAGE, pkg)
+                    .apply()
+            }
+        }
+
+        fun getLastExternalPackage(context: Context): String? = runCatching {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_LAST_EXTERNAL_PACKAGE, null)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() && SAFE_PACKAGE_REGEX.matches(it) }
+        }.getOrNull()
 
         val DEFAULT_ENABLED_FALLBACK_MODALITIES: Set<DriverFallbackModality> =
             DriverFallbackModality.entries.toSet()

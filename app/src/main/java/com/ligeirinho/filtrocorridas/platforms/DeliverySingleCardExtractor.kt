@@ -76,7 +76,7 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
         // 2. Tela de carregamento sem oferta legivel.
         val hasAnyPrice = lines.any { line ->
             val f = PlatformTextParsing.fold(line.text)
-            !isBalanceOrHeaderLine(f) && PlatformTextParsing.extractMoneyMatches(line.text).isNotEmpty()
+            !isBalanceOrHeaderLine(f) && PlatformTextParsing.extractMoneyMatchesWithExtras(line.text, profile.extraPriceRegexes).isNotEmpty()
         }
         if (hasLoading && !hasAnyPrice) {
             return PlatformExtractionResult(
@@ -104,7 +104,10 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
             )
         }
 
-        val payout = parsePayout(lines, profile.currencyCode)
+        // 3b. Lista multi-oferta (ex.: iFood "ROTAS DISPONÍVEIS" / Keeta Billboard).
+        extractMultiOfferDeliveryList(lines, foldedLines, observation, profile)?.let { return it }
+
+        val payout = parsePayout(lines, profile.currencyCode, profile.extraPriceRegexes)
         if (payout.primaryCents == null) {
             val completeness = if (payout.state == FieldState.CONFLICTING) {
                 ParseCompleteness.AMBIGUOUS
@@ -123,8 +126,8 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
             )
         }
 
-        val distance = parseDistance(lines)
-        val duration = PlatformTextParsing.offerDuration(lines)
+        val distance = parseDistance(lines, profile.extraDistanceRegexes)
+        val duration = PlatformTextParsing.offerDuration(lines, profile.extraDurationRegexes)
         val orderCount = parseStackedOrderCount(foldedLines)
         val stops = parseStops(lines, foldedLines)
         val explicitOrderId = parseOrderId(lines)
@@ -185,7 +188,125 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
         )
     }
 
-    private fun parsePayout(lines: List<OcrLine>, currencyCode: String): PayoutBreakdown {
+    private fun extractMultiOfferDeliveryList(
+        lines: List<OcrLine>,
+        foldedLines: List<String>,
+        observation: PlatformScreenObservation,
+        profile: PlatformProfile
+    ): PlatformExtractionResult? {
+        val hasListHeader = foldedLines.any { line ->
+            DELIVERY_LIST_HEADER_MARKERS.any { marker -> marker in line }
+        }
+        val ctaLines = lines.zip(foldedLines).filter { (_, f) ->
+            DELIVERY_LIST_CTA_MARKERS.any { marker -> f == marker || f.startsWith("$marker ") }
+        }.map { it.first }
+        // Agrupa CTAs verticalmente distintos (>= 120 px de distancia)
+        val distinctCtas = mutableListOf<OcrLine>()
+        for (cta in ctaLines.sortedBy { it.box.centerY }) {
+            if (distinctCtas.isEmpty() || cta.box.centerY - distinctCtas.last().box.centerY >= 120) {
+                distinctCtas.add(cta)
+            }
+        }
+        val nonBalanceMoneyCount = lines.count { l ->
+            val f = PlatformTextParsing.fold(l.text)
+            !isBalanceOrHeaderLine(f) &&
+                !PlatformTextParsing.isUnitRateOnly(l.text) &&
+                PlatformTextParsing.extractMoneyMatchesWithExtras(l.text, profile.extraPriceRegexes).isNotEmpty()
+        }
+        if (distinctCtas.size < 2 && !(hasListHeader && nonBalanceMoneyCount >= 2)) return null
+
+        val contentLines = lines.filterNot { l ->
+            val f = PlatformTextParsing.fold(l.text)
+            DELIVERY_LIST_HEADER_MARKERS.any { f == it || (it in f && f.length <= 28) }
+        }
+        val anchorsBottomY: List<Int> = if (distinctCtas.size >= 2) {
+            distinctCtas.map { it.box.bottom + 24 }
+        } else {
+            val priceYs = contentLines.filter { l ->
+                val f = PlatformTextParsing.fold(l.text)
+                !isBalanceOrHeaderLine(f) &&
+                    !PlatformTextParsing.isUnitRateOnly(l.text) &&
+                    PlatformTextParsing.extractMoneyMatchesWithExtras(l.text, profile.extraPriceRegexes).isNotEmpty()
+            }.map { it.box.top }.sorted()
+            val distinctPriceTops = mutableListOf<Int>()
+            for (y in priceYs) {
+                if (distinctPriceTops.isEmpty() || y - distinctPriceTops.last() >= 120) {
+                    distinctPriceTops.add(y)
+                }
+            }
+            if (distinctPriceTops.size < 2) return null
+            // Divide entre cada par de precos consecutivos
+            distinctPriceTops.drop(1).map { it - 12 } + listOf(Int.MAX_VALUE)
+        }
+
+        val bands = mutableListOf<List<OcrLine>>()
+        var prevMaxY = Int.MIN_VALUE
+        for (idx in anchorsBottomY.indices) {
+            val maxY = anchorsBottomY[idx]
+            val band = contentLines.filter { it.box.top > prevMaxY && it.box.top <= maxY }
+            if (band.isNotEmpty()) bands.add(band)
+            prevMaxY = maxY
+        }
+        if (bands.size < 2) return null
+
+        val offers = mutableListOf<PlatformCardOffer>()
+        bands.forEachIndexed { idx, band ->
+            val payout = parsePayout(band, profile.currencyCode, profile.extraPriceRegexes)
+            if (payout.primaryCents == null) return@forEachIndexed
+            val bandFolded = band.map { PlatformTextParsing.fold(it.text) }
+            val distance = parseDistance(band, profile.extraDistanceRegexes)
+            val duration = PlatformTextParsing.offerDuration(band, profile.extraDurationRegexes)
+            val orderCount = parseStackedOrderCount(bandFolded)
+            val stops = parseStops(band, bandFolded)
+            val bounds = OcrRect.boundingBox(band.map { it.box }).let { if (it.isEmpty) observation.cropBounds else it }
+            val warnings = mutableListOf<String>()
+            if (payout.hasUncertainAddOns) warnings.add("addon_inclusion_unknown")
+            if (duration.source == DurationSource.NOT_PROVIDED) warnings.add("duration_not_provided")
+            offers.add(
+                PlatformCardOffer(
+                    platformId = profile.platformId,
+                    exactPackage = observation.exactPackage,
+                    profileId = profile.profileId,
+                    domain = profile.domain,
+                    surface = OfferSurface.MULTI_OFFER_LIST,
+                    cardBounds = bounds,
+                    explicitOrderId = parseOrderId(band),
+                    payout = payout,
+                    distance = distance,
+                    duration = duration,
+                    stops = stops,
+                    orderCount = orderCount,
+                    isStackedOrder = orderCount > 1,
+                    passengerRating = null,
+                    ratingState = FieldState.NOT_APPLICABLE,
+                    negotiation = null,
+                    completeness = if (distance.effectiveTotalMeters == null) ParseCompleteness.PARTIAL_USABLE else ParseCompleteness.COMPLETE,
+                    cardIndex = idx,
+                    evidenceLines = band,
+                    warnings = warnings
+                )
+            )
+        }
+        if (offers.size < 2) return null
+        val overallCompleteness = if (offers.any { it.completeness == ParseCompleteness.PARTIAL_USABLE }) {
+            ParseCompleteness.PARTIAL_USABLE
+        } else {
+            ParseCompleteness.COMPLETE
+        }
+        return PlatformExtractionResult(
+            profileId = profile.profileId,
+            platformId = profile.platformId,
+            completeness = overallCompleteness,
+            offers = offers,
+            isConfirmedNegativeScreen = false
+        )
+    }
+
+    private fun parsePayout(
+        lines: List<OcrLine>,
+        currencyCode: String,
+        extraPriceRegexes: List<String> = emptyList()
+    ): PayoutBreakdown {
         val mainCandidates = mutableListOf<Pair<OcrLine, Int>>()
         var bonusCents: Int? = null
         var tipCents: Int? = null
@@ -197,7 +318,7 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
             if (isBalanceOrHeaderLine(folded)) continue
             if (PlatformTextParsing.isUnitRateOnly(line.text)) continue
 
-            val matches = PlatformTextParsing.extractMoneyMatches(line.text)
+            val matches = PlatformTextParsing.extractMoneyMatchesWithExtras(line.text, extraPriceRegexes)
             if (matches.isEmpty()) continue
 
             val lineSaysIncluded = INCLUDED_ADDON_MARKERS.any { it in folded }
@@ -288,7 +409,7 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
         )
     }
 
-    private fun parseDistance(lines: List<OcrLine>): DistanceSpec {
+    private fun parseDistance(lines: List<OcrLine>, extraDistanceRegexes: List<String> = emptyList()): DistanceSpec {
         var explicitTotalMeters: Int? = null
         var toPickupMeters: Int? = null
         var deliveryMeters: Int? = null
@@ -297,7 +418,7 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
         for (line in lines) {
             val folded = PlatformTextParsing.fold(line.text)
             if (isBalanceOrHeaderLine(folded)) continue
-            val distances = PlatformTextParsing.extractDistancesMeters(line.text)
+            val distances = PlatformTextParsing.extractDistancesMetersWithExtras(line.text, extraDistanceRegexes)
             if (distances.isEmpty()) continue
 
             val isTotalLabel = TOTAL_DISTANCE_MARKERS.any { it in folded }
@@ -557,6 +678,12 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
             "aceitar", "aceito", "aceitar rota", "aceitar entrega", "aceitar pedido",
             "pegar", "pegar rota", "gerar rota", "quero esse", "grab",
             "recusar", "rejeitar", "deslize para aceitar"
+        )
+        private val DELIVERY_LIST_HEADER_MARKERS = listOf(
+            "rotas disponiveis", "entregas disponiveis", "pedidos disponiveis"
+        )
+        private val DELIVERY_LIST_CTA_MARKERS = listOf(
+            "pegar rota", "pegar", "quero esse", "aceitar rota", "aceitar", "grab"
         )
         private val OFFER_HEADER_MARKERS = listOf(
             "nova entrega", "nova rota", "novo pedido", "oferta de entrega",

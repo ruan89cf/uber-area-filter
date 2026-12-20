@@ -36,6 +36,14 @@
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.ruan.uberareafilter" />
         <package android:name="com.google.android.apps.maps" />
+        <!-- Pacotes especificos de configuracoes OEM (bateria, inicializacao automatica e permissoes) -->
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.miui.powerkeeper" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oplus.battery" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.iqoo.secure" />
+        <package android:name="com.vivo.permissionmanager" />
     </queries>
 
     <application

@@ -293,7 +293,14 @@ class ConfigRepository(private val appContext: Context) {
             offerSoundsEnabled = prefs.getBoolean(KEY_OFFER_SOUNDS_ENABLED, false),
             standaloneTtsSummaryEnabled = prefs.getBoolean(KEY_STANDALONE_TTS_SUMMARY, false),
             saveScreenshotFilter = FilterConfig.normalizeScreenshotFilter(prefs.getString(KEY_SAVE_SCREENSHOT_FILTER, FilterConfig.SCREENSHOT_FILTER_ALL)),
-            adaptiveDriverOcrEnabled = prefs.getBoolean(key(KEY_ADAPTIVE_DRIVER_OCR), false),
+            adaptiveDriverOcrEnabled = run {
+                val scopedKey = scoped(activeVehicle, KEY_ADAPTIVE_DRIVER_OCR)
+                when {
+                    prefs.contains(scopedKey) -> prefs.getBoolean(scopedKey, activeVehicle == VehicleProfile.CARRO)
+                    activeVehicle == VehicleProfile.CARRO -> true
+                    else -> prefs.getBoolean(KEY_ADAPTIVE_DRIVER_OCR, false)
+                }
+            },
             colorBlindMode = ColorBlindMode.fromKey(prefs.getString(KEY_COLOR_BLIND_MODE, ColorBlindMode.NORMAL.key)).key,
             colorInsideHex = prefs.getString(KEY_COLOR_INSIDE, "#0A2E1D") ?: "#0A2E1D",
             colorOutsideHex = prefs.getString(KEY_COLOR_OUTSIDE, "#330A0A") ?: "#330A0A",

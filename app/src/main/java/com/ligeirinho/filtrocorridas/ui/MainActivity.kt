@@ -583,6 +583,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var notifPermLaunchAtMs = 0L
+    private var fgLocPermLaunchAtMs = 0L
+    private var bgLocPermLaunchAtMs = 0L
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { ok ->
@@ -590,7 +594,29 @@ class MainActivity : AppCompatActivity() {
             PushRegistrar.ensureNotificationChannel(applicationContext)
             PushRegistrar.syncIfNeeded(applicationContext)
         } else {
-            SetupChecks.open(this, SetupChecks.notificationIntents(this))
+            val prefs = getPreferences(Context.MODE_PRIVATE)
+            val elapsed = System.currentTimeMillis() - notifPermLaunchAtMs
+            val askedBefore = prefs.getBoolean(PREF_NOTIF_DENIED_ONCE, false)
+            val rationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            when {
+                rationale -> {
+                    prefs.edit { putBoolean(PREF_NOTIF_DENIED_ONCE, true) }
+                    Toast.makeText(
+                        this,
+                        "Notificações não liberadas. Você pode ativar quando quiser.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (askedBefore || elapsed < 400L) -> {
+                    val hint = "As notificações foram bloqueadas pelo Android. Ative em Configurações > Notificações."
+                    Toast.makeText(this, hint, Toast.LENGTH_LONG).show()
+                    SetupChecks.open(this, SetupChecks.notificationIntents(this), hint)
+                }
+                else -> {
+                    Toast.makeText(this, "Notificações não liberadas.", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
         updatePermissionStatus()
     }
@@ -599,9 +625,14 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
+            notifPermLaunchAtMs = System.currentTimeMillis()
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            SetupChecks.open(this, SetupChecks.notificationIntents(this))
+            SetupChecks.open(
+                this,
+                SetupChecks.notificationIntents(this),
+                "Ative as notificações do Ligeirinho em Configurações > Notificações."
+            )
         }
     }
 
@@ -649,7 +680,38 @@ class MainActivity : AppCompatActivity() {
 
     private val backgroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { updatePermissionStatus() }
+    ) { ok ->
+        if (!ok) {
+            val prefs = getPreferences(Context.MODE_PRIVATE)
+            val elapsed = System.currentTimeMillis() - bgLocPermLaunchAtMs
+            val askedBefore = prefs.getBoolean(PREF_BG_LOC_DENIED_ONCE, false)
+            val rationale = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            when {
+                rationale -> {
+                    prefs.edit { putBoolean(PREF_BG_LOC_DENIED_ONCE, true) }
+                    Toast.makeText(
+                        this,
+                        "Para confirmar embarques em segundo plano, escolha “Permitir o tempo todo”.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                askedBefore || elapsed < 400L -> {
+                    val hint = "Abra Permissões > Localização > Permitir o tempo todo."
+                    Toast.makeText(this, hint, Toast.LENGTH_LONG).show()
+                    SetupChecks.open(this, SetupChecks.appDetailsIntents(this), hint)
+                }
+                else -> {
+                    Toast.makeText(this, "Localização em segundo plano não liberada.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        updatePermissionStatus()
+    }
+
+    private fun launchBackgroundLocationPermission() {
+        bgLocPermLaunchAtMs = System.currentTimeMillis()
+        backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    }
 
     private val foregroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -657,17 +719,61 @@ class MainActivity : AppCompatActivity() {
         updatePermissionStatus()
         val fineGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
+        val coarseGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
         val backgroundGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
         if (fineGranted && !backgroundGranted) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Último passo")
                 .setMessage("Na próxima tela, escolha “Permitir o tempo todo”.")
-                .setPositiveButton("Abrir") { _, _ ->
-                    backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                }
+                .setPositiveButton("Abrir") { _, _ -> launchBackgroundLocationPermission() }
                 .setNegativeButton("Agora não", null)
                 .show()
+        } else if (!fineGranted) {
+            val prefs = getPreferences(Context.MODE_PRIVATE)
+            val elapsed = System.currentTimeMillis() - fgLocPermLaunchAtMs
+            val askedBefore = prefs.getBoolean(PREF_FG_LOC_DENIED_ONCE, false)
+            val rationaleFine = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+            val rationaleCoarse = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)
+            when {
+                coarseGranted -> {
+                    if (rationaleFine) {
+                        prefs.edit { putBoolean(PREF_FG_LOC_DENIED_ONCE, true) }
+                        Toast.makeText(
+                            this,
+                            "Ative a localização precisa para confirmar ruas na divisa.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else if (askedBefore || elapsed < 400L) {
+                        val hint = "Abra Permissões > Localização > Permitir o tempo todo (com localização precisa)."
+                        Toast.makeText(this, hint, Toast.LENGTH_LONG).show()
+                        SetupChecks.open(this, SetupChecks.appDetailsIntents(this), hint)
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "Ative a localização precisa para confirmar ruas na divisa.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                rationaleFine || rationaleCoarse -> {
+                    prefs.edit { putBoolean(PREF_FG_LOC_DENIED_ONCE, true) }
+                    Toast.makeText(
+                        this,
+                        "Localização não liberada. Ela ajuda a confirmar embarques e ruas na divisa.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                askedBefore || elapsed < 400L -> {
+                    val hint = "A localização foi bloqueada pelo Android. Abra Permissões > Localização > Permitir o tempo todo."
+                    Toast.makeText(this, hint, Toast.LENGTH_LONG).show()
+                    SetupChecks.open(this, SetupChecks.appDetailsIntents(this), hint)
+                }
+                else -> {
+                    Toast.makeText(this, "Localização não liberada.", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -677,11 +783,12 @@ class MainActivity : AppCompatActivity() {
         val fineGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
         if (!fineGranted) {
+            fgLocPermLaunchAtMs = System.currentTimeMillis()
             foregroundLocationLauncher.launch(
                 arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             )
         } else {
-            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            launchBackgroundLocationPermission()
         }
     }
 
@@ -914,15 +1021,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnAccessibilitySettings.setOnClickListener {
-            Disclosures.accessibility(this) { SetupChecks.open(this, SetupChecks.accessibilityIntents(this)) }
+            Disclosures.accessibility(this) {
+                SetupChecks.open(this, SetupChecks.accessibilityIntents(this), SetupChecks.brandGuide().accessibilityPath)
+            }
         }
 
         binding.btnOverlaySettings.setOnClickListener {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                "package:$packageName".toUri()
+            SetupChecks.open(
+                this,
+                SetupChecks.overlayIntents(this),
+                "Ative “Sobrepor a outros apps” para o Ligeirinho."
             )
-            startActivity(intent)
         }
 
         binding.btnStandaloneAdb.setOnClickListener {
@@ -1189,7 +1298,11 @@ class MainActivity : AppCompatActivity() {
                                     if (com.ligeirinho.filtrocorridas.setup.SetupChecks.enableOwnAccessibilityService(this)) {
                                         Toast.makeText(this, R.string.comum_filtro_ligado, Toast.LENGTH_SHORT).show()
                                     } else {
-                                        SetupChecks.open(this, SetupChecks.accessibilityIntents(this))
+                                        SetupChecks.open(
+                                            this,
+                                            SetupChecks.accessibilityIntents(this),
+                                            SetupChecks.brandGuide().accessibilityPath
+                                        )
                                     }
                                 }
                             }
@@ -1763,6 +1876,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val PREF_DRIVER_LOC_ASKED = "driver_location_asked_v1"
         private const val PREF_PUSH_NOTIF_PROMPTED = "push_notif_prompted_v1"
+        private const val PREF_NOTIF_DENIED_ONCE = "notif_perm_denied_once_v1"
+        private const val PREF_FG_LOC_DENIED_ONCE = "fg_loc_perm_denied_once_v1"
+        private const val PREF_BG_LOC_DENIED_ONCE = "bg_loc_perm_denied_once_v1"
 
         /** Confere os favoritos recuperados uma vez por processo do app. */
         @Volatile
