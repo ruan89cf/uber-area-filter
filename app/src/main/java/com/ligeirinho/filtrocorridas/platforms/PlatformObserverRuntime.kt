@@ -1,5 +1,7 @@
 package com.ligeirinho.filtrocorridas.platforms
 
+import com.ligeirinho.filtrocorridas.model.VehicleProfile
+
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.SharedPreferences
@@ -115,26 +117,30 @@ class InMemoryPlatformPreferencesStore : PlatformPreferencesStore {
  * - Desligar uma plataforma preserva as demais 6 ativas.
  */
 class PlatformReaderSettings(
-    private val store: PlatformPreferencesStore
+    private val store: PlatformPreferencesStore,
+    val vehicle: VehicleProfile = VehicleProfile.MOTO
 ) {
-    constructor(context: Context) : this(AndroidPlatformPreferencesStore(context))
+    constructor(context: Context, vehicle: VehicleProfile = VehicleProfile.MOTO) : this(AndroidPlatformPreferencesStore(context), vehicle)
+
+    private fun scoped(key: String) = "v6_" + vehicle.key + "_" + key
+    private fun stored(key: String) = scoped(key).takeIf { store.contains(it) } ?: key
 
     private var activeObservationHandle: AutoCloseable? = null
 
     val isAvailableInBuild: Boolean = true
 
-    fun isMasterEnabled(): Boolean = store.getBoolean(KEY_MASTER_ENABLED, true)
+    fun isMasterEnabled(): Boolean = store.getBoolean(stored(KEY_MASTER_ENABLED), true)
 
     fun setMasterEnabled(enabled: Boolean) {
-        store.putBoolean(KEY_MASTER_ENABLED, enabled)
+        store.putBoolean(scoped(KEY_MASTER_ENABLED), enabled)
     }
 
     fun getEnabledPlatforms(): Set<PlatformId> {
         if (!isMasterEnabled()) return emptySet()
-        if (!store.contains(KEY_ENABLED_PLATFORMS)) {
+        if (!store.contains(stored(KEY_ENABLED_PLATFORMS))) {
             return DEFAULT_ENABLED_PLATFORMS
         }
-        return store.getStringSet(KEY_ENABLED_PLATFORMS)
+        return store.getStringSet(stored(KEY_ENABLED_PLATFORMS))
             .mapNotNull { name -> runCatching { PlatformId.valueOf(name) }.getOrNull() }
             .toSet()
     }
@@ -143,25 +149,25 @@ class PlatformReaderSettings(
         platformId in getEnabledPlatforms()
 
     fun setPlatformEnabled(platformId: PlatformId, enabled: Boolean) {
-        val current = if (!store.contains(KEY_ENABLED_PLATFORMS)) {
+        val current = if (!store.contains(stored(KEY_ENABLED_PLATFORMS))) {
             DEFAULT_ENABLED_PLATFORMS.map { it.name }.toMutableSet()
         } else {
-            store.getStringSet(KEY_ENABLED_PLATFORMS).toMutableSet()
+            store.getStringSet(stored(KEY_ENABLED_PLATFORMS)).toMutableSet()
         }
         if (enabled) current.add(platformId.name) else current.remove(platformId.name)
-        store.putStringSet(KEY_ENABLED_PLATFORMS, current)
+        store.putStringSet(scoped(KEY_ENABLED_PLATFORMS), current)
     }
 
     fun setEnabledPlatforms(platforms: Set<PlatformId>) {
-        store.putStringSet(KEY_ENABLED_PLATFORMS, platforms.map { it.name }.toSet())
+        store.putStringSet(scoped(KEY_ENABLED_PLATFORMS), platforms.map { it.name }.toSet())
     }
 
     fun getEnabledFallbackModalities(): Set<DriverFallbackModality> {
         if (!isMasterEnabled()) return emptySet()
-        if (!store.contains(KEY_ENABLED_FALLBACK_MODALITIES)) {
+        if (!store.contains(stored(KEY_ENABLED_FALLBACK_MODALITIES))) {
             return DEFAULT_ENABLED_FALLBACK_MODALITIES
         }
-        return store.getStringSet(KEY_ENABLED_FALLBACK_MODALITIES)
+        return store.getStringSet(stored(KEY_ENABLED_FALLBACK_MODALITIES))
             .mapNotNull { name -> runCatching { DriverFallbackModality.valueOf(name) }.getOrNull() }
             .toSet()
     }
@@ -170,13 +176,13 @@ class PlatformReaderSettings(
         modality in getEnabledFallbackModalities()
 
     fun setFallbackModalityEnabled(modality: DriverFallbackModality, enabled: Boolean) {
-        val current = if (!store.contains(KEY_ENABLED_FALLBACK_MODALITIES)) {
+        val current = if (!store.contains(stored(KEY_ENABLED_FALLBACK_MODALITIES))) {
             DEFAULT_ENABLED_FALLBACK_MODALITIES.map { it.name }.toMutableSet()
         } else {
-            store.getStringSet(KEY_ENABLED_FALLBACK_MODALITIES).toMutableSet()
+            store.getStringSet(stored(KEY_ENABLED_FALLBACK_MODALITIES)).toMutableSet()
         }
         if (enabled) current.add(modality.name) else current.remove(modality.name)
-        store.putStringSet(KEY_ENABLED_FALLBACK_MODALITIES, current)
+        store.putStringSet(scoped(KEY_ENABLED_FALLBACK_MODALITIES), current)
     }
 
     fun observeChanges(listener: () -> Unit) {
@@ -370,7 +376,8 @@ class PlatformObserverCoordinator(
     private val dedup: OfferObservationDedup = OfferObservationDedup(),
     private val monotonicClock: () -> Long = { SystemClock.elapsedRealtime() },
     private val minCadenceMs: Long = DEFAULT_MIN_CADENCE_MS,
-    private val captureTimeoutMs: Long = DEFAULT_CAPTURE_TIMEOUT_MS
+    private val captureTimeoutMs: Long = DEFAULT_CAPTURE_TIMEOUT_MS,
+    private val platformExtractors: Map<PlatformId, PlatformCardExtractor> = emptyMap()
 ) {
     init {
         require(minCadenceMs >= MIN_ALLOWED_CADENCE_MS) {
@@ -538,7 +545,7 @@ class PlatformObserverCoordinator(
             return false
         }
 
-        val extractor = extractors[matched.profile.layoutFamily]
+        val extractor = platformExtractors[matched.profile.platformId] ?: extractors[matched.profile.layoutFamily]
         if (extractor == null) {
             state = PlatformCoordinatorState.IDLE
             return false
@@ -722,9 +729,10 @@ class PlatformObserverCoordinator(
             service: AccessibilityService,
             goalsProvider: () -> PlatformGoalSnapshot = { PlatformGoalSnapshot() },
             telemetry: PlatformTelemetrySink = PlatformTelemetrySink.NOOP,
-            registry: PlatformProfileRegistry = PlatformProfileRegistry.default()
+            registry: PlatformProfileRegistry = PlatformProfileRegistry.default(),
+            vehicle: VehicleProfile = VehicleProfile.MOTO
         ): PlatformObserverCoordinator {
-            val settings = PlatformReaderSettings(service)
+            val settings = PlatformReaderSettings(service, vehicle)
             val frameSource = AndroidPlatformFrameSource(service)
             val overlay = PlatformOverlayCard(service)
             return PlatformObserverCoordinator(

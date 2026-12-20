@@ -935,14 +935,6 @@ internal fun MainActivity.switchVehicleProfile(target: VehicleProfile, showToast
     val nextPresetId = repository.loadActiveModePresetId(target)
     val nextPreset = repository.loadModePresets(target).firstOrNull { it.id == nextPresetId }
         ?: repository.loadModePresets(target).first()
-    val updated = nextPreset.applyTo(
-        cfg.copy(
-            fuelType = nextFuel.fuelType,
-            fuelPricePerUnit = nextFuel.fuelPricePerUnit,
-            kmPerUnit = nextFuel.kmPerUnit
-        )
-    )
-    repository.save(updated)
     loadConfigIntoUi()
     val unit = FilterConfig.fuelUnit(nextFuel.fuelType)
     if (showToast) v7Toast("${target.label} ativado (${fmtKm(nextFuel.kmPerUnit)} km/$unit · ${nextPreset.name})")
@@ -1685,7 +1677,8 @@ internal fun MainActivity.showPresetEditorSheet(targetVehicle: VehicleProfile, p
             setOnClickListener {
                 if (targetVehicle != repository.loadVehicleProfile()) {
                     repository.saveActiveModePresetId(targetVehicle, preset.id)
-                    switchVehicleProfile(targetVehicle)
+                    switchVehicleProfile(targetVehicle, showToast = false)
+                applyModePreset(preset)
                 } else {
                     applyModePreset(preset)
                 }

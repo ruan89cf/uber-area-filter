@@ -28,6 +28,7 @@ internal class V7State {
     var diagOpen = false
     var histFilter = "Todas"
     var histDayFilter = "TODOS"
+    var histVehicleFilter = "ATIVO"
     var ganhosWeekday = -1 // -1 = Hoje (visao padrao), Calendar.MONDAY..Calendar.SUNDAY = filtro por dia da semana
     var streetsOpen = true
     var syncText: String? = null

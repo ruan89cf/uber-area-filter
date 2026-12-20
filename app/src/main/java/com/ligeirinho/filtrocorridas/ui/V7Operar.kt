@@ -280,6 +280,7 @@ internal fun MainActivity.v7SelectPreset(vehicle: VehicleProfile, preset: ModePr
     if (vehicle != beforeVehicle) {
         repository.saveActiveModePresetId(vehicle, preset.id)
         switchVehicleProfile(vehicle, showToast = false)
+        applyModePreset(preset, showToast = false)
     } else {
         applyModePreset(preset, showToast = false)
     }
@@ -295,7 +296,7 @@ internal fun MainActivity.v7SelectPreset(vehicle: VehicleProfile, preset: ModePr
         repository.saveActiveModePresetId(vehicle, beforeActive)
         repository.saveActiveZonePresetId(beforeZone)
         repository.setGoHomeActive(beforeHome)
-        repository.save(beforeCfg)
+        repository.save(beforeCfg.copy(vehicleRevision = repository.load().vehicleRevision))
         loadConfigIntoUi()
     })
 }

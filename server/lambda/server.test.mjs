@@ -2637,7 +2637,7 @@ test("atualizacao obrigatoria por canal: APK sideload obrigatorio NUNCA trava Go
   }
 });
 
-test("telemetria zero-PII (/v1/usage-summary): sanitizacao estrita, 4KB cap, idempotencia, zonas OFF e prontidao BETA no admin", async () => {
+test("telemetria por conta (/v1/usage-summary): sanitizacao estrita, 4KB cap, idempotencia, zonas OFF e prontidao BETA no admin", async () => {
   const { sanitizeUsageSummary } = await import("./index.mjs");
   const todayBrt = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 
@@ -2819,7 +2819,7 @@ test("regras declarativas remotas (/v1/platform-rules): sanitizacao estrita, sem
   assert.deepEqual(ifood.triggerViewIds, ["br.com.ifood.driver.app:id/offer_card"]);
   assert.deepEqual(ifood.extraPositiveMarkers, ["Aceitar corrida"]);
   assert.deepEqual(ifood.extraNegativeMarkers, ["Extrato semanal"]);
-  assert.deepEqual(ifood.extraPackages, ["br.com.ifood.driver.alt"]);
+  assert.equal(ifood.extraPackages, undefined);
   assert.equal(ifood.script, undefined);
   assert.equal(ifood.lua, undefined);
   assert.equal(ifood.sadThreshold, 20.0);
@@ -2835,4 +2835,3 @@ test("regras declarativas remotas (/v1/platform-rules): sanitizacao estrita, sem
   assert.equal(j1.version, 2);
   assert.deepEqual(j1.overrides.IFOOD.triggerViewIds, ["br.com.ifood.driver.app:id/offer_card"]);
 });
-

@@ -344,7 +344,7 @@ object OverlayExclusion {
         for (line in lines) {
             val inTopBand = !line.box.isEmpty && line.box.top <= cutoffY
             val hasCurrency = "R$" in line.text || "$" in line.text || "€" in line.text
-            if (inTopBand && hasCurrency) {
+            if (inTopBand && hasCurrency && Regex("""(?i)\b(recebido|saldo|pix|ganhos|carteira)\b""").containsMatchIn(line.text)) {
                 dropped.add(line)
             } else {
                 kept.add(line)
@@ -434,46 +434,41 @@ object PlatformTriggerGate {
         if (wanted.isEmpty()) return true
 
         val targetWindow = runCatching { service.windows }.getOrNull()
-            ?.firstOrNull { it.id == windowId } ?: return true
-        val root = runCatching { targetWindow.root }.getOrNull() ?: return true
+            ?.firstOrNull { it.id == windowId } ?: return false
+        val root = runCatching { targetWindow.root }.getOrNull() ?: return false
 
         val queue = ArrayDeque<Pair<android.view.accessibility.AccessibilityNodeInfo, Int>>()
         queue.add(root to 0)
         var visited = 0
+        var remainingChildren = MAX_VISITED_NODES - 1
+        val deadline = SystemClock.elapsedRealtime() + 60L
+        @Suppress("DEPRECATION")
+        fun release(node: android.view.accessibility.AccessibilityNodeInfo) {
+            if (android.os.Build.VERSION.SDK_INT < 33) runCatching { node.recycle() }
+        }
         var matched = false
         try {
-            while (queue.isNotEmpty() && visited < MAX_VISITED_NODES) {
+            while (queue.isNotEmpty() && visited++ < MAX_VISITED_NODES && SystemClock.elapsedRealtime() < deadline) {
                 val (node, depth) = queue.removeFirst()
-                visited++
-                val viewId = runCatching { node.viewIdResourceName }.getOrNull()
-                if (viewId != null && viewId in wanted) {
-                    matched = true
-                    break
-                }
-                if (depth < MAX_DEPTH) {
-                    val count = runCatching { node.childCount }.getOrDefault(0)
+                try {
+                    if (runCatching { node.viewIdResourceName }.getOrNull() in wanted) {
+                        matched = true
+                        break
+                    }
+                    if (depth >= MAX_DEPTH) continue
+                    val count = runCatching { node.childCount }.getOrDefault(0).coerceAtMost(remainingChildren)
                     for (i in 0 until count) {
+                        if (SystemClock.elapsedRealtime() >= deadline) break
+                        remainingChildren--
                         val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
                         queue.add(child to (depth + 1))
                     }
-                }
-                if (node !== root && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-                    @Suppress("DEPRECATION")
-                    runCatching { node.recycle() }
+                } finally {
+                    release(node)
                 }
             }
         } finally {
-            while (queue.isNotEmpty()) {
-                val (node, _) = queue.removeFirst()
-                if (node !== root && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-                    @Suppress("DEPRECATION")
-                    runCatching { node.recycle() }
-                }
-            }
-            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-                @Suppress("DEPRECATION")
-                runCatching { root.recycle() }
-            }
+            while (queue.isNotEmpty()) release(queue.removeFirst().first)
         }
         return matched
     }
@@ -553,14 +548,12 @@ class AndroidPlatformFrameSource(
         if (closed.get() || !isStillValid()) return PlatformCaptureOutcome.CancelledOrStale
 
         // Gatilho opcional por viewIdResourceName: evita consumir takeScreenshot quando nao ha oferta visivel.
-        if (matchedWindow.profile.triggerViewIds.isNotEmpty() &&
-            !PlatformTriggerGate.windowMatchesTriggers(
-                service = service,
-                windowId = matchedWindow.windowId,
-                configuredTriggers = matchedWindow.profile.triggerViewIds
-            )
-        ) {
-            return PlatformCaptureOutcome.NoTriggerMatch
+        if (matchedWindow.profile.triggerViewIds.isNotEmpty()) {
+            val matched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                PlatformTriggerGate.windowMatchesTriggers(service, matchedWindow.windowId, matchedWindow.profile.triggerViewIds)
+            }
+            if (!matched) return PlatformCaptureOutcome.NoTriggerMatch
+            if (!isStillValid() || closed.get()) return PlatformCaptureOutcome.CancelledOrStale
         }
 
         val shot = takeSoftwareScreenshot(timeoutMs)
@@ -618,6 +611,8 @@ class AndroidPlatformFrameSource(
                 cropWidth = crop.width,
                 cropHeight = crop.height,
                 signature = lumaSignature,
+                threshold = matchedWindow.profile.sadThreshold ?: FrameSimilarityGate.DEFAULT_SAD_THRESHOLD,
+                maxAgeMs = matchedWindow.profile.forceRefreshMs ?: FrameSimilarityGate.DEFAULT_FORCE_REFRESH_MS,
                 nowMonotonicMs = nowMono
             )
         ) {
@@ -629,77 +624,39 @@ class AndroidPlatformFrameSource(
         val plan = scalePlanner.planScale(crop.width, crop.height, matchedWindow.exactPackage)
         val ocrStartMs = monotonicClock()
 
-        val pass1Input = runCatching {
-            if (plan.requiresResize) {
-                val scaled = AndroidBitmapPreprocessor.scaleIfNeeded(croppedBitmap, plan.targetWidth, plan.targetHeight)
-                if (scaled !== croppedBitmap) {
-                    scaled
-                } else {
-                    croppedBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: croppedBitmap
-                }
-            } else {
-                croppedBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: croppedBitmap
+        // O recorte pertence a esta chamada e nunca é enviado ao ML Kit.
+        // Cada tarefa recebe sua própria imagem, liberada pelo callback de conclusão.
+        var bestLines = emptyList<OcrLine>()
+        var completed = false
+        try {
+            for (retry in listOf(false, true)) {
+                if (!isStillValid() || closed.get()) return PlatformCaptureOutcome.CancelledOrStale
+                if (retry && AdaptiveScalePlanner.hasQuickOfferSignal(bestLines)) break
+                val remaining = timeoutMs - (monotonicClock() - ocrStartMs)
+                if (remaining <= 0L) break
+                val scale = if (retry) (plan.scale * AdaptiveScalePlanner.RETRY_SCALE_FACTOR)
+                    .coerceIn(AdaptiveScalePlanner.MIN_SCALE, AdaptiveScalePlanner.MAX_SCALE) else plan.scale
+                val w = (crop.width * scale).roundToInt().coerceAtLeast(1)
+                val h = (crop.height * scale).roundToInt().coerceAtLeast(1)
+                val owned = runCatching {
+                    val resized = AndroidBitmapPreprocessor.scaleIfNeeded(croppedBitmap, w, h)
+                    if (resized === croppedBitmap) croppedBitmap.copy(Bitmap.Config.ARGB_8888, false) else resized
+                }.getOrNull() ?: continue
+                val text = recognizeAndRecycleOnComplete(owned, remaining) ?: continue
+                completed = true
+                val lines = AdaptiveScalePlanner.unscaleLines(
+                    OverlayExclusion.extractLinesFromMlKitText(text), scale, crop.width, crop.height)
+                if (AdaptiveScalePlanner.scoreLines(lines) > AdaptiveScalePlanner.scoreLines(bestLines)) bestLines = lines
             }
-        }.getOrElse {
+        } finally {
             if (!croppedBitmap.isRecycled) croppedBitmap.recycle()
-            return PlatformCaptureOutcome.Failed("pass1_bitmap_failed")
-        }
-        // Se plan.requiresResize criou bitmap intermediario diferente da copia, o GC cuida apenas apos liberar a copia;
-        // mas para nao manter intermediario vivo, reciclamos croppedBitmap somente se nao precisarmos da 2a passagem.
-        val pass1Text = recognizeAndRecycleOnComplete(pass1Input, timeoutMs)
-        var bestLines = if (pass1Text != null) {
-            AdaptiveScalePlanner.unscaleLines(
-                lines = OverlayExclusion.extractLinesFromMlKitText(pass1Text),
-                scale = plan.scale,
-                cropWidth = crop.width,
-                cropHeight = crop.height
-            )
-        } else {
-            emptyList()
-        }
-
-        // 3. Segunda passagem OCR (escala 0.9x relativa) no MESMO recorte quando a 1a nao achou sinal util.
-        var attemptedRetry = false
-        if (isStillValid() && !closed.get() && !AdaptiveScalePlanner.hasQuickOfferSignal(bestLines)) {
-            attemptedRetry = true
-            val retryScale = (plan.scale * AdaptiveScalePlanner.RETRY_SCALE_FACTOR)
-                .coerceIn(AdaptiveScalePlanner.MIN_SCALE, AdaptiveScalePlanner.MAX_SCALE)
-            val retryW = (crop.width * retryScale).roundToInt().coerceAtLeast(1)
-            val retryH = (crop.height * retryScale).roundToInt().coerceAtLeast(1)
-            val pass2Input = runCatching {
-                val scaled = AndroidBitmapPreprocessor.scaleIfNeeded(croppedBitmap, retryW, retryH)
-                if (scaled === croppedBitmap) {
-                    croppedBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: croppedBitmap
-                } else {
-                    scaled
-                }
-            }.getOrNull()
-            if (pass2Input != null) {
-                val pass2Text = recognizeAndRecycleOnComplete(pass2Input, timeoutMs)
-                if (pass2Text != null) {
-                    val pass2Lines = AdaptiveScalePlanner.unscaleLines(
-                        lines = OverlayExclusion.extractLinesFromMlKitText(pass2Text),
-                        scale = retryScale,
-                        cropWidth = crop.width,
-                        cropHeight = crop.height
-                    )
-                    if (AdaptiveScalePlanner.scoreLines(pass2Lines) > AdaptiveScalePlanner.scoreLines(bestLines)) {
-                        bestLines = pass2Lines
-                    }
-                }
-            }
-        }
-
-        // Recorte base nao sera mais usado apos as passagens (cada copia ja foi reciclada no addOnCompleteListener).
-        if (!croppedBitmap.isRecycled && croppedBitmap !== pass1Input) {
-            runCatching { croppedBitmap.recycle() }
         }
 
         val ocrElapsedMs = (monotonicClock() - ocrStartMs).coerceAtLeast(0L)
         if (!isStillValid() || closed.get()) {
             return PlatformCaptureOutcome.CancelledOrStale
         }
-        if (pass1Text == null && !attemptedRetry) {
+        if (!completed) {
             return PlatformCaptureOutcome.Failed("mlkit_ocr_failed_or_timeout")
         }
 
@@ -725,7 +682,8 @@ class AndroidPlatformFrameSource(
 
         val allOwnOverlays = matchedWindow.ownOverlayScreenRects + extraOverlayScreenRects
         val excludedInCrop = OverlayExclusion.mapScreenRectsToCropOutward(allOwnOverlays, transform)
-        val noStatusBarNoise = OverlayExclusion.filterTopStatusBarNoise(bestLines, crop.height).keptLines
+        val noStatusBarNoise = if (matchedWindow.windowBounds.top > 0) bestLines else
+            OverlayExclusion.filterTopStatusBarNoise(bestLines, crop.height).keptLines
         val filtered = OverlayExclusion.filterLines(noStatusBarNoise, excludedInCrop)
 
         val observation = PlatformScreenObservation(

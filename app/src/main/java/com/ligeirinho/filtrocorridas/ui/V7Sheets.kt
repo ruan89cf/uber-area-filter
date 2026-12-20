@@ -273,7 +273,7 @@ internal fun MainActivity.v7SelectVehicle(target: VehicleProfile) {
         repository.saveVehicleProfile(beforeVehicle)
         repository.saveVehicleFuel(VehicleProfile.MOTO, beforeMotoFuel)
         repository.saveVehicleFuel(VehicleProfile.CARRO, beforeCarroFuel)
-        repository.save(beforeCfg)
+        repository.save(beforeCfg.copy(vehicleRevision = repository.load().vehicleRevision))
         loadConfigIntoUi()
     })
 }

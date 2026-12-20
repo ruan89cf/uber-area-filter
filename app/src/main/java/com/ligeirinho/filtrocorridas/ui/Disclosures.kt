@@ -25,12 +25,12 @@ object Disclosures {
             "(valor, distâncias, tempo, endereços de embarque e destino e nota do passageiro);\n\n" +
             "• quando você ligar o aceite ou a recusa automática, tocar nos botões dessas ofertas de acordo com os filtros " +
             "que você configurou. Com o automático desligado, ele só mostra o resultado na tela e você decide;\n\n" +
-            "• quando disponível e ativado manualmente por você, exibir cartões informativos em modo BETA somente leitura " +
-            "para plataformas opcionais de corrida ou entrega, sem nunca tocar na tela.\n\n" +
+            "• exibir cartões informativos em modo BETA somente leitura, com as opções ligadas por padrão. Você pode desmarcar apps em Ajustes. A leitura " +
+            "dessas plataformas não aceita nem recusa ofertas.\n\n" +
             "A tela só é analisada quando um dos apps escolhidos está aberto, e a leitura é feita no seu celular. " +
             "Para conferir endereços e calcular a rota, os endereços da oferta são enviados ao nosso servidor, " +
             "que não guarda esses dados. Para melhorar a estabilidade do app, são enviados apenas contadores diários " +
-            "agregados de uso (sem endereços, sem GPS, sem texto da tela e sem dados pessoais). " +
+            "agregados de uso vinculados à conta e ao dispositivo, sem endereços, GPS ou texto da tela. " +
             "As corridas que você registra ficam no seu histórico, na sua conta.\n\n" +
             "O app não lê senhas nem mensagens. Você pode desligar a Acessibilidade quando quiser, nas configurações do Android."
 

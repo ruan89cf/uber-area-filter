@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import com.ligeirinho.filtrocorridas.R
 import com.ligeirinho.filtrocorridas.model.FilterConfig
 import com.ligeirinho.filtrocorridas.model.RideHistoryItem
+import com.ligeirinho.filtrocorridas.model.VehicleProfile
 import com.ligeirinho.filtrocorridas.storage.ConfigRepository
 import com.ligeirinho.filtrocorridas.storage.EarningsStore
 import java.io.File
@@ -257,6 +258,27 @@ private fun MainActivity.corridasParts(v: V7, cfg: FilterConfig): List<View?> {
         )
     }
     val items = repository.getRideHistory()
+    val countMoto = items.count { it.vehicleProfile == VehicleProfile.MOTO.key }
+    val countCarro = items.count { it.vehicleProfile == VehicleProfile.CARRO.key }
+    val vehicleChoices = listOf(
+        "ATIVO" to "${cfg.vehicleProfile.label} (atual)",
+        "MOTO" to "Moto ($countMoto)",
+        "CARRO" to "Carro ($countCarro)",
+        "TODOS" to "Todos (${items.size})"
+    )
+    val vehicleChips = v.chipsScroll(vehicleChoices.map { (key, label) ->
+        v.chip(label, v7.histVehicleFilter == key) {
+            v7.histVehicleFilter = key
+            historyShown = V7_HISTORY_PAGE
+            renderV7Ganhos()
+        }
+    })
+    val byVehicleItems = when (v7.histVehicleFilter) {
+        "ATIVO" -> items.filter { it.vehicleProfile == cfg.vehicleProfile.key }
+        "MOTO" -> items.filter { it.vehicleProfile == VehicleProfile.MOTO.key }
+        "CARRO" -> items.filter { it.vehicleProfile == VehicleProfile.CARRO.key }
+        else -> items
+    }
     val todayKey = EarningsStore.dayKey(System.currentTimeMillis())
     val yestCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
     val yesterdayKey = EarningsStore.dayKey(yestCal.timeInMillis)
@@ -288,7 +310,7 @@ private fun MainActivity.corridasParts(v: V7, cfg: FilterConfig): List<View?> {
             else -> true
         }
     }
-    val byDayItems = items.filter { matchesDay(it, v7.histDayFilter) }
+    val byDayItems = byVehicleItems.filter { matchesDay(it, v7.histDayFilter) }
     val countOk = byDayItems.count { it.isInsideArea }
     val countBad = byDayItems.size - countOk
     val count99 = byDayItems.count { it.appTag() == "99" }
@@ -381,7 +403,7 @@ private fun MainActivity.corridasParts(v: V7, cfg: FilterConfig): List<View?> {
             }, v.lp(top = v.dp(12)))
         }
     }
-    return listOf(photos, statusChips, dayChips, list, if (filtered.isNotEmpty()) v.hint("Toque numa corrida para ver a foto ou liberar e bloquear a rua.") else null)
+    return listOf(photos, vehicleChips, statusChips, dayChips, list, if (filtered.isNotEmpty()) v.hint("Toque numa corrida para ver a foto ou liberar e bloquear a rua.") else null)
 }
 
 private fun MainActivity.rideCard(v: V7, item: RideHistoryItem, onClick: () -> Unit): View = v.vbox().apply {

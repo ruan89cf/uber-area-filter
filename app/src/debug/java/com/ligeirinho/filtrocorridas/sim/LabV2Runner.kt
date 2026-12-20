@@ -64,6 +64,7 @@ class LabV2Runner(private val appContext: Context) {
         }
 
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val compare = if (File(simDir, "compare_ocr").exists()) LabOcrComparison(recognizer) else null
         val batchStart = System.currentTimeMillis()
         var offerCount = 0
         var errorCount = 0
@@ -106,6 +107,16 @@ class LabV2Runner(private val appContext: Context) {
                     continue
                 }
 
+                if (compare != null) {
+                    val row = withContext(Dispatchers.Default) {
+                        compare.run(bitmap, entry.getString("app"), config, index)
+                    }.put("id", id)
+                    if (row.has("error")) errorCount++
+                    if (row.optJSONObject("original")?.optBoolean("offer") == true) offerCount++
+                    resultsFile.appendText(row.toString() + "\n")
+                    onProgress?.invoke(index + 1, entries.size, offerCount, System.currentTimeMillis() - batchStart)
+                    continue
+                }
                 val width = bitmap.width
                 val height = bitmap.height
                 val ocrStart = System.currentTimeMillis()

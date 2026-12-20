@@ -38,7 +38,7 @@ class PlatformRulesAndTriggerTest {
         assertEquals(listOf("br.com.ifood.driver.app:id/offer_card"), ov.triggerViewIds)
         assertEquals(listOf("Aceitar entrega agora"), ov.extraPositiveMarkers)
         assertEquals(listOf("Resumo semanal"), ov.extraNegativeMarkers)
-        assertEquals(listOf("br.com.ifood.driver.alt"), ov.extraPackages)
+        assertTrue(ov.extraPackages.isEmpty())
         assertEquals(20.0, ov.sadThreshold!!, 0.001)
         assertEquals(3_000L, ov.forceRefreshMs)
 
@@ -47,7 +47,10 @@ class PlatformRulesAndTriggerTest {
         assertTrue(ifood.triggerViewIds.contains("br.com.ifood.driver.app:id/offer_card"))
         assertTrue(ifood.positiveMarkers.contains("Aceitar entrega agora"))
         assertTrue(ifood.negativeMarkers.contains("Resumo semanal"))
-        assertNotNull(merged.findPrimaryByExactPackage("br.com.ifood.driver.alt"))
+        assertNull(merged.findPrimaryByExactPackage("br.com.ifood.driver.alt"))
+        assertEquals(20.0, ifood.sadThreshold!!, 0.001)
+        assertEquals(3000L, ifood.forceRefreshMs)
+        assertTrue(PlatformProfileRegistry.isProtectedStableDriverPackage("com.didi.driver"))
         assertNull(merged.findPrimaryByExactPackage("com.ubercab.driver"))
         assertNull(merged.findPrimaryByExactPackage("com.app99.driver"))
     }

@@ -151,6 +151,52 @@ internal object PlatformTextParsing {
         return found.sortedBy { it.first }.map { it.second }
     }
 
+    private val nonEta = Regex("""\b(aceit\w*|recus\w*|respon\w*|expir\w*|restam?|restante|esper\w*|preparo|retir\w* em|ha|atras|online|offline|cancel\w*|limite|oferta valida|chega em)\b""")
+    private val pickupTime = Regex("""\b(ate (?:a |o )?(?:coleta|loja|restaurante|embarque|passageiro|voce)|para coleta|coleta:|embarque:)""")
+    private val tripTime = Regex("""\b(ate (?:o |a )?(?:cliente|entrega|destino)|para entrega|trecho entrega|entrega:|viagem:)""")
+    private val totalTime = Regex("""\b(tempo total|duracao total|tempo estimado|duracao da (?:viagem|rota|entrega)|tempo de viagem|eta|total)\b""")
+    private val timeOnly = Regex("""(?:\d{1,2}\s*h\s*)?(?:\d{1,3}\s*(?:min|minutos?|mins)|\d{1,2}\s*h)""")
+
+    // A contagem de aceite e o tempo de preparo não fazem parte do deslocamento.
+    fun offerDuration(lines: List<OcrLine>): DurationSpec {
+        val totals = mutableSetOf<Int>()
+        val rowTimes = mutableListOf<Int>()
+        val pickup = mutableListOf<Int>()
+        val trip = mutableListOf<Int>()
+        for (line in lines) {
+            val text = fold(line.text)
+            val values = extractDurationsSeconds(text)
+            if (values.isEmpty() || nonEta.containsMatchIn(text)) continue
+            val isPickup = pickupTime.containsMatchIn(text)
+            val isTrip = tripTime.containsMatchIn(text)
+            when {
+                isPickup && isTrip && values.size == 2 -> {
+                    pickup.add(values.first())
+                    trip.add(values.last())
+                }
+                values.size != 1 -> return DurationSpec.MISSING
+                isPickup -> pickup.add(values.single())
+                isTrip -> trip.add(values.single())
+                totalTime.containsMatchIn(text) -> totals.add(values.single())
+                timeOnly.matches(text) -> {
+                    val row = lines.filter { it.box.top <= line.box.centerY && line.box.centerY < it.box.bottom }
+                    if (row.none { nonEta.containsMatchIn(fold(it.text)) } &&
+                        row.any { extractDistancesMeters(it.text).isNotEmpty() }) rowTimes.add(values.single())
+                }
+            }
+        }
+        if (totals.size > 1) return DurationSpec.MISSING
+        totals.singleOrNull()?.let { return DurationSpec(totalSeconds = it, source = DurationSource.EXPLICIT_TOTAL) }
+        if (pickup.size == 1 && trip.size == 1) {
+            return DurationSpec(totalSeconds = pickup.single() + trip.single(), toPickupSeconds = pickup.single(),
+                deliverySeconds = trip.single(), source = DurationSource.SUM_OF_LEGS)
+        }
+        if (pickup.isEmpty() && trip.isEmpty()) rowTimes.singleOrNull()?.let {
+            return DurationSpec(totalSeconds = it, source = DurationSource.EXPLICIT_TOTAL)
+        }
+        return DurationSpec.MISSING
+    }
+
     /** Extrai duracoes de trajeto em segundos inteiros (ignora contadores regressivos de oferta). */
     fun extractDurationsSeconds(text: String): List<Int> {
         val folded = fold(text)

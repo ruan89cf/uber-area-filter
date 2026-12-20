@@ -1,10 +1,6 @@
 package com.ligeirinho.filtrocorridas.platforms
 
-/**
- * Modalidades secundarias que compartilham o mesmo pacote Android de Uber ou 99.
- * Rodam APENAS em modo fallback somente leitura quando AppCaptureRouter retorna null,
- * garantindo zero colisao com Uber Moto e 99 Moto.
- */
+/** Modalidades de leitura informativa em pacotes compartilhados. */
 enum class DriverFallbackModality(
     val key: String,
     val displayName: String,
@@ -35,25 +31,29 @@ object DriverModalityFallback {
     private val deliveryExtractor = DeliverySingleCardExtractor()
     private val multiCardExtractor = InDriveExtractor()
 
-    private val UBER_DELIVERY_MARKERS = listOf(
-        "uber eats", "uber direct", "uber delivery", "entregas", "entrega",
-        "coleta", "retirada", "restaurante", "pedido", "mercado", "farmacia"
-    )
-    private val UBER_PASSENGER_ONLY_EXCLUSIONS = listOf(
-        "uberx", "uber moto", "comfort", "uber black", "moto flash"
-    )
-    private val NINE_NINE_FOOD_MARKERS = listOf(
-        "99food", "99 food", "restaurante", "coleta", "retirada",
-        "entrega de comida", "pedido", "lanche", "mercado"
-    )
-    private val NINE_NINE_OPTIONS_MARKERS = listOf(
-        "opcoes de corrida", "opcoes de corridas", "radar de corridas",
-        "radar", "corridas disponiveis", "escolher corrida"
-    )
+    // Evidência do produto no cabeçalho. Destinos comerciais nunca definem modalidade.
+    private val deliveryHeader = Regex("""^uber\s*(?:direct|eats|delivery)(?:$|\s*[·•|:\-]|\s+entrega\b)""")
+    private val foodHeader = Regex("""^99\s*food(?:$|\s*[·•|:\-]|\s+nova entrega\b)""")
+    private val optionsHeader = Regex("""^(?:99\s+)?(?:opcoes de corridas?|radar de corridas|corridas disponiveis|escolher corrida)\b""")
+    private val passengerHeader = Regex("""^(uber\s?x|uber moto|comfort|uber black|moto flash|99\s?(?:pop|moto|negocia))\b""")
+
+    fun detectHeader(parentApp: String, texts: List<String>): DriverFallbackModality? {
+        for (line in texts) {
+            val text = PlatformTextParsing.fold(line)
+            when (parentApp) {
+                "UBER" -> if (deliveryHeader.containsMatchIn(text)) return DriverFallbackModality.UBER_DELIVERY
+                "99" -> {
+                    if (foodHeader.containsMatchIn(text)) return DriverFallbackModality.NINE_NINE_FOOD
+                    if (optionsHeader.containsMatchIn(text)) return DriverFallbackModality.NINE_NINE_OPTIONS
+                }
+            }
+        }
+        return null
+    }
 
     val UBER_DELIVERY_PROFILE = PlatformProfile(
         profileId = "uber_delivery_fallback_v1",
-        platformId = PlatformId.IFOOD, // placeholder de dominio FOOD_DELIVERY; telemetria usa modality.telemetryKey
+        platformId = PlatformId.UBER_DELIVERY,
         displayName = "Uber Delivery",
         packageBindings = emptyList(),
         layoutFamily = LayoutFamily.DELIVERY_SINGLE_CARD,
@@ -71,7 +71,7 @@ object DriverModalityFallback {
 
     val NINE_NINE_FOOD_PROFILE = PlatformProfile(
         profileId = "99_food_fallback_v1",
-        platformId = PlatformId.KEETA, // placeholder de dominio FOOD_DELIVERY; telemetria usa modality.telemetryKey
+        platformId = PlatformId.NINE_NINE_FOOD,
         displayName = "99 Food",
         packageBindings = emptyList(),
         layoutFamily = LayoutFamily.DELIVERY_SINGLE_CARD,
@@ -89,7 +89,7 @@ object DriverModalityFallback {
 
     val NINE_NINE_OPTIONS_PROFILE = PlatformProfile(
         profileId = "99_options_fallback_v1",
-        platformId = PlatformId.INDRIVE, // placeholder de dominio MULTI_CARD; telemetria usa modality.telemetryKey
+        platformId = PlatformId.NINE_NINE_OPTIONS,
         displayName = "99 Opções",
         packageBindings = emptyList(),
         layoutFamily = LayoutFamily.MULTI_CARD_OFFER_LIST,
@@ -114,11 +114,15 @@ object DriverModalityFallback {
         enabledModalities: Set<DriverFallbackModality>,
         sessionGen: Long = 1L,
         frameId: Long = 1L,
-        monotonicMs: Long = 0L
+        monotonicMs: Long = 0L,
+        profileForVehicle: (PlatformProfile) -> PlatformProfile = { it },
+        extractors: Map<PlatformId, PlatformCardExtractor> = emptyMap()
     ): FallbackExtractionMatch? {
         if (ocrLines.isEmpty() || enabledModalities.isEmpty()) return null
         val app = parentApp.trim().uppercase()
-        val foldedJoined = PlatformTextParsing.fold(ocrLines.joinToString("\n") { it.text })
+        if (PlatformProfileRegistry.driverSource(exactPackage) != app) return null
+        val modality = detectHeader(app, ocrLines.map { it.text }) ?: return null
+        if (modality !in enabledModalities || ocrLines.any { passengerHeader.containsMatchIn(PlatformTextParsing.fold(it.text)) }) return null
         val fullBounds = OcrRect(0, 0, screenWidth.coerceAtLeast(1), screenHeight.coerceAtLeast(1))
 
         val baseObs = PlatformScreenObservation(
@@ -136,36 +140,15 @@ object DriverModalityFallback {
             ocrLines = ocrLines
         )
 
-        if (app == "UBER" && DriverFallbackModality.UBER_DELIVERY in enabledModalities) {
-            val hasDeliveryCue = UBER_DELIVERY_MARKERS.any { it in foldedJoined }
-            val hasPassengerOnly = UBER_PASSENGER_ONLY_EXCLUSIONS.any { it in foldedJoined } &&
-                !foldedJoined.contains("uber eats") && !foldedJoined.contains("uber direct") && !foldedJoined.contains("restaurante")
-            if (hasDeliveryCue && !hasPassengerOnly) {
-                val res = deliveryExtractor.extract(baseObs, UBER_DELIVERY_PROFILE)
-                if (res.offers.isNotEmpty()) {
-                    return FallbackExtractionMatch(DriverFallbackModality.UBER_DELIVERY, UBER_DELIVERY_PROFILE, baseObs, res)
-                }
-            }
+        val baseProfile = when (modality) {
+            DriverFallbackModality.UBER_DELIVERY -> UBER_DELIVERY_PROFILE
+            DriverFallbackModality.NINE_NINE_FOOD -> NINE_NINE_FOOD_PROFILE
+            DriverFallbackModality.NINE_NINE_OPTIONS -> NINE_NINE_OPTIONS_PROFILE
         }
-
-        if (app == "99" && DriverFallbackModality.NINE_NINE_FOOD in enabledModalities) {
-            val hasFoodCue = NINE_NINE_FOOD_MARKERS.any { it in foldedJoined }
-            if (hasFoodCue) {
-                val res = deliveryExtractor.extract(baseObs, NINE_NINE_FOOD_PROFILE)
-                if (res.offers.isNotEmpty()) {
-                    return FallbackExtractionMatch(DriverFallbackModality.NINE_NINE_FOOD, NINE_NINE_FOOD_PROFILE, baseObs, res)
-                }
-            }
-        }
-
-        if (app == "99" && DriverFallbackModality.NINE_NINE_OPTIONS in enabledModalities) {
-            val hasOptionsCue = NINE_NINE_OPTIONS_MARKERS.any { it in foldedJoined }
-            val res = multiCardExtractor.extract(baseObs, NINE_NINE_OPTIONS_PROFILE)
-            if (res.offers.size >= 2 || (hasOptionsCue && res.offers.isNotEmpty())) {
-                return FallbackExtractionMatch(DriverFallbackModality.NINE_NINE_OPTIONS, NINE_NINE_OPTIONS_PROFILE, baseObs, res)
-            }
-        }
-
-        return null
+        val profile = profileForVehicle(baseProfile)
+        val extractor = extractors[profile.platformId] ?: if (modality == DriverFallbackModality.NINE_NINE_OPTIONS) multiCardExtractor else deliveryExtractor
+        val result = extractor.extract(baseObs, profile)
+        if (result.offers.isEmpty()) return null
+        return FallbackExtractionMatch(modality, profile, baseObs, result)
     }
 }

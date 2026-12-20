@@ -125,6 +125,7 @@ object UsageTelemetry {
             singletonEngine?.let { return it }
             val app = context.applicationContext
             val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val ownerSession = AccountStore(app).session
             val created = Engine(
                 prefs = prefs,
                 transport = { payload ->
@@ -132,7 +133,7 @@ object UsageTelemetry {
                     if (override != null) {
                         override(payload)
                     } else {
-                        sendAuthenticated(app, payload)
+                        sendAuthenticated(app, payload, ownerSession)
                     }
                 }
             )
@@ -141,9 +142,10 @@ object UsageTelemetry {
         }
     }
 
-    private fun sendAuthenticated(app: Context, telemetryPayload: JSONObject): Boolean {
+    private fun sendAuthenticated(app: Context, telemetryPayload: JSONObject, ownerSession: String?): Boolean {
         val session = runCatching { AccountStore(app).session }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: return false
+        if (session != ownerSession) return false
         val body = JSONObject(telemetryPayload.toString())
             .put("session", session)
             .put("deviceId", runCatching { DeviceIdentity.id(app) }.getOrDefault(""))
@@ -323,6 +325,15 @@ object UsageTelemetry {
         private var lastFailedAttemptAtMs: Long = 0L
         private var mutationSeq: Long = 0L
         private val platforms = LinkedHashMap<String, PlatformStats>()
+        private val backlog = LinkedHashMap<String, JSONObject>()
+        private var cleared = false
+
+        private fun archiveDayLocked() {
+            if (dirty && date.isNotEmpty()) {
+                backlog[date] = buildPayloadLocked(REASON_PERIODIC)
+                while (backlog.size > 7) backlog.remove(backlog.keys.first())
+            }
+        }
 
         private fun ensureLoadedLocked(nowMs: Long) {
             val today = dayKey(nowMs)
@@ -331,6 +342,7 @@ object UsageTelemetry {
                 restoreLocked(today)
             }
             if (date != today) {
+                archiveDayLocked()
                 resetForNewDayLocked(today)
                 persistLocked()
             }
@@ -367,9 +379,10 @@ object UsageTelemetry {
                 return
             }
             val savedDate = j.optString("date", "")
-            if (savedDate != today) {
-                date = today
-                return
+            val pending = j.optJSONArray("backlog")
+            if (pending != null) for (i in 0 until pending.length()) {
+                val item = pending.optJSONObject(i) ?: continue
+                backlog[item.optString("date")] = item
             }
             date = savedDate
             vehicle = normalizeVehicle(j.optString("vehicle", "moto"))
@@ -418,6 +431,7 @@ object UsageTelemetry {
                 .put("zonesEnabled", zonesEnabled)
                 .put("onlineMinutes", onlineMinutes)
                 .put("dirty", dirty)
+                .put("backlog", JSONArray(backlog.values.toList()))
                 .put("firstDirtyAtMs", firstDirtyAtMs)
                 .put("firstAcceptFlushed", firstAcceptFlushed)
                 .put("lastFlushAtMs", lastFlushAtMs)
@@ -519,8 +533,8 @@ object UsageTelemetry {
                 this.vehicle = normalizeVehicle(vehicle)
                 this.zonesEnabled = zonesEnabled
                 val s = statsForLocked(key)
-                if (parseOk) s.betaParseOk = (s.betaParseOk + 1).coerceAtMost(50_000)
-                if (incomplete) s.betaParseIncomplete = (s.betaParseIncomplete + 1).coerceAtMost(50_000)
+                if (parseOk && !incomplete && !hadError) s.betaParseOk = (s.betaParseOk + 1).coerceAtMost(50_000)
+                if (incomplete && !hadError) s.betaParseIncomplete = (s.betaParseIncomplete + 1).coerceAtMost(50_000)
                 if (hadError) s.betaParseErrors = (s.betaParseErrors + 1).coerceAtMost(50_000)
                 if (ocrMs > 0L) s.addOcrSample(ocrMs)
                 markDirtyLocked(nowMs)
@@ -548,7 +562,7 @@ object UsageTelemetry {
                 val anchor = if (lastFlushAtMs > 0L) lastFlushAtMs else firstDirtyAtMs
                 val backoffActive = lastFailedAttemptAtMs > 0L &&
                     (nowMs - lastFailedAttemptAtMs) in 0L until FAILURE_RETRY_BACKOFF_MS
-                !backoffActive && dirty && anchor > 0L && (nowMs - anchor >= PERIODIC_INTERVAL_MS)
+                !backoffActive && (backlog.isNotEmpty() || (dirty && anchor > 0L && nowMs - anchor >= PERIODIC_INTERVAL_MS))
             }
             if (!shouldFlush) return false
             return triggerFlushAsync(REASON_PERIODIC)
@@ -560,7 +574,7 @@ object UsageTelemetry {
                 // Permite novo flush imediato no 1o aceite caso o motorista inicie outro turno hoje
                 firstAcceptFlushed = false
                 persistLocked()
-                dirty
+                dirty || backlog.isNotEmpty()
             }
             if (!shouldFlush) return false
             return triggerFlushAsync(REASON_SHIFT_END)
@@ -578,6 +592,8 @@ object UsageTelemetry {
 
         fun clearLocal() {
             synchronized(lock) {
+                cleared = true
+                backlog.clear()
                 loaded = false
                 date = ""
                 vehicle = "moto"
@@ -599,15 +615,29 @@ object UsageTelemetry {
             val snapshotSeq: Long
             val snapshotDate: String
             val payload: JSONObject
+            val pending: List<Pair<String, JSONObject>>
             synchronized(lock) {
                 ensureLoadedLocked(clock())
                 snapshotSeq = mutationSeq
                 snapshotDate = date
                 payload = buildPayloadLocked(reason)
+                pending = backlog.toList()
             }
             try {
                 executor {
                     try {
+                        for ((key, old) in pending) {
+                            if (synchronized(lock) { cleared }) return@executor
+                            val sent = runCatching { transport(old) }.getOrDefault(false)
+                            synchronized(lock) {
+                                if (!cleared && sent) {
+                                    backlog.remove(key)
+                                    persistLocked()
+                                } else if (!sent) lastFailedAttemptAtMs = clock()
+                            }
+                            if (!sent) return@executor
+                        }
+                        if (synchronized(lock) { cleared || !dirty }) return@executor
                         val ok = runCatching { transport(payload) }.getOrDefault(false)
                         val finishedAt = clock()
                         synchronized(lock) {

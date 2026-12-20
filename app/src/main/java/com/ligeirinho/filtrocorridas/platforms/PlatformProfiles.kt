@@ -18,7 +18,9 @@ data class PlatformProfile(
     val readyForPilot: Boolean = true,
     val triggerViewIds: List<String> = emptyList(),
     val positiveMarkers: List<String> = emptyList(),
-    val negativeMarkers: List<String> = emptyList()
+    val negativeMarkers: List<String> = emptyList(),
+    val sadThreshold: Double? = null,
+    val forceRefreshMs: Long? = null
 ) {
     /** Verifica correspondencia exata e case-sensitive contra qualquer PackageBinding cadastrado. */
     fun matchesExactPackage(rawPackage: String?): Boolean {
@@ -165,8 +167,15 @@ class PlatformProfileRegistry(
             "com.app99.driver",
             "com.taxis99.driver",
             "com.didiglobal.driver",
+            "com.didi.driver",
             "com.xiaojukeji.didi.brazil.driver"
         )
+
+        fun driverSource(pkg: String): String? = when (pkg) {
+            "com.ubercab.driver", "com.ubercab.driver.beta" -> "UBER"
+            in STABLE_PROTECTED_PACKAGES -> "99"
+            else -> null
+        }
 
         fun isProtectedStableDriverPackage(rawPackage: String?): Boolean {
             if (rawPackage.isNullOrBlank()) return false

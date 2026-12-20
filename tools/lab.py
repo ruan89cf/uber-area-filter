@@ -275,6 +275,14 @@ def diff_records(
         exp = _extract_expected(o_rec)
         act = _extract_actual(actual_by_id[entry_id])
         issues: List[str] = []
+        if act.get("error") or actual_by_id[entry_id].get("error"):
+            issues.append("processing_error")
+        for field in ("decision", "action", "actions", "reason", "isContinuePrompt", "isCancelledScreen",
+                      "isInActiveRide", "isRatingScreen", "stopsCount", "hasMultipleStops",
+                      "isNegotiable", "acceptTapPoint", "rejectTapPoint", "hasRiskAreaBadge"):
+            if field in exp and (field not in act or exp[field] != act[field]):
+                issues.append(f"{field} diverged or missing")
+
 
         exp_offer = bool(exp.get("isRideOffer", False))
         act_offer = bool(act.get("isRideOffer", False))
@@ -336,8 +344,10 @@ def diff_records(
                 moto_regressions += 1
             details.append({"id": entry_id, "platform": platform, "issues": issues})
 
-    moto_gate_passed = moto_regressions == 0
-    ok = moto_gate_passed and card_mix_errors == 0 and len(missing_ids) == 0
+    complete = (bool(oracle_by_id) and len(oracle_by_id) == len(oracle_records)
+                and len(actual_by_id) == len(actual_records) and not extra_ids and not missing_ids)
+    moto_gate_passed = complete and moto_regressions == 0
+    ok = moto_gate_passed and card_mix_errors == 0
     if strict:
         ok = ok and len(details) == 0
 

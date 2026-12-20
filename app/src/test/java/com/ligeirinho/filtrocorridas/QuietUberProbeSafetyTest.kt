@@ -123,7 +123,7 @@ class QuietUberProbeSafetyTest {
     }
 
     @Test
-    fun quietProbeAllowsGenuineUberOfferWithWindowBoundsOrExclusiveMarker() {
+    fun quietProbeAllowsGenuineUberOfferOnlyWithWindowBounds() {
         // Caso 1: janela real da Uber confirmada pelo Android (uberWindowBounds != null)
         val uberWithBounds = sampleOffer(
             appSource = "UBER",
@@ -154,7 +154,7 @@ class QuietUberProbeSafetyTest {
                 hasFullscreenNonDriverApp = true,
                 hasUberWindowBounds = false
             )
-            assertTrue("Oferta real da Uber com marcador exclusivo deve passar: $texts", resMarker.allowed)
+            assertFalse("Texto sem janela Uber não autoriza ações: $texts", resMarker.allowed)
         }
     }
 

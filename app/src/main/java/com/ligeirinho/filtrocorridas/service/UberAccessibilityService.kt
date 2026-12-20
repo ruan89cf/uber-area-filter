@@ -68,6 +68,8 @@ import com.ligeirinho.filtrocorridas.model.FavoriteRideItem
 import com.ligeirinho.filtrocorridas.model.FilterConfig
 import com.ligeirinho.filtrocorridas.model.RideHistoryItem
 import com.ligeirinho.filtrocorridas.model.RunState
+import com.ligeirinho.filtrocorridas.model.VehicleProfile
+import com.ligeirinho.filtrocorridas.vehicle.VehicleReaders
 import com.ligeirinho.filtrocorridas.overlay.AlertSlot
 import com.ligeirinho.filtrocorridas.overlay.CardLayoutMetrics
 import com.ligeirinho.filtrocorridas.overlay.CardPalette
@@ -257,13 +259,28 @@ class UberAccessibilityService : AccessibilityService() {
     private var voiceHandledAt: Long = 0L
 
     // Leitor isolado de outras plataformas (somente observacao, 100% lazy e sem interferir em Uber/99 Moto)
-    private val betaSettingsLazy = lazy { PlatformReaderSettings(this) }
+    private val vehicleReadersByProfile = mutableMapOf<VehicleProfile, VehicleReaders>()
+    private fun readersFor(vehicle: VehicleProfile): VehicleReaders =
+        synchronized(vehicleReadersByProfile) {
+            vehicleReadersByProfile.getOrPut(vehicle) { VehicleReaders.create(vehicle) }
+        }
+    private val driverAdaptiveOcrByProfile = mapOf(
+        VehicleProfile.MOTO to DriverAdaptiveOcr(),
+        VehicleProfile.CARRO to DriverAdaptiveOcr()
+    )
+    private fun adaptiveOcrFor(vehicle: VehicleProfile): DriverAdaptiveOcr =
+        driverAdaptiveOcrByProfile.getValue(vehicle)
+    private val platformSettingsByProfile = mutableMapOf<VehicleProfile, PlatformReaderSettings>()
+    private fun platformSettingsFor(vehicle: VehicleProfile): PlatformReaderSettings =
+        synchronized(platformSettingsByProfile) {
+            platformSettingsByProfile.getOrPut(vehicle) { PlatformReaderSettings(this, vehicle) }
+        }
+    private var vehicleChangeHandle: AutoCloseable? = null
     @Volatile private var betaCoordinator: PlatformObserverCoordinator? = null
-    private val driverAdaptiveOcr = DriverAdaptiveOcr()
     private val driverFallbackDedup = OfferObservationDedup()
     private val driverFallbackOverlayLazy = lazy { PlatformOverlayCard(this) }
     @Volatile private var driverFallbackOverlayActive: Boolean = false
-    @Volatile private var lastDriverFrameWasIdleNonOffer: Boolean = false
+    private var fallbackOwner: String? = null
     private val driverFallbackFrameCounter = java.util.concurrent.atomic.AtomicLong(0L)
     private val offerAudioFeedbackLazy = lazy { OfferAudioFeedback(applicationContext) }
     private var lastOfferAudioFingerprint: String = ""
@@ -302,13 +319,20 @@ class UberAccessibilityService : AccessibilityService() {
         running = true
         offRequested = false
         configRepository = ConfigRepository(applicationContext)
+        vehicleChangeHandle?.close()
+        vehicleChangeHandle = configRepository.observeVehicleChange { handleVehicleProfileChanged() }
         ledger = RideLedgerTracker(EarningsStore.get(applicationContext)) { log(it) }
         ledger.restoreOpenRides(System.currentTimeMillis())
         OffCountdownOverlay.hide(applicationContext, "filtro religado")
         // Religado (bloco rapido, app ou Configuracoes): volta para ON
         if (!configRepository.load().isEnabled) configRepository.setRunStateQuick(RunState.ON)
         migrateVoicePauseDefaultOnce()
-        PlatformRulesStore.refreshIfStaleAsync(applicationContext, serviceScope)
+        PlatformRulesStore.refreshIfStaleAsync(applicationContext, serviceScope) {
+            serviceScope.launch {
+                betaCoordinator?.shutdown()
+                betaCoordinator = null
+            }
+        }
         FilterTileService.requestRefresh(applicationContext)
         evaluator = AreaEvaluator(applicationContext)
         // Reserva da AWS (pelo servidor) para rua/numero e POIs/BRTs que o mapa do celular nao acha
@@ -423,9 +447,13 @@ class UberAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
 
         // 1. Mudanca na lista global de janelas (captura instantaneamente pop-up da Uber em 2o plano / SYSTEM_ALERT_WINDOW)
+        if (driverFallbackOverlayActive && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            pkg.isNotEmpty() && pkg != packageName && pkg != fallbackOwner) dismissDriverFallbackOverlay()
         if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            driverAdaptiveOcr.invalidateIdleSkip()
             val state = resolveVisibleDriverState(config, applyAntiOscillationHold = true)
+            if (driverFallbackOverlayActive && (!state.isMonitored || state.resolvedPkg != fallbackOwner)) {
+                dismissDriverFallbackOverlay()
+            }
             if (state.preferredAppSource == "UBER" && state.uberWindowBounds != null) {
                 lastUberEventAt = now
                 lastUberBackgroundProbeUntil = maxOf(lastUberBackgroundProbeUntil, now + 6000L)
@@ -863,6 +891,7 @@ class UberAccessibilityService : AccessibilityService() {
                     RunState.ON -> {
                         configRepository.setRunStateQuick(RunState.PAUSED)
                         betaCoordinator?.onPauseOrScreenOff()
+                        dismissDriverFallbackOverlay()
                         cancelPendingAutoAction("filtro pausado no botão flutuante")
                         stopVoiceWindow()
                         offerCycleGuard.clearActiveLock()
@@ -916,6 +945,7 @@ class UberAccessibilityService : AccessibilityService() {
     private fun turnOffScreenReading(origin: String) {
         if (offRequested) return
         offRequested = true
+        dismissDriverFallbackOverlay()
         betaCoordinator?.preemptNow("service_off")
         UsageTelemetry.flushOnShiftEnd(applicationContext)
         cancelPendingAutoAction("filtro desligado")
@@ -964,6 +994,7 @@ class UberAccessibilityService : AccessibilityService() {
                     // Tela apagada: nao gasta bateria tirando print nem rodando OCR
                     if (powerManager != null && !powerManager.isInteractive) {
                         betaCoordinator?.onPauseOrScreenOff()
+                        dismissDriverFallbackOverlay()
                         lastTelemetryOnlineTickAt = System.currentTimeMillis()
                         if (heartPromptPolicy.onMonitoredAppLeft() == HeartPromptPolicy.Action.HIDE) {
                             overlayManager.hideHeartPrompt()
@@ -1031,6 +1062,10 @@ class UberAccessibilityService : AccessibilityService() {
                         dualCoordinator.primaryRide != null ||
                         dualCoordinator.queuedRide != null
 
+                    if (driverFallbackOverlayActive && (!state.isMonitored || state.resolvedPkg != fallbackOwner ||
+                            config.actionsPaused || hasOpenStableRide || !platformSettingsFor(config.vehicleProfile).isMasterEnabled())) {
+                        dismissDriverFallbackOverlay()
+                    }
                     if (config.isEnabled && (state.isMonitored || hasQuietUberProbe)) {
                         betaCoordinator?.preemptNow(if (state.isMonitored) "stable_driver_monitored" else "quiet_uber_probe")
                         scanActiveScreen(
@@ -1049,7 +1084,7 @@ class UberAccessibilityService : AccessibilityService() {
                             !hasOpenStableRide &&
                             (now - lastActiveRideScreenAt > 15_000L)
                         if (canRunBetaIdle) {
-                            val betaSettings = betaSettingsLazy.value
+                            val betaSettings = platformSettingsFor(config.vehicleProfile)
                             if (betaSettings.isAvailableInBuild &&
                                 betaSettings.isMasterEnabled() &&
                                 betaSettings.getEnabledPlatforms().isNotEmpty()
@@ -1067,7 +1102,7 @@ class UberAccessibilityService : AccessibilityService() {
                                     isOwnSettingsOpen = inOwnSettings,
                                     hasStableOverlayVisible = overlayManager.isBannerVisible()
                                 )
-                                ensureBetaCoordinator().launchTickIfEligible(serviceScope, eligibility)
+                                ensureBetaCoordinator(config.vehicleProfile).launchTickIfEligible(serviceScope, eligibility)
                             } else {
                                 betaCoordinator?.preemptNow("beta_disabled")
                             }
@@ -1109,16 +1144,34 @@ class UberAccessibilityService : AccessibilityService() {
         // Sem licenca valida (login, plano, este celular) o leitor de tela nao faz nada
         if (!licenseAllowsWork()) return
         // Usa exclusivamente takeScreenshot + ML Kit OCR + Roteador Modular (99 / Uber) + Inspecao Visual de Pixels
+        // Uma janela de terceiro não é prova de oferta, mesmo após evento recente da Uber.
+        if (quietProbeOnly && visibleState.uberWindowBounds == null) return
         val frameStartedAt = System.currentTimeMillis()
+        val frameStartMono = android.os.SystemClock.elapsedRealtime()
+        val readers = readersFor(config.vehicleProfile)
+        val adaptiveOcr = adaptiveOcrFor(config.vehicleProfile)
+        fun remainingMs() = DriverAdaptiveOcr.OCR_TIMEOUT_MS - (android.os.SystemClock.elapsedRealtime() - frameStartMono)
+        fun stillCurrent(): Boolean {
+            if (remainingMs() <= 0 || offRequested || !running) return false
+            val latest = configRepository.load()
+            if (!latest.isEnabled || latest.actionsPaused != config.actionsPaused || !latest.sameVehicleSession(config) || CaptureMode.from(latest) != CaptureMode.from(config)) return false
+            val actual = resolveVisibleDriverState(latest, applyAntiOscillationHold = false)
+            return actual.isMonitored && actual.resolvedPkg == visibleState.resolvedPkg &&
+                actual.uberWindowBounds == visibleState.uberWindowBounds
+        }
+        val betaRects = buildList {
+            addAll(betaCoordinator?.currentOverlayExclusionRects().orEmpty())
+            if (driverFallbackOverlayLazy.isInitialized()) {
+                addAll(driverFallbackOverlayLazy.value.currentExclusionRects(android.os.SystemClock.elapsedRealtime()))
+            }
+        }
         val ownBannerRange = QuietUberProbeGuard.mergeExclusionVerticalRange(
             stableRange = overlayManager.visibleBannerVerticalRange(),
-            betaExclusionRects = buildList {
-                addAll(betaCoordinator?.currentOverlayExclusionRects().orEmpty())
-                if (driverFallbackOverlayLazy.isInitialized()) {
-                    addAll(driverFallbackOverlayLazy.value.currentExclusionRects(android.os.SystemClock.elapsedRealtime()))
-                }
-            }
+            betaExclusionRects = betaRects
         )
+        // Um título no nosso card não pode manter a própria modalidade ativa.
+        fun outsideBeta(lines: List<Pair<String, Rect?>>) = if (betaRects.isEmpty()) lines else
+            lines.filterNot { (_, box) -> box != null && betaRects.any { it.contains(box.centerX(), box.centerY()) } }
         val bitmap = captureScreenBitmapWithBetaCooldownRetry() ?: return
         val width = bitmap.width
         val height = bitmap.height
@@ -1131,29 +1184,17 @@ class UberAccessibilityService : AccessibilityService() {
         var ocrParsed: ParsedRideOffer?
 
         if (config.adaptiveDriverOcrEnabled) {
-            val allowIdleSkip = DriverAdaptiveOcr.canSkipIdleFrame(
-                allowIdleSkip = true,
-                quietProbeOnly = quietProbeOnly,
-                bannerVisible = overlayManager.isBannerVisible(),
-                routeCheckInFlight = isRouteCheckInFlight(),
-                pendingAutoAction = hasActiveAutoActionCountdown(),
-                lastFrameWasIdleNonOffer = lastDriverFrameWasIdleNonOffer
-            )
-            val pass1 = driverAdaptiveOcr.recognizeFirstPass(
+            val pass1 = adaptiveOcr.recognizeFirstPass(
                 bitmap = bitmap,
                 packageKey = visibleState.resolvedPkg.ifBlank { visibleState.preferredAppSource ?: "driver" },
                 captureMode = captureMode,
                 uberWindowBounds = visibleState.uberWindowBounds,
-                allowIdleSkip = allowIdleSkip,
-                recognizer = textRecognizer,
-                nowMonotonicMs = android.os.SystemClock.elapsedRealtime()
+                recognizer = textRecognizer
             )
-            if (pass1.skippedSimilar) {
-                return
-            }
-            var curLines = pass1.orderedLines
+            if (pass1.failed || remainingMs() <= 0) return
+            var curLines = outsideBeta(pass1.orderedLines)
             ocrParsed = withContext(Dispatchers.Default) {
-                AppCaptureRouter.parseOrderedLines(
+                readers.parseOrderedLines(
                     orderedLines = curLines,
                     bitmap = bitmap,
                     screenWidth = width,
@@ -1164,16 +1205,16 @@ class UberAccessibilityService : AccessibilityService() {
                     ownBannerRange = effectiveOwnBannerRange
                 )
             }
-            if (ocrParsed == null && DriverAdaptiveOcr.shouldAttemptSecondPass(pass1.rawTextLines)) {
-                val retryLines = driverAdaptiveOcr.recognizeSecondPassRetry(
-                    bitmap = bitmap,
-                    crop = pass1.cropUsed,
-                    baseScale = pass1.scaleUsed,
-                    recognizer = textRecognizer
-                )
+            val firstTexts = curLines.map { it.first }
+            val firstHeader = DriverModalityFallback.detectHeader(visibleState.preferredAppSource.orEmpty(), firstTexts)
+            if (firstHeader == null && ocrParsed == null && remainingMs() > 0 &&
+                DriverAdaptiveOcr.shouldAttemptSecondPass(firstTexts)) {
+                val retryLines = kotlinx.coroutines.withTimeoutOrNull(remainingMs()) {
+                    adaptiveOcr.recognizeSecondPassRetry(bitmap, pass1.cropUsed, pass1.scaleUsed, textRecognizer)
+                }?.let { outsideBeta(it) } ?: return
                 if (retryLines.isNotEmpty()) {
                     val retryParsed = withContext(Dispatchers.Default) {
-                        AppCaptureRouter.parseOrderedLines(
+                        readers.parseOrderedLines(
                             orderedLines = retryLines,
                             bitmap = bitmap,
                             screenWidth = width,
@@ -1184,7 +1225,8 @@ class UberAccessibilityService : AccessibilityService() {
                             ownBannerRange = effectiveOwnBannerRange
                         )
                     }
-                    if (retryParsed != null) {
+                    if (retryParsed != null || DriverModalityFallback.detectHeader(
+                            visibleState.preferredAppSource.orEmpty(), retryLines.map { it.first }) != null) {
                         ocrParsed = retryParsed
                         curLines = retryLines
                     }
@@ -1195,13 +1237,13 @@ class UberAccessibilityService : AccessibilityService() {
         } else {
             val recognized = recognizeText(bitmap)
             legacyVisionText = recognized ?: return
-            orderedLines = legacyVisionText.textBlocks
+            orderedLines = outsideBeta(legacyVisionText.textBlocks
                 .flatMap { it.lines }
                 .sortedWith(compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 }))
-                .map { it.text to it.boundingBox }
+                .map { it.text to it.boundingBox })
             rawTextLines = orderedLines.map { it.first }
             ocrParsed = withContext(Dispatchers.Default) {
-                AppCaptureRouter.parseOrderedLines(
+                readers.parseOrderedLines(
                     orderedLines = orderedLines,
                     bitmap = bitmap,
                     screenWidth = width,
@@ -1216,6 +1258,27 @@ class UberAccessibilityService : AccessibilityService() {
         statFrames++
         statOcrMsTotal += System.currentTimeMillis() - frameStartedAt
 
+        if (!stillCurrent()) {
+            dismissDriverFallbackOverlay()
+            return
+        }
+        // Um cabeçalho específico reserva o frame para leitura, mesmo se o parser estável o aceitou.
+        // Desmarcar a modalidade suprime o cartão, sem devolver o frame às automações.
+        val parent = visibleState.preferredAppSource.orEmpty()
+        val header = DriverModalityFallback.detectHeader(parent, rawTextLines)
+        if (header != null) {
+            val pending = hasActiveAutoActionCountdown() || isRouteCheckInFlight()
+            cancelPendingAutoAction("modalidade somente leitura")
+            activeAsyncTrafficJob?.cancel()
+            activeAsyncTrafficJob = null
+            stopVoiceWindow()
+            if (!quietProbeOnly && !pending && fallbackAllowed(config, header, visibleState.resolvedPkg)) {
+                tryHandleDriverModalityFallback(config, visibleState, orderedLines, width, height)
+            } else dismissDriverFallbackOverlay()
+            return
+        }
+        if (driverFallbackOverlayActive) dismissDriverFallbackOverlay()
+
         // "Voce esta online/offline": o painel de Ganhos so conta horas com voce online
         if (!quietProbeOnly && visibleState.isMonitored) {
             DriverPresence.detect(rawTextLines)?.let { online ->
@@ -1228,12 +1291,6 @@ class UberAccessibilityService : AccessibilityService() {
                     ledger.onPresence(app, online, nowP)
                 }
             }
-        }
-
-        // Uber/99 principal sempre tem prioridade: se casou, derruba imediatamente qualquer card de modalidade secundaria.
-        if (ocrParsed != null) {
-            lastDriverFrameWasIdleNonOffer = false
-            dismissDriverFallbackOverlay()
         }
 
         val pendingShotBytes: ByteArray?
@@ -1285,21 +1342,6 @@ class UberAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-            // Fallback somente leitura para modalidades no mesmo pacote (Uber Delivery, 99 Food, 99 Opcoes).
-            // Reusa orderedLines ja reconhecido (zero screenshot / OCR extra, zero toque, zero historico).
-            val fallbackMatched = if (!quietProbeOnly && betaSettingsLazy.value.isMasterEnabled()) {
-                tryHandleDriverModalityFallback(
-                    config = config,
-                    visibleState = visibleState,
-                    orderedLines = orderedLines,
-                    screenWidth = width,
-                    screenHeight = height
-                )
-            } else {
-                dismissDriverFallbackOverlay()
-                false
-            }
-            lastDriverFrameWasIdleNonOffer = (!quietProbeOnly && !fallbackMatched)
             if (config.debugMode && now - lastUnmatchedDebugAt > 3500L) {
                 val snippet = rawTextLines
                     .map { it.trim() }
@@ -1468,6 +1510,7 @@ class UberAccessibilityService : AccessibilityService() {
             }
         }
 
+        if (!stillCurrent()) return
         processParsedScreen(
             parsed = resolvedParsed,
             config = config,
@@ -2547,10 +2590,9 @@ class UberAccessibilityService : AccessibilityService() {
         } else {
             rawHrFmt
         }
-        val parsedTotalMin = ((parsed.pickupMinutes ?: 0.0) + (parsed.dropoffMinutes ?: 0.0))
-            .takeIf { (parsed.pickupMinutes != null || parsed.dropoffMinutes != null) && it > 0.0 }
-            ?.roundToInt()
-            ?.takeIf { it > 0 }
+        val parsedTotalMin = parsed.dropoffMinutes?.takeIf { it > 0 }?.let { ride ->
+            parsed.pickupMinutes?.takeIf { it >= 0 }?.let { pickup -> (pickup + ride).roundToInt().takeIf { it > 0 } }
+        }
         val profitLabel = RideCardBuilder.formatProfitText(
             fuelEstimate = fuelEstimate,
             ridePrice = parsed.ridePrice,
@@ -2570,7 +2612,8 @@ class UberAccessibilityService : AccessibilityService() {
                         now
                     )
                 }
-                val voskSpeaking = config.voiceCommandsEnabled && config.voiceSpeakSummaryEnabled
+                val voskSpeaking = config.voiceCommandsEnabled && config.voiceSpeakSummaryEnabled &&
+                    AccountGate.canUseVoice(applicationContext) && VoiceModelManager.isInstalled(applicationContext)
                 if (config.standaloneTtsSummaryEnabled && !voskSpeaking) {
                     val summary = VoiceCommandParser.buildShortSpeech(parsed)
                     if (summary.isNotBlank()) {
@@ -2629,7 +2672,8 @@ class UberAccessibilityService : AccessibilityService() {
                 ratingText = ratingFmt,
                 isInsideArea = decided.decision == Decision.INSIDE_AREA || decided.decision == Decision.INTER_ZONE,
                 reason = decided.reason,
-                screenshotPath = savedShotPath
+                screenshotPath = savedShotPath,
+                vehicleProfile = config.vehicleProfile.key
             )
             configRepository.addRideHistory(historyItem)
         }
@@ -4497,7 +4541,7 @@ class UberAccessibilityService : AccessibilityService() {
             val state = resolveVisibleDriverState(config, applyAntiOscillationHold = true)
             val effectiveOwnBannerRange = sanitizeOwnBannerRange(ownBannerRange, bitmap.height)
             val fresh = withContext(Dispatchers.Default) {
-                AppCaptureRouter.parseActiveScreen(
+                readersFor(config.vehicleProfile).parseActiveScreen(
                     visionText = visionText,
                     bitmap = bitmap,
                     screenWidth = bitmap.width,
@@ -5823,8 +5867,27 @@ class UberAccessibilityService : AccessibilityService() {
         )
     }
 
-    private fun ensureBetaCoordinator(): PlatformObserverCoordinator {
-        betaCoordinator?.let { return it }
+    private fun handleVehicleProfileChanged() {
+        serviceScope.launch {
+            val next = configRepository.loadVehicleProfile()
+            betaCoordinator?.shutdown()
+            betaCoordinator = null
+            dismissDriverFallbackOverlay()
+            cancelPendingAutoAction("troca de veículo para ${next.label}")
+            activeAsyncTrafficJob?.cancel()
+            activeAsyncTrafficJob = null
+            stopVoiceWindow()
+            offerCycleGuard.clearActiveLock()
+            log("[VEICULO] Perfil ativo alternado para ${next.label}")
+        }
+    }
+
+    private fun ensureBetaCoordinator(vehicle: VehicleProfile): PlatformObserverCoordinator {
+        betaCoordinator?.let { existing ->
+            if (existing.settings.vehicle == vehicle) return existing
+            existing.shutdown()
+            betaCoordinator = null
+        }
         val telemetrySink = object : PlatformTelemetrySink {
             override fun onPlatformObservation(
                 platformId: PlatformId,
@@ -5834,7 +5897,6 @@ class UberAccessibilityService : AccessibilityService() {
                 ocrMs: Long
             ) {
                 val cfg = runCatching { configRepository.load() }.getOrNull()
-                val vehicle = runCatching { configRepository.loadVehicleProfile().key }.getOrDefault("moto")
                 UsageTelemetry.recordBetaObservation(
                     context = applicationContext,
                     platformKey = betaPlatformTelemetryKey(platformId),
@@ -5842,17 +5904,18 @@ class UberAccessibilityService : AccessibilityService() {
                     incomplete = incomplete,
                     hadError = hadError,
                     ocrMs = ocrMs,
-                    vehicle = vehicle,
+                    vehicle = vehicle.key,
                     zonesEnabled = cfg?.zonesEnabled ?: false
                 )
             }
         }
-        val settings = betaSettingsLazy.value
+        val readers = readersFor(vehicle)
+        val settings = platformSettingsFor(vehicle)
         val frameSource = AndroidPlatformFrameSource(this)
         val platformOverlay = PlatformOverlayCard(this)
         val created = PlatformObserverCoordinator(
             settings = settings,
-            registry = PlatformRulesStore.buildRegistry(this),
+            registry = readers.registry(PlatformRulesStore.buildRegistry(this)),
             extractors = PlatformObserverCoordinator.defaultExtractors(),
             frameSource = frameSource,
             overlay = platformOverlay,
@@ -5882,7 +5945,8 @@ class UberAccessibilityService : AccessibilityService() {
                     offerAudioFeedbackLazy.value.speakSummaryIfAllowed(text, voskAlreadySpeaking = false)
                 }
             },
-            telemetry = telemetrySink
+            telemetry = telemetrySink,
+            platformExtractors = readers.extractors
         )
         betaCoordinator = created
         return created
@@ -5946,13 +6010,25 @@ class UberAccessibilityService : AccessibilityService() {
 
     private fun dismissDriverFallbackOverlay() {
         if (driverFallbackOverlayActive || driverFallbackOverlayLazy.isInitialized()) {
+            if (driverFallbackOverlayActive && offerAudioFeedbackLazy.isInitialized()) offerAudioFeedbackLazy.value.cancelSpeech()
             driverFallbackOverlayActive = false
+            fallbackOwner = null
             driverFallbackDedup.resetAll()
             if (driverFallbackOverlayLazy.isInitialized()) {
                 driverFallbackOverlayLazy.value.dismissImmediate()
             }
         }
     }
+
+    private fun fallbackAllowed(config: FilterConfig, modality: DriverFallbackModality, owner: String): Boolean =
+        running && !offRequested && config.isEnabled && !config.actionsPaused &&
+            platformSettingsFor(config.vehicleProfile).isFallbackModalityEnabled(modality) &&
+            PlatformProfileRegistry.driverSource(owner) == modality.parentApp &&
+            !ledger.hasOpenRide() && dualCoordinator.primaryRide == null && dualCoordinator.queuedRide == null &&
+            !hasActiveAutoActionCountdown() && !isRouteCheckInFlight() && !overlayManager.isBannerVisible() &&
+            (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked != true &&
+            (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive != false &&
+            AccountGate.isLicensed(applicationContext)
 
     private fun tryHandleDriverModalityFallback(
         config: FilterConfig,
@@ -5961,7 +6037,7 @@ class UberAccessibilityService : AccessibilityService() {
         screenWidth: Int,
         screenHeight: Int
     ): Boolean {
-        val enabled = betaSettingsLazy.value.getEnabledFallbackModalities()
+        val enabled = platformSettingsFor(config.vehicleProfile).getEnabledFallbackModalities()
         if (enabled.isEmpty()) {
             dismissDriverFallbackOverlay()
             return false
@@ -5973,6 +6049,7 @@ class UberAccessibilityService : AccessibilityService() {
             val ocrBox = if (box != null) OcrRect(box.left, box.top, box.right, box.bottom) else OcrRect(0, 0, screenWidth, 24)
             OcrLine(text = text, box = ocrBox)
         }
+        val readers = readersFor(config.vehicleProfile)
         val match = DriverModalityFallback.extractIfMatched(
             parentApp = parentApp,
             exactPackage = visibleState.resolvedPkg.ifBlank { parentApp },
@@ -5982,7 +6059,9 @@ class UberAccessibilityService : AccessibilityService() {
             enabledModalities = enabled,
             sessionGen = 1L,
             frameId = driverFallbackFrameCounter.incrementAndGet(),
-            monotonicMs = android.os.SystemClock.elapsedRealtime()
+            monotonicMs = android.os.SystemClock.elapsedRealtime(),
+            profileForVehicle = readers::profile,
+            extractors = readers.extractors
         )
         if (match == null) {
             dismissDriverFallbackOverlay()
@@ -6003,16 +6082,21 @@ class UberAccessibilityService : AccessibilityService() {
             incomplete = incomplete,
             hadError = false,
             ocrMs = 0L,
-            vehicle = configRepository.loadVehicleProfile().key,
+            vehicle = config.vehicleProfile.key,
             zonesEnabled = config.zonesEnabled
         )
+        fallbackOwner = visibleState.resolvedPkg
         driverFallbackOverlayActive = true
         driverFallbackOverlayLazy.value.show(
             cards = dedupDecision.activeCards,
             profile = match.profile,
             goals = goals,
             completeness = match.extraction.completeness,
-            prePublishCheck = { driverFallbackOverlayActive && running && !offRequested }
+            prePublishCheck = {
+                driverFallbackOverlayActive && fallbackOwner == visibleState.resolvedPkg &&
+                    fallbackAllowed(configRepository.load(), match.modality, visibleState.resolvedPkg) &&
+                    resolveVisibleDriverState(config, false).resolvedPkg == visibleState.resolvedPkg
+            }
         )
         val newEv = dedupDecision.events.firstOrNull { it.type == OfferCardEventType.NEW_OFFER }
         if (newEv != null) {
@@ -6030,14 +6114,14 @@ class UberAccessibilityService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        driverAdaptiveOcr.invalidateIdleSkip()
+        driverAdaptiveOcrByProfile.values.forEach { it.resetAll() }
         dismissDriverFallbackOverlay()
         betaCoordinator?.onConfigurationChanged()
     }
 
     override fun onInterrupt() {
         log("[SERVICO] O Android interrompeu a leitura de tela (onInterrupt)")
-        driverAdaptiveOcr.invalidateIdleSkip()
+        driverAdaptiveOcrByProfile.values.forEach { it.resetAll() }
         dismissDriverFallbackOverlay()
         betaCoordinator?.onInterrupt()
         cancelPendingAutoAction("serviço interrompido")
@@ -6080,10 +6164,12 @@ class UberAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        runCatching { vehicleChangeHandle?.close() }
+        vehicleChangeHandle = null
         betaCoordinator?.shutdown()
         betaCoordinator = null
         dismissDriverFallbackOverlay()
-        driverAdaptiveOcr.resetAll()
+        driverAdaptiveOcrByProfile.values.forEach { it.resetAll() }
         if (offerAudioFeedbackLazy.isInitialized()) {
             offerAudioFeedbackLazy.value.shutdown()
         }

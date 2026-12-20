@@ -59,7 +59,8 @@ data class RideHistoryItem(
     val ratingText: String,
     val isInsideArea: Boolean,
     val reason: String,
-    val screenshotPath: String = ""
+    val screenshotPath: String = "",
+    val vehicleProfile: String = VehicleProfile.MOTO.key
 )
 
 data class FavoriteRideItem(

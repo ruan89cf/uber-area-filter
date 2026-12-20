@@ -205,7 +205,10 @@ object AccountGate {
                 r.json.put("trialNote", prev.trialNote)
             }
             val hasNewSession = r.json.optString("session").isNotBlank()
-            r.json.optString("session").takeIf { it.isNotBlank() }?.let { store.session = it }
+            r.json.optString("session").takeIf { it.isNotBlank() }?.let {
+                if (store.session != it) UsageTelemetry.clearLocal(context)
+                store.session = it
+            }
             val newLicense = r.json.optString("license").takeIf { it.isNotBlank() && it != "null" }
             store.license = newLicense
             cachedToken = null
@@ -758,6 +761,7 @@ object AccountGate {
             )
         }.getOrNull()
         AccountStore(app).clear()
+        UsageTelemetry.clearLocal(app)
         SyncManager.clearSyncState(app)
         ReferralPrefs.clearUserCache(app)
         com.ligeirinho.filtrocorridas.push.PushRegistrar.clearSyncState(app)

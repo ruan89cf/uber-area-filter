@@ -407,7 +407,7 @@ class InDriveExtractor : PlatformCardExtractor {
         if (payout.primaryCents == null) return null
 
         val distance = parseCardDistance(cardLines)
-        val duration = parseCardDuration(cardLines)
+        val duration = PlatformTextParsing.offerDuration(cardLines)
         val rating = if (profile.capabilities.hasPassengerRating) parseCardRating(cardLines) else null
         val ratingState = when {
             !profile.capabilities.hasPassengerRating -> FieldState.NOT_APPLICABLE
@@ -669,28 +669,6 @@ class InDriveExtractor : PlatformCardExtractor {
                     )
                 }
             }
-        }
-    }
-
-    private fun parseCardDuration(cardLines: List<OcrLine>): DurationSpec {
-        val durs = mutableListOf<Int>()
-        for (line in cardLines) {
-            durs.addAll(PlatformTextParsing.extractDurationsSeconds(line.text))
-        }
-        return when (durs.size) {
-            0 -> DurationSpec.MISSING
-            1 -> DurationSpec(
-                totalSeconds = durs[0],
-                source = DurationSource.EXPLICIT_TOTAL,
-                state = FieldState.OBSERVED
-            )
-            else -> DurationSpec(
-                totalSeconds = durs[0] + durs[1],
-                toPickupSeconds = durs[0],
-                deliverySeconds = durs[1],
-                source = DurationSource.SUM_OF_LEGS,
-                state = FieldState.DERIVED
-            )
         }
     }
 

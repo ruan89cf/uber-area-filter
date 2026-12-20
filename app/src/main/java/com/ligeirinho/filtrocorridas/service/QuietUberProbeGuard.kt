@@ -65,7 +65,7 @@ object QuietUberProbeGuard {
      * 2. Preserva 100% do comportamento existente quando `!quietProbeOnly` (Uber ou 99 em foco real).
      * 3. Em `quietProbeOnly`, descarta completamente `appSource == "99"` (sonda silenciosa da Uber
      *    nunca pode classificar ou agir sobre tela da 99 ou de app terceiro classificada como 99).
-     * 4. Em `quietProbeOnly`, exige `hasUberWindowBounds` OU marcador exclusivo da Uber antes de
+     * 4. Em `quietProbeOnly`, exige `hasUberWindowBounds` antes de
      *    aceitar/processar oferta ou despachar qualquer gesto.
      */
     fun evaluate(
@@ -92,7 +92,7 @@ object QuietUberProbeGuard {
         if (parsed.isRideOffer) {
             return when {
                 hasUberWindowBounds -> Verdict(allowed = true, reason = "quiet_probe_uber_window_bounds")
-                hasExclusiveUberMarker(parsed.allTexts) -> Verdict(allowed = true, reason = "quiet_probe_uber_exclusive_marker")
+
                 else -> Verdict(allowed = false, reason = "quiet_probe_missing_uber_proof")
             }
         }

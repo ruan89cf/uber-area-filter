@@ -188,6 +188,16 @@ function memoryStore() {
   };
   return {
     get, put, putIfAbsent, scan, query, queryAll, del, add, incrementCouponUses, reserveCounter,
+    commitUsage: async (sub, version, item, prior, summary) => {
+      const key = k('USER#' + sub, 'PROFILE');
+      const user = m.get(key);
+      const day = k(item.pk, item.sk);
+      if (!user || user.deleted || (user.sessionVersion || 0) !== version ||
+          (m.get(day)?.revision || 0) !== prior) return false;
+      m.set(day, structuredClone(item));
+      m.set(key, { ...user, lastUsageAt: summary.updatedAt, lastUsageSummary: structuredClone(summary) });
+      return true;
+    },
     incrementCodeAttempt, claimLoginCode, transitionStatus,
     walletAddPending, walletMaturePending, walletClawbackPending, walletClawbackAvailable,
     walletDebitForDays, walletReservePayout, walletResolvePayout, _m: m
@@ -218,13 +228,37 @@ async function dynamoStore() {
         throw e;
       }
     },
-    scan: async (prefix, skEq) => {
+    commitUsage: async (sub, version, item, prior, summary) => {
+      try {
+        await doc.send(new TransactWriteCommand({ TransactItems: [
+          { Update: {
+            TableName: TABLE, Key: { pk: 'USER#' + sub, sk: 'PROFILE' },
+            UpdateExpression: "SET lastUsageAt = :now, lastUsageSummary = :summary",
+            ConditionExpression: "attribute_exists(pk) AND (attribute_not_exists(#deleted) OR #deleted = :no) AND " +
+              (version === 0 ? "(attribute_not_exists(sessionVersion) OR sessionVersion = :v)" : "sessionVersion = :v"),
+            ExpressionAttributeNames: { "#deleted": "deleted" },
+            ExpressionAttributeValues: { ":v": version, ":no": false, ":now": summary.updatedAt, ":summary": summary }
+          } },
+          { Put: {
+            TableName: TABLE, Item: item,
+            ConditionExpression: prior ? "revision = :prior" : "attribute_not_exists(revision)",
+            ...(prior ? { ExpressionAttributeValues: { ":prior": prior } } : {})
+          } }
+        ] }));
+        return true;
+      } catch (e) {
+        if (e?.name === "TransactionCanceledException") return false;
+        throw e;
+      }
+    },
+    scan: async (prefix, skEq, consistent = false) => {
       const out = [];
       let start;
       do {
         const r = await doc.send(new ScanCommand({
           TableName: TABLE, ExclusiveStartKey: start,
-          FilterExpression: skEq ? "begins_with(pk, :p) AND sk = :s" : "begins_with(pk, :p)",
+          ConsistentRead: consistent,
+        FilterExpression: skEq ? "begins_with(pk, :p) AND sk = :s" : "begins_with(pk, :p)",
           ExpressionAttributeValues: skEq ? { ":p": prefix, ":s": skEq } : { ":p": prefix }
         }));
         out.push(...(r.Items || []));
@@ -1119,6 +1153,18 @@ export const store = {
     return (await (await backend()).query("PUSHLOG", limit, false)).map(strip);
   },
   // Telemetria agregada de uso diario e prontidao BETA (zero PII, particao por dia USAGE#<YYYY-MM-DD>, TTL 90d)
+  async commitUsageDay(sub, version, summary, compact, prior = 0) {
+    const item = { ...summary, pk: 'USAGE#' + summary.date, sk: 'U#' + sub, sub,
+      revision: prior + 1, ttl: Math.floor(Date.now() / 1000) + 90 * 86400 };
+    return (await backend()).commitUsage(sub, version, item, prior, compact);
+  },
+  async deleteAllUsage(sub) {
+    if (!sub) throw new Error("missing usage owner");
+    const b = await backend();
+    // Inclui registros antigos sem índice reverso e relatórios atrasados.
+    const days = await b.scan("USAGE#", "U#" + sub, true);
+    for (const day of days) await b.del(day.pk, day.sk);
+  },
   async getUsageDay(date, sub) {
     if (!date || !sub) return null;
     return strip(await (await backend()).get(`USAGE#${date}`, `U#${sub}`));

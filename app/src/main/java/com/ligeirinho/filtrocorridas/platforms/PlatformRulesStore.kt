@@ -37,18 +37,10 @@ data class PlatformRulesConfig(
             val mergedTriggers = (profile.triggerViewIds + ov.triggerViewIds).distinct().take(MAX_TRIGGERS)
             val mergedPos = (profile.positiveMarkers + ov.extraPositiveMarkers).distinct().take(40)
             val mergedNeg = (profile.negativeMarkers + ov.extraNegativeMarkers).distinct().take(40)
-            val existingPkgs = profile.packageBindings.map { it.exactPackage }.toSet()
-            val extraBindings = ov.extraPackages
-                .filter { pkg ->
-                    pkg !in existingPkgs &&
-                        !PlatformProfileRegistry.isProtectedStableDriverPackage(pkg) &&
-                        SAFE_PACKAGE_REGEX.matches(pkg)
-                }
-                .mapNotNull { pkg ->
-                    runCatching { PackageBinding(pkg, profile.layoutFamily.familyId) }.getOrNull()
-                }
+            // O catálogo de pacotes é local. Uma regra de rede não pode ampliar o escopo da leitura.
             profile.copy(
-                packageBindings = (profile.packageBindings + extraBindings).distinctBy { it.exactPackage },
+                sadThreshold = ov.sadThreshold,
+                forceRefreshMs = ov.forceRefreshMs,
                 triggerViewIds = mergedTriggers,
                 positiveMarkers = mergedPos,
                 negativeMarkers = mergedNeg
@@ -90,11 +82,7 @@ data class PlatformRulesConfig(
                     val neg = readSafeStrings(entry.optJSONArray("extraNegativeMarkers"), MAX_MARKERS) {
                         it.length in 2..40
                     }
-                    val pkgs = readSafeStrings(entry.optJSONArray("extraPackages"), MAX_PACKAGES) {
-                        it.length <= 120 &&
-                            SAFE_PACKAGE_REGEX.matches(it) &&
-                            !PlatformProfileRegistry.isProtectedStableDriverPackage(it)
-                    }
+                    val pkgs = emptyList<String>()
                     val sad = if (entry.has("sadThreshold")) {
                         entry.optDouble("sadThreshold", Double.NaN).takeIf { it.isFinite() }?.coerceIn(1.0, 20.0)
                     } else null
@@ -177,13 +165,24 @@ object PlatformRulesStore {
             val body = runCatching {
                 val url = URL("${ServerConfig.API}/v1/platform-rules")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
                     requestMethod = "GET"
                     connectTimeout = 5_000
                     readTimeout = 5_000
                 }
                 try {
                     if (conn.responseCode in 200..299) {
-                        conn.inputStream.bufferedReader().use { it.readText() }
+                        conn.inputStream.buffered().use { input ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val data = ByteArray(4096)
+                            while (true) {
+                                val n = input.read(data)
+                                if (n < 0) break
+                                require(output.size() + n <= 128 * 1024)
+                                output.write(data, 0, n)
+                            }
+                            output.toString("UTF-8")
+                        }
                     } else null
                 } finally {
                     conn.disconnect()
@@ -191,6 +190,7 @@ object PlatformRulesStore {
             }.getOrNull() ?: return@launch
 
             val parsed = PlatformRulesConfig.parseSafeJson(body)
+            if (parsed.version < loadCached(app).version || runCatching { JSONObject(body).optJSONObject("overrides") }.getOrNull() == null) return@launch
             prefs.edit()
                 .putString(KEY_JSON, body)
                 .putLong(KEY_FETCHED_AT_MS, System.currentTimeMillis())

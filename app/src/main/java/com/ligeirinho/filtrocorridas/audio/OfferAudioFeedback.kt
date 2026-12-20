@@ -36,6 +36,7 @@ class OfferAudioFeedback(private val context: Context) {
 
     @Volatile
     private var pendingSpeech: String? = null
+    private var pendingAt = 0L
 
     @Volatile
     private var lastToneAtMs: Long = 0L
@@ -87,6 +88,7 @@ class OfferAudioFeedback(private val context: Context) {
             return
         }
 
+        pendingAt = android.os.SystemClock.elapsedRealtime()
         pendingSpeech = clean
         if (existing == null) {
             runCatching {
@@ -100,7 +102,8 @@ class OfferAudioFeedback(private val context: Context) {
                         ttsReady = true
                         val queued = pendingSpeech
                         pendingSpeech = null
-                        if (!queued.isNullOrBlank()) {
+                        if (!queued.isNullOrBlank() && android.os.SystemClock.elapsedRealtime() - pendingAt < 2000 &&
+                        !shouldSuppressAudio(audioManager?.mode ?: AudioManager.MODE_NORMAL)) {
                             runCatching {
                                 engine?.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "offer_init_${System.currentTimeMillis()}")
                             }
@@ -109,6 +112,11 @@ class OfferAudioFeedback(private val context: Context) {
                 }
             }
         }
+    }
+
+    fun cancelSpeech() {
+        pendingSpeech = null
+        runCatching { tts?.stop() }
     }
 
     fun shutdown() {

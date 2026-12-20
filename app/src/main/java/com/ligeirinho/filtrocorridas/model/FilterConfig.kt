@@ -144,7 +144,7 @@ data class FilterConfig(
     val offerSoundsEnabled: Boolean = false,
     val standaloneTtsSummaryEnabled: Boolean = false,
     val saveScreenshotFilter: String = SCREENSHOT_FILTER_ALL,
-    val adaptiveDriverOcrEnabled: Boolean = true,
+    val adaptiveDriverOcrEnabled: Boolean = false,
     val colorBlindMode: String = "normal",
     val colorInsideHex: String = "#0A2E1D",
     val colorOutsideHex: String = "#330A0A",
@@ -170,9 +170,15 @@ data class FilterConfig(
     val xrayDiagnosticEnabled: Boolean = false,
     val saveRideScreenshotsEnabled: Boolean = false,
     /** Opcao de desenvolvedor: quantas corridas (cada uma com a sua foto) o historico guarda (20 a 500). */
-    val maxRideHistory: Int = 500
+    val maxRideHistory: Int = 500,
+    val vehicleProfile: VehicleProfile = VehicleProfile.MOTO,
+    // Também diferencia duas sessões de Moto quando há uma troca Moto → Carro → Moto.
+    val vehicleRevision: Long = 0L
 ) {
     /** Escolha da primeira configuração. Não altera a preferência de salvar prints. */
+    fun sameVehicleSession(other: FilterConfig): Boolean =
+        vehicleProfile == other.vehicleProfile && vehicleRevision == other.vehicleRevision
+
     fun withInitialActions(automatic: Boolean): FilterConfig = copy(
         autoAcceptInsideArea = automatic,
         autoRejectEnabled = automatic,

@@ -286,6 +286,14 @@ class LabDiffTests(unittest.TestCase):
         self.assertEqual(res["distanceMismatches"], 1)
         self.assertEqual(res["durationMismatches"], 1)
 
+    def test_empty_duplicate_error_and_changed_decision_never_pass_moto(self):
+        base = {"id": "x", "platform": "uber_moto", "isRideOffer": True, "decision": "ACCEPT"}
+        self.assertFalse(lab.diff_records([], [], strict=True)["ok"])
+        for actual in ([base, base], [dict(base, decision="REJECT")], [dict(base, error="timeout")]):
+            self.assertFalse(lab.diff_records([base], actual, strict=True)["ok"])
+        self.assertFalse(lab.diff_records([dict(base, isRideOffer=False)],
+                         [dict(base, isRideOffer=False, error="ocr_failed")])["ok"])
+
     def test_diff_detects_multicard_cross_mix(self):
         oracle = [
             {

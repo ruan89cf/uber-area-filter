@@ -18,11 +18,9 @@ import com.ligeirinho.filtrocorridas.model.VehicleProfile
  * como no app do dono. Zonas, ruas, combustivel, seguranca (area de risco, endereco incerto) e aparencia ficam.
  */
 internal fun MainActivity.applyDefaultConfig(automatic: Boolean = true) {
-    VehicleProfile.values().forEach { veh ->
-        repository.saveModePresets(veh, PresetDefaults.defaultModePresets(veh))
-        repository.saveActiveModePresetId(veh, defaultPresetIdFor(veh))
-    }
     val vehicle = repository.loadVehicleProfile()
+    repository.saveModePresets(vehicle, PresetDefaults.defaultModePresets(vehicle))
+    repository.saveActiveModePresetId(vehicle, defaultPresetIdFor(vehicle))
     val preset = defaultPreset(vehicle)
     val updated = preset.applyTo(repository.load()).withInitialActions(automatic).copy(
         nineNineModuleEnabled = true,
@@ -185,22 +183,23 @@ private fun MainActivity.useDefaultConfig(vehicle: VehicleProfile, automatic: Bo
 internal fun MainActivity.v7ResetToDefaults() {
     v7Confirm(
         "Voltar à configuração padrão?",
-        "As propostas voltam aos valores padrão, com a Equilibrado ativa, e as ações automáticas e a trava da 99 e Uber também. " +
+        "No veículo atual, as propostas voltam aos valores padrão, com a Equilibrado ativa, e as ações automáticas e a trava da 99 e Uber também. " +
             "Zonas, ruas, combustível, segurança e aparência não mudam.",
         "Voltar ao padrão",
         danger = false
     ) {
         val beforeCfg = repository.load()
-        val beforePresets = VehicleProfile.values().associateWith { repository.loadModePresets(it) }
-        val beforeActive = VehicleProfile.values().associateWith { repository.loadActiveModePresetId(it) }
+        val profile = beforeCfg.vehicleProfile
+        val beforePresets = repository.loadModePresets(profile)
+        val beforeActive = repository.loadActiveModePresetId(profile)
         applyDefaultConfig()
         scheduleV7Render()
         v7Toast("Configuração padrão ativa", undo = {
-            VehicleProfile.values().forEach { veh ->
-                beforePresets[veh]?.let { repository.saveModePresets(veh, it) }
-                beforeActive[veh]?.let { repository.saveActiveModePresetId(veh, it) }
+            if (repository.loadVehicleProfile() == profile) {
+                repository.saveModePresets(profile, beforePresets)
+                repository.saveActiveModePresetId(profile, beforeActive)
+                repository.save(beforeCfg.copy(vehicleRevision = repository.load().vehicleRevision))
             }
-            repository.save(beforeCfg)
             loadConfigIntoUi()
             scheduleV7Render()
         })

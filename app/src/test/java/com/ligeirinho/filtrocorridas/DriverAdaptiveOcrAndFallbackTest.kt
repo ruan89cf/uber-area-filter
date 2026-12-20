@@ -18,8 +18,8 @@ import org.junit.Test
 class DriverAdaptiveOcrAndFallbackTest {
 
     @Test
-    fun adaptiveDriverOcrDefaultsEnabled() {
-        assertTrue(FilterConfig().adaptiveDriverOcrEnabled)
+    fun originalDriverOcrIsTheDefault() {
+        assertFalse(FilterConfig().adaptiveDriverOcrEnabled)
     }
 
     @Test
@@ -61,22 +61,13 @@ class DriverAdaptiveOcrAndFallbackTest {
     }
 
     @Test
-    fun canSkipIdleFrameOnlyWhenTrulyIdle() {
-        assertTrue(
-            DriverAdaptiveOcr.canSkipIdleFrame(
-                allowIdleSkip = true,
-                quietProbeOnly = false,
-                bannerVisible = false,
-                routeCheckInFlight = false,
-                pendingAutoAction = false,
-                lastFrameWasIdleNonOffer = true
-            )
-        )
-        assertFalse(DriverAdaptiveOcr.canSkipIdleFrame(true, true, false, false, false, true))
-        assertFalse(DriverAdaptiveOcr.canSkipIdleFrame(true, false, true, false, false, true))
-        assertFalse(DriverAdaptiveOcr.canSkipIdleFrame(true, false, false, true, false, true))
-        assertFalse(DriverAdaptiveOcr.canSkipIdleFrame(true, false, false, false, true, true))
-        assertFalse(DriverAdaptiveOcr.canSkipIdleFrame(true, false, false, false, false, false))
+    fun roundedRetryDimensionsUseIndependentAxesAndStayInCrop() {
+        val crop = OcrRect(30, 201, 1031, 1934)
+        val input = OcrRect(0, 0, 901, 1560)
+        assertEquals(crop, DriverAdaptiveOcr.projectBoxToFullScreen(
+            input, crop, 901f / 1001, 1080, 2400, 1560f / 1733))
+        assertEquals(crop, DriverAdaptiveOcr.projectBoxToFullScreen(
+            OcrRect(-5, -5, 910, 1590), crop, .9f, 1080, 2400))
     }
 
     @Test
@@ -178,5 +169,37 @@ class DriverAdaptiveOcrAndFallbackTest {
         assertEquals(2, optMatch.extraction.offers.size)
         assertEquals(1800, optMatch.extraction.offers[0].payout.primaryCents)
         assertEquals(2650, optMatch.extraction.offers[1].payout.primaryCents)
+    }
+
+    @Test
+    fun commercialAddressAloneCannotClaimPassengerOffer() {
+        for (kind in listOf("UberX", "Uber Moto", "99Pop", "99 Moto", "99 Negocia")) {
+            val uber = kind.startsWith("Uber")
+            for (poi in listOf("Restaurante Central", "Farmácia", "Mercado")) {
+                val lines = listOf(kind, "R$ 18,00", poi, "4,2 km", "Aceitar")
+                    .mapIndexed { i, text -> OcrLine(text, OcrRect(60, 1150 + 73*i, 900, 1198 + 73*i)) }
+                assertNull(DriverModalityFallback.extractIfMatched(
+                    if (uber) "UBER" else "99", if (uber) "com.ubercab.driver" else "com.app99.driver",
+                    lines, 1080, 2400, DriverFallbackModality.entries.toSet()))
+            }
+        }
+        assertNull(DriverModalityFallback.detectHeader("99", listOf("99 Negocia", "R$ 18,00", "R$ 26,50")))
+        assertEquals(DriverFallbackModality.UBER_DELIVERY, DriverModalityFallback.detectHeader("UBER", listOf(
+            "Uber Direct", "R$ 15,00", "4 min (1,2 km) de distância", "Viagem de 12 min (4,0 km)", "Aceitar")))
+    }
+
+    @Test
+    fun countdownAndWaitingDoNotCreateHourlyRates() {
+        fun offer(vararg extra: String) = DriverModalityFallback.extractIfMatched(
+            "99", "com.app99.driver",
+            (listOf("99Food", "Nova entrega", "R$ 18,00", "Distância total 6 km") + extra)
+                .mapIndexed { i, text -> OcrLine(text, OcrRect(60, 1150 + 73*i, 900, 1198 + 73*i)) },
+            1080, 2400, DriverFallbackModality.entries.toSet())!!.extraction.offers.single()
+        for (timer in listOf("Aceite em 2 min", "Tempo de espera 5 min", "Preparo 10 min", "Até a loja 5 min")) {
+            assertNull(offer(timer).hourlyRateReais)
+        }
+        assertEquals(1500, offer("Tempo estimado até a loja 5 min", "Entrega: 20 min").duration.totalSeconds)
+        assertEquals(1800, offer("Tempo total 30 min", "Aceite em 2 min").duration.totalSeconds)
+        assertEquals("99_food_beta", DriverModalityFallback.NINE_NINE_FOOD_PROFILE.platformId.telemetryKey)
     }
 }

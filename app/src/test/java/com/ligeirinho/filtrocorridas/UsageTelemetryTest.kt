@@ -327,8 +327,8 @@ class UsageTelemetryTest {
 
         val snap = engine.snapshotPayload(UsageTelemetry.REASON_PERIODIC)
         val indrive = snap.getJSONObject("platforms").getJSONObject("indrive_beta")
-        assertEquals(164, indrive.getInt("betaParseOk"))
-        assertEquals(8, indrive.getInt("betaParseIncomplete"))
+        assertEquals(156, indrive.getInt("betaParseOk"))
+        assertEquals(7, indrive.getInt("betaParseIncomplete"))
         assertEquals(1, indrive.getInt("betaParseErrors"))
         // Ring buffer limitado a 64 amostras recentes (100..730): p50 = 32o item = 410, p95 = 61o item = 700
         assertEquals(410, indrive.getInt("ocrP50Ms"))

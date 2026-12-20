@@ -112,16 +112,7 @@ const ALLOWED_PLATFORM_RULE_KEYS = new Set([
   "MACHINE_WL",
   "FABRICA704_WL"
 ]);
-const PROTECTED_DRIVER_PACKAGES = new Set([
-  "com.ubercab.driver",
-  "com.ubercab.driver.beta",
-  "com.app99.driver",
-  "com.taxis99.driver",
-  "com.didiglobal.driver",
-  "com.xiaojukeji.didi.brazil.driver"
-]);
 const SAFE_VIEW_ID_RE = /^[a-zA-Z0-9._:/-]{3,120}$/;
-const SAFE_PKG_RE = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/;
 
 export function sanitizePlatformRules(raw) {
   const out = {};
@@ -152,13 +143,7 @@ export function sanitizePlatformRules(raw) {
           .filter((x) => x.length >= 2)
       )].slice(0, 25);
     }
-    if (Array.isArray(v.extraPackages)) {
-      entry.extraPackages = [...new Set(
-        v.extraPackages
-          .map((x) => String(x || "").trim())
-          .filter((x) => x.length <= 120 && SAFE_PKG_RE.test(x) && !PROTECTED_DRIVER_PACKAGES.has(x.toLowerCase()))
-      )].slice(0, 20);
-    }
+    // O servidor não pode incluir aplicativos novos no conjunto de pacotes autorizados.
     if (v.sadThreshold !== undefined) {
       const n = Number(v.sadThreshold);
       if (Number.isFinite(n)) entry.sadThreshold = Math.min(20.0, Math.max(1.0, n));
@@ -192,8 +177,8 @@ export function versionGate(appVersion, cfg, versions = [], downloadUrl = (v) =>
   const live = versions.filter((x) => x.active && x.uploaded).sort((a, b) => b.versionCode - a.versionCode);
   const newest = live[0];
   if (ch === "play") {
-    const min = Number(cfg?.minVersionCodePlay) || Number(cfg?.minVersionCode) || 0;
-    const latest = Math.max(Number(cfg?.latestVersionCodePlay) || Number(cfg?.latestVersionCode) || 0, min);
+    const min = Number(cfg?.minVersionCodePlay ?? cfg?.minVersionCode) || 0;
+    const latest = Math.max(Number(cfg?.latestVersionCodePlay ?? cfg?.latestVersionCode) || 0, min);
     return {
       mustUpdate: min > 0 && v < min,
       hasUpdate: latest > 0 && v < latest,
@@ -209,7 +194,7 @@ export function versionGate(appVersion, cfg, versions = [], downloadUrl = (v) =>
     };
   }
   const min = Math.max(
-    Number(cfg?.minVersionCodeSideload) || Number(cfg?.minVersionCode) || 0,
+    Number(cfg?.minVersionCodeSideload ?? cfg?.minVersionCode) || 0,
     ...live.filter((x) => x.mandatory).map((x) => x.versionCode)
   );
   const latest = Math.max(Number(cfg?.latestVersionCode) || 0, newest?.versionCode || 0, min);
@@ -1505,9 +1490,7 @@ async function routeDeleteOwnAccount(body, now = Date.now()) {
   };
   await store.putUser(u);
   await store.deletePushTokensForUser(u.sub).catch(() => 0);
-  const delDates = new Set([new Date(now - 3 * 3_600_000).toISOString().slice(0, 10)]);
-  if (r.user.lastUsageSummary?.date) delDates.add(String(r.user.lastUsageSummary.date));
-  await Promise.all([...delDates].map((d) => store.deleteUsageDay(d, u.sub).catch(() => {})));
+  await store.deleteAllUsage(u.sub);
   if (r.user.email) {
     await store.delCode(r.user.email, "verify").catch(() => {});
     await store.delCode(r.user.email, "reset").catch(() => {});
@@ -4489,9 +4472,7 @@ async function routeWebDeleteAccount(body, event, now = Date.now()) {
   };
   await store.putUser(u);
   await store.deletePushTokensForUser(u.sub).catch(() => 0);
-  const delDates = new Set([new Date(now - 3 * 3_600_000).toISOString().slice(0, 10)]);
-  if (r.user.lastUsageSummary?.date) delDates.add(String(r.user.lastUsageSummary.date));
-  await Promise.all([...delDates].map((d) => store.deleteUsageDay(d, u.sub).catch(() => {})));
+  await store.deleteAllUsage(u.sub);
   if (r.user.email) {
     await store.delCode(r.user.email, "verify").catch(() => {});
     await store.delCode(r.user.email, "reset").catch(() => {});
@@ -5151,38 +5132,33 @@ async function routeUsageSummary(body, event, now = Date.now()) {
   const sanitized = sanitizeUsageSummary(body, now, r.user.lastChannel || r.user.lastDist || "sideload");
   if (sanitized.err) return sanitized.err;
   const clean = sanitized.data;
-  const existing = await store.getUsageDay(clean.date, r.user.sub);
-  const merged = mergeUsageDay(existing, clean, now);
-  await store.putUsageDay(merged.date, r.user.sub, merged);
-  const compactSummary = {
-    date: merged.date,
-    channel: merged.channel,
-    appVersion: merged.appVersion,
-    vehicle: merged.vehicle,
-    zonesEnabled: merged.zonesEnabled,
-    onlineMinutes: merged.onlineMinutes,
-    reason: merged.reason,
-    totalOffersSeen: merged.totalOffersSeen,
-    totalOffersAccepted: merged.totalOffersAccepted,
-    totalOffersAcceptedAuto: merged.totalOffersAcceptedAuto,
-    totalOffersAcceptedManual: merged.totalOffersAcceptedManual,
-    totalOffersRejected: merged.totalOffersRejected,
-    betaParseOk: merged.betaParseOk,
-    betaParseIncomplete: merged.betaParseIncomplete,
-    betaParseErrors: merged.betaParseErrors,
-    updatedAt: now
-  };
-  const updatedUser = {
-    ...r.user,
-    lastSeenAt: Math.max(Number(r.user.lastSeenAt) || 0, now),
-    lastAppVersion: merged.appVersion || r.user.lastAppVersion || 0,
-    lastChannel: merged.channel,
-    lastDist: merged.channel,
-    lastUsageAt: now,
-    lastUsageSummary: compactSummary
-  };
-  await store.putUser(updatedUser);
-  return json(200, { ok: true, date: merged.date, usage: merged });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const existing = await store.getUsageDay(clean.date, r.user.sub);
+    const merged = mergeUsageDay(existing, clean, now);
+    const compactSummary = {
+      date: merged.date,
+      channel: merged.channel,
+      appVersion: merged.appVersion,
+      vehicle: merged.vehicle,
+      zonesEnabled: merged.zonesEnabled,
+      onlineMinutes: merged.onlineMinutes,
+      reason: merged.reason,
+      totalOffersSeen: merged.totalOffersSeen,
+      totalOffersAccepted: merged.totalOffersAccepted,
+      totalOffersAcceptedAuto: merged.totalOffersAcceptedAuto,
+      totalOffersAcceptedManual: merged.totalOffersAcceptedManual,
+      totalOffersRejected: merged.totalOffersRejected,
+      betaParseOk: merged.betaParseOk,
+      betaParseIncomplete: merged.betaParseIncomplete,
+      betaParseErrors: merged.betaParseErrors,
+      updatedAt: now
+    };
+    if (await store.commitUsageDay(r.user.sub, r.s.sv || 0, merged, compactSummary, existing?.revision || 0)) {
+      return json(200, { ok: true, date: merged.date, usage: merged });
+    }
+    await new Promise(resolve => setTimeout(resolve, 20 * (attempt + 1)));
+  }
+  return fail(409, "USAGE_CONFLICT", "Resumo não salvo. Tente novamente.");
 }
 
 async function routeCommunity() {

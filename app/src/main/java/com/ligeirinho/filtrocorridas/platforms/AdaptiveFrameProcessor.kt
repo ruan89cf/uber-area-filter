@@ -34,7 +34,9 @@ class FrameSimilarityGate(
         cropWidth: Int,
         cropHeight: Int,
         signature: ByteArray,
-        nowMonotonicMs: Long
+        nowMonotonicMs: Long,
+        threshold: Double = sadThreshold,
+        maxAgeMs: Long = forceRefreshMs
     ): Boolean {
         if (signature.size != SIGNATURE_BYTES) return false
         val key = SnapshotKey(windowId, exactPackage, cropWidth, cropHeight)
@@ -45,10 +47,10 @@ class FrameSimilarityGate(
         if (prevKey == key &&
             prevSig != null &&
             lastOcrAtMs != Long.MIN_VALUE &&
-            elapsed in 0L until forceRefreshMs
+            elapsed in 0L until maxAgeMs
         ) {
             val sad = computeSad(prevSig, signature)
-            if (sad < sadThreshold) {
+            if (sad < threshold) {
                 return true
             }
         }
@@ -248,9 +250,10 @@ object AndroidBitmapPreprocessor {
             Bitmap.createScaledBitmap(bitmap, side, side, true)
         }
         val pixels = IntArray(side * side)
-        tiny.getPixels(pixels, 0, side, 0, 0, side, side)
-        if (tiny !== bitmap && !tiny.isRecycled) {
-            tiny.recycle()
+        try {
+            tiny.getPixels(pixels, 0, side, 0, 0, side, side)
+        } finally {
+            if (tiny !== bitmap && !tiny.isRecycled) tiny.recycle()
         }
         val out = ByteArray(pixels.size)
         for (i in pixels.indices) {

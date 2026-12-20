@@ -16,7 +16,10 @@ enum class PlatformId(val telemetryKey: String) {
     URBANO_NORTE("urbano_norte_beta"),
     LADY_DRIVER("lady_driver_beta"),
     MACHINE_WL("machine_wl_beta"),
-    FABRICA704_WL("fabrica704_wl_beta")
+    FABRICA704_WL("fabrica704_wl_beta"),
+    UBER_DELIVERY("uber_delivery_beta"),
+    NINE_NINE_FOOD("99_food_beta"),
+    NINE_NINE_OPTIONS("99_options_beta")
 }
 
 /**

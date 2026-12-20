@@ -124,7 +124,7 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
         }
 
         val distance = parseDistance(lines)
-        val duration = parseDuration(lines)
+        val duration = PlatformTextParsing.offerDuration(lines)
         val orderCount = parseStackedOrderCount(foldedLines)
         val stops = parseStops(lines, foldedLines)
         val explicitOrderId = parseOrderId(lines)
@@ -422,71 +422,6 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
                 }
             }
         }
-    }
-
-    private fun parseDuration(lines: List<OcrLine>): DurationSpec {
-        var explicitTotalSec: Int? = null
-        var pickupSec: Int? = null
-        var deliverySec: Int? = null
-        val unlabeledSec = mutableListOf<Int>()
-
-        for (line in lines) {
-            val folded = PlatformTextParsing.fold(line.text)
-            if (isBalanceOrHeaderLine(folded)) continue
-            val durations = PlatformTextParsing.extractDurationsSeconds(line.text)
-            if (durations.isEmpty()) continue
-
-            val isTotalLabel = TOTAL_DURATION_MARKERS.any { it in folded }
-            val isPickupLabel = PICKUP_LEG_MARKERS.any { it in folded }
-            val isDeliveryLabel = DELIVERY_LEG_MARKERS.any { it in folded }
-
-            when {
-                isTotalLabel -> explicitTotalSec = durations.first()
-                isPickupLabel && isDeliveryLabel && durations.size >= 2 -> {
-                    pickupSec = durations[0]
-                    deliverySec = durations[1]
-                }
-                isPickupLabel -> if (pickupSec == null) pickupSec = durations.first()
-                isDeliveryLabel -> if (deliverySec == null) deliverySec = durations.first()
-                else -> unlabeledSec.addAll(durations)
-            }
-        }
-
-        if (explicitTotalSec != null) {
-            return DurationSpec(
-                totalSeconds = explicitTotalSec,
-                toPickupSeconds = pickupSec,
-                deliverySeconds = deliverySec,
-                source = DurationSource.EXPLICIT_TOTAL,
-                state = FieldState.OBSERVED
-            )
-        }
-        if (pickupSec != null && deliverySec != null) {
-            return DurationSpec(
-                totalSeconds = pickupSec + deliverySec,
-                toPickupSeconds = pickupSec,
-                deliverySeconds = deliverySec,
-                source = DurationSource.SUM_OF_LEGS,
-                state = FieldState.DERIVED
-            )
-        }
-        if (unlabeledSec.size == 1) {
-            return DurationSpec(
-                totalSeconds = unlabeledSec[0],
-                source = DurationSource.EXPLICIT_TOTAL,
-                state = FieldState.OBSERVED
-            )
-        }
-        if (unlabeledSec.size == 2) {
-            return DurationSpec(
-                totalSeconds = unlabeledSec[0] + unlabeledSec[1],
-                toPickupSeconds = unlabeledSec[0],
-                deliverySeconds = unlabeledSec[1],
-                source = DurationSource.SUM_OF_LEGS,
-                state = FieldState.DERIVED
-            )
-        }
-        return DurationSpec.MISSING
     }
 
     private fun parseStackedOrderCount(foldedLines: List<String>): Int {

@@ -584,10 +584,12 @@ private fun MainActivity.appsAndAutoParts(v: V7, cfg: FilterConfig): List<View?>
                 )
             } else null,
             v.row(
-                "OCR adaptativo (Uber e 99)",
-                "Ajusta escala de texto, pula OCR em tela parada e faz 2ª tentativa se falhar.",
+                "OCR adaptativo (Uber e 99) · ${cfg.vehicleProfile.label}",
+                "Ajusta a escala e tenta uma segunda leitura quando necessário. Desligue para usar o OCR original.",
                 v.newSwitch(cfg.adaptiveDriverOcrEnabled) { checked ->
-                    val updated = repository.load().copy(adaptiveDriverOcrEnabled = checked)
+                    val current = repository.load()
+                    if (!cfg.sameVehicleSession(current)) return@newSwitch
+                    val updated = current.copy(adaptiveDriverOcrEnabled = checked)
                     repository.save(updated)
                     scheduleV7Render()
                 }
@@ -742,7 +744,8 @@ private fun MainActivity.appsAndAutoParts(v: V7, cfg: FilterConfig): List<View?>
  * - Ligada por padrao com as 7 plataformas independentes ativas para teste imediato.
  */
 private fun MainActivity.buildBetaSettingsSection(v: V7): View? {
-    val readerSettings = PlatformReaderSettings(this)
+    val vehicle = repository.loadVehicleProfile()
+    val readerSettings = PlatformReaderSettings(this, vehicle)
     if (!readerSettings.isAvailableInBuild) return null
 
     val masterOn = readerSettings.isMasterEnabled()
@@ -755,14 +758,14 @@ private fun MainActivity.buildBetaSettingsSection(v: V7): View? {
         setPadding(v.dp(16), v.dp(12), v.dp(16), v.dp(12))
         addView(
             v.note(
-                "Mostra o card com selo BETA e suas metas em modo somente leitura, sem aceitar, recusar ou tocar na tela. Uber e 99 têm prioridade total."
+                "Selecione os apps que usa. O Ligeirinho identifica o app na tela e mostra as ofertas BETA sem aceitar nem recusar. Uber e 99 têm prioridade."
             ),
             v.lp()
         )
     }
     rows += v.row(
         "Leitura de outras plataformas",
-        if (masterOn) "Ativa em segundo plano ocioso (somente leitura)." else "Desligada (zero consumo de memória ou OCR).",
+        if (masterOn) "Ativa por padrão. Desmarque os apps que não usa." else "Desligada (zero consumo de memória ou OCR).",
         v.newSwitch(masterOn) { checked ->
             readerSettings.setMasterEnabled(checked)
             scheduleV7Render()
@@ -796,7 +799,7 @@ private fun MainActivity.buildBetaSettingsSection(v: V7): View? {
         }
     }
     with(v) { card.rows(*rows.toTypedArray()) }
-    return v.section("Outras plataformas (BETA)", null, card)
+    return v.section("Outras plataformas (BETA) · ${vehicle.label}", null, card)
 }
 
 // ------------------------------------------------ controles de rota e transito

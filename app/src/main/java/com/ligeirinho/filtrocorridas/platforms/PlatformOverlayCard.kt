@@ -397,7 +397,7 @@ class PlatformOverlayCard(
                     pillsRow.addView(metricChip(String.format(Locale.US, "R$ %.2f/km", perKm).replace('.', ','), item.perKmStatus, goals, theme))
                 }
                 // R$/h SOMENTE quando duracao real > 0 existir — jamais sintetico.
-                "hour" -> offer.hourlyRateReais?.let { hourly ->
+                "hour" -> (if (goals.useNetHourlyRate) item.netHourlyReais ?: offer.hourlyRateReais else offer.hourlyRateReais)?.let { hourly ->
                     pillsRow.addView(metricChip(String.format(Locale.US, "R$ %.0f/h", hourly), item.hourlyStatus, goals, theme))
                 }
                 // R$/min SOMENTE quando ligado E duracao real > 0 existir.
@@ -430,7 +430,7 @@ class PlatformOverlayCard(
         }
 
         val netProfit = item.netProfitReais
-        if (netProfit != null) {
+        if (netProfit != null && !goals.cardMetricOrder.startsWith("profit")) {
             val profitText = formatProfitLine(netProfit, item.profitMarginPct, goals.showProfitMarginPct)
             body.addView(TextView(context).apply {
                 text = profitText

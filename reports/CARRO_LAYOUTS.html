@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carro · Posição do cartão | Ligeirinho</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5f5;color:#132e35;font:16px/1.5 system-ui,sans-serif;margin:0}main{max-width:970px;margin:auto;padding:28px 20px}small{font-size:12px;letter-spacing:1.5px;color:#116353;font-weight:800}h1{font-size:clamp(27px,4vw,40px);line-height:1.1;letter-spacing:-1px;margin:12px 0}p{margin:9px 0 16px}section{display:grid;grid-template-columns: minmax(265px,2fr) 3fr;border-radius:22px;background:white;overflow:hidden;box-shadow:0 6px 26px #1025300b}
+figure{margin:0;background:#12333c;display:grid;justify-items:center;align-content:center;gap:9px;padding:20px 0}figcaption{font-size:12px;color:#d3e9e5}
+#phone{height:470px;width:242px;position:relative;border:5px solid #061d23;border-radius:24px;overflow:hidden;background:repeating-linear-gradient(65deg,transparent 0 34px,#fff9 35px 39px),repeating-linear-gradient(-22deg,#e0e9e8 0 46px,#f3fafa 47px 51px);font-size:12px}
+#phone b,#phone span{position:absolute;left:7%;line-height:1.1}#paper{position:absolute;inset:0 0 0;background:white;border-radius:15px 15px 0 0}
+#phone .balance{top:3.6%;left:30%;width:40%;color:white;background:#223d42;text-align:center;padding:4px;border-radius:16px}
+#phone .price{font-size:20px}#phone .action{background:#103f43;color:white;text-align:center;right:7%;border-radius:7px;padding:7px 0}
+article{padding:24px clamp(16px,3vw,36px)}label{display:block;font-weight:650;font-size:14px;margin-bottom:14px}select{display:block;width:100%;padding:9px 12px;color:inherit;background:white;border:1px solid #a9c1c1;border-radius:8px;font-size:16px;margin-top:5px}
+input{width:100%;accent-color:#027461;margin:10px 0 0}#scale{display:flex;justify-content:space-between;font-weight:400;color:#415a5b}#values{display:grid;grid-template-columns:1fr 1fr;gap:10px}#values div{background:#e0f5ef;border-radius:10px;padding:12px;font-size:14px}strong{display:block;font-size:21px}#values .lost{background:#ffeddf;color:#90360a}#note{font-size:15px;min-height:67px}details{background:white;border-radius:15px;margin-top:15px;padding:15px 20px}summary{cursor:pointer;font-weight:700}a{color:#006154}table{width:100%;font-size:14px;text-align:left;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid #ddd}
+@media(max-width:680px){section{display:flex;flex-direction:column}article{padding:16px}figure{padding:14px}#phone{height:410px;width:224px}#note{min-height:0}}
+</style>
+<main>
+<small>LIGEIRINHO &nbsp; / &nbsp; LABORATÓRIO &nbsp; / &nbsp; CARRO</small>
+<h1>Quando o cartão sobe, o preço pode sumir</h1>
+<p>O original leu o preço em <b>58 de 90</b> simulações. Uma regra experimental recuperou os <b>32</b> restantes. Testamos posições de texto já reconhecido, sem imagens reais de Carro.</p>
+<section>
+<figure><div id="phone" aria-hidden="true"></div><figcaption>Esquema ilustrativo · alturas proporcionais</figcaption></figure>
+<article>
+<label>Categoria<select id="cat"><option>UberX</option><option>Comfort</option><option>Black</option><option>99Pop</option><option>99Plus</option><option>99 Negocia</option></select></label>
+<label>Resolução simulada<select id="size"><option>720 × 1280</option><option>1080 × 2400</option><option selected>1220 × 2712</option></select></label>
+<label>Posição do cabeçalho a partir do topo
+<input type="range" id="pos" min="0" max="4" value="1" step="1">
+<span id="scale"><span>14%</span><span>22%</span><span>26%</span><span>34%</span><span>46%</span></span></label>
+<div id="values" aria-live="polite"><div id="old">Original<strong id="price"></strong></div><div>Com a regra de teste<strong>R$ 24,00</strong></div></div>
+<p id="note"></p>
+<small>O QUE MUDA NA LEITURA</small>
+<p>A regra procura um único preço entre a categoria e a tarifa por km. Confere o valor com as distâncias e ignora o saldo de R$ 127,50. Se houver dúvida, deixa o preço em branco.</p>
+</article></section>
+<details><summary>Resultados por categoria e limites do teste</summary>
+<table><tr><th>Simulação</th><th>Preço no original</th><th>Com a regra</th></tr>
+<tr><td>UberX, Comfort, Black</td><td>27 / 45</td><td>45 / 45</td></tr>
+<tr><td>99Pop, 99Plus</td><td>16 / 30</td><td>30 / 30</td></tr>
+<tr><td>99 Negocia</td><td>15 / 15</td><td>15 / 15</td></tr></table>
+<p>Seis títulos, três dimensões e cinco posições. Todos os casos usam a mesma viagem artificial e um botão de aceite. Os dois trajetos e a origem foram lidos em todos. A resolução altera as coordenadas em pixels, sem simular nitidez ou mudanças de fonte.</p>
+<p>Em nove variações adicionais da 99 sem o comando de aceite, nenhuma foi classificada como oferta. A regra de preço também se absteve em 14 casos ambíguos ou incompletos. Esses números não estimam o acerto na rua. O ensaio não cobre tema, toques, cartões simultâneos, erros do OCR ou janelas reais.</p>
+<p><a href="../app/src/test/java/com/ligeirinho/filtrocorridas/lab/CarLayoutReplayTest.kt">Código do ensaio</a> · <a href="COMPARACAO_OCR_GALERIA.md">Teste separado com a galeria</a></p></details>
+<details><summary>O que observar em uma tela real de Carro</summary>
+<p>A <a href="https://www.uber.com/br/pt-br/drive/offer-card/">Uber descreve variações do cartão</a> e o <a href="https://www.uber.com/br/pt-br/blog/mais-opcoes-de-ganhos-com-radar-de-viagens/">Radar</a> reúne opções em lista. Na <a href="https://motoristas.99app.com/novo-card-de-aceitacao/2/">99 há um modelo com aceite pelo cartão</a>. Nenhuma dessas referências confirma as dimensões disponíveis hoje em uma conta específica.</p>
+<p>Na <a href="GIGU_DESCOBERTA.md">análise local do GigU</a>, há limites de janela, posições de texto e configuração por modalidade e versão. Não encontramos moldes completos dos cartões. A regra demonstrada aqui é uma hipótese própria do Ligeirinho.</p>
+<p>Para validar, comparar capturas de tela inteira, cartão alto, janela flutuante e lista. Marcar preço, distância até o passageiro, destino e ação disponível. Testar primeiro sem comandos automáticos.</p></details>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+function render(){
+ const name=el('cat').value, ix=el('size').selectedIndex, h=[1280,2400,2712][ix], y=[14,22,26,34,46][+el('pos').value];
+ const uber=!name.startsWith('99'), neg=name==='99 Negocia', edge=y===26&&!uber&&!neg&&ix===2;
+ const miss=!neg&&(y<26||edge);
+ el('pos').setAttribute('aria-valuetext',y+'%');
+ el('phone').innerHTML='<div id="paper" style="top:'+(y-2)+'%"></div><b class="balance">R$ 127,50</b>';
+ function add(txt,top,cls=''){const e=document.createElement('b');e.className=cls;e.textContent=txt;e.style.top=top+'%';el('phone').append(e)}
+ add(name+(uber?'    ·    Exclusivo':''),y);add('R$ 24,00',y+4,'price');add((uber?'Est. de ':'')+'R$ 3,00/km',y+9.2);
+ if(!uber)add('0% de Taxa99 semanal',y+12);
+ add(uber?'★ 4,94 (211)':'★ 4,94 · 211 corridas',y+15);
+ add('4 min (1,5 km)',66);add('Rua das Flores, 100',69.5);add('12 min (6,5 km)',75.5);add('Rua das Palmeiras, 70',79);
+ add(neg?'Aceitar por R$ 24,00':'Aceitar',neg?85:89.5,'action');if(neg)add('R$ 26,00   ·   R$ 28,00',93);
+ el('old').className=miss?'lost':'';el('price').textContent=miss?'Ausente':'R$ 24,00';
+ el('phone').querySelector('.price').style.color=miss?'#b8430d':'#026550';
+ el('note').textContent='Cabeçalho a '+y+'%, preço a '+(y+4)+'% ('+Math.floor((y+4)*h/100)+' px). '+(neg?'O valor também aparece no botão de aceite.':edge?'O texto começa em 813 px. O limite de 30% fica em 813,6 px.':miss?'O filtro de posição deixou o preço fora da leitura do cartão.':'O preço está dentro da área lida pelo original.');
+}
+document.querySelectorAll('select,input').forEach(e=>e.oninput=render);render();
+</script></html>
