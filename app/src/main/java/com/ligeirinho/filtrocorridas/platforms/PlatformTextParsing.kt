@@ -10,17 +10,18 @@ import kotlin.math.roundToInt
 internal object PlatformTextParsing {
 
     private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
-    private val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val UNICODE_SPACE_REGEX = Regex("""[\u00A0\u2007\u202F]""")
+    private val MULTI_SPACE_REGEX = Regex("""[\s\u00A0\u2007\u202F]+""")
 
     // Moeda BRL: opcional '+' antes de 'R$', captura valor com milhar ou decimal.
     private val CURRENCY_REGEX = Regex(
-        """(?<![A-Za-z0-9])(\+\s*)?R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})|\d+(?:[.,]\d{1,2})?)(?!\s*/\s*(?:km|h|min)\b)""",
+        """(?<![A-Za-z0-9])(\+\s*)?R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})|\d+(?:[.,]\d{1,2})?)(?!\s*(?:/|por\s+)\s*(?:km|h|hora|min)\b)""",
         RegexOption.IGNORE_CASE
     )
 
-    // Identifica taxas unitarias que NAO sao valor total da oferta (ex.: "R$ 2,50/km", "R$ 30/h").
+    // Identifica taxas unitarias que NAO sao valor total da oferta (ex.: "R$ 2,50/km", "R$ 2,10 por km", "R$ 30/h").
     private val UNIT_RATE_REGEX = Regex(
-        """R\$\s*\d+(?:[.,]\d{1,2})?\s*/\s*(?:km|h|hora|min)\b""",
+        """R\$\s*\d+(?:[.,]\d{1,2})?\s*(?:/|por\s+)\s*(?:km|h|hora|min)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -58,8 +59,10 @@ internal object PlatformTextParsing {
         val endIndex: Int
     )
 
+    fun normalizeUnicodeSpaces(text: String): String = UNICODE_SPACE_REGEX.replace(text, " ")
+
     fun fold(text: String): String {
-        val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
+        val decomposed = Normalizer.normalize(normalizeUnicodeSpaces(text), Normalizer.Form.NFD)
         return DIACRITICS_REGEX.replace(decomposed, "")
             .lowercase()
             .replace(MULTI_SPACE_REGEX, " ")
@@ -70,13 +73,15 @@ internal object PlatformTextParsing {
         NON_ALNUM_REGEX.replace(fold(text), " ").replace(MULTI_SPACE_REGEX, " ").trim()
 
     fun isUnitRateOnly(text: String): Boolean {
-        val stripped = UNIT_RATE_REGEX.replace(text, "").trim()
-        return UNIT_RATE_REGEX.containsMatchIn(text) && !CURRENCY_REGEX.containsMatchIn(stripped)
+        val normalized = normalizeUnicodeSpaces(text)
+        val stripped = UNIT_RATE_REGEX.replace(normalized, "").trim()
+        return UNIT_RATE_REGEX.containsMatchIn(normalized) && !CURRENCY_REGEX.containsMatchIn(stripped)
     }
 
     /** Extrai todas as ocorrencias monetarias BRL de uma linha em centavos inteiros. */
     fun extractMoneyMatches(text: String): List<MoneyMatch> {
-        val cleaned = UNIT_RATE_REGEX.replace(text, "   ")
+        val normalized = normalizeUnicodeSpaces(text)
+        val cleaned = UNIT_RATE_REGEX.replace(normalized, "   ")
         val results = mutableListOf<MoneyMatch>()
         for (m in CURRENCY_REGEX.findAll(cleaned)) {
             val plus = m.groupValues[1].isNotEmpty()
@@ -130,10 +135,11 @@ internal object PlatformTextParsing {
 
     /** Extrai todas as distancias em metros inteiros de uma linha (km e m). */
     fun extractDistancesMeters(text: String): List<Int> {
-        if (UNIT_RATE_REGEX.containsMatchIn(text) && !KM_REGEX.containsMatchIn(UNIT_RATE_REGEX.replace(text, ""))) {
+        val normalized = normalizeUnicodeSpaces(text)
+        if (UNIT_RATE_REGEX.containsMatchIn(normalized) && !KM_REGEX.containsMatchIn(UNIT_RATE_REGEX.replace(normalized, ""))) {
             return emptyList()
         }
-        val cleaned = UNIT_RATE_REGEX.replace(text, " ")
+        val cleaned = UNIT_RATE_REGEX.replace(normalized, " ")
         val found = mutableListOf<Pair<Int, Int>>() // (offset, meters)
         for (m in KM_REGEX.findAll(cleaned)) {
             val num = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: continue
@@ -155,6 +161,7 @@ internal object PlatformTextParsing {
     private val pickupTime = Regex("""\b(ate (?:a |o )?(?:coleta|loja|restaurante|embarque|passageiro|voce)|para coleta|coleta:|embarque:)""")
     private val tripTime = Regex("""\b(ate (?:o |a )?(?:cliente|entrega|destino)|para entrega|trecho entrega|entrega:|viagem:)""")
     private val totalTime = Regex("""\b(tempo total|duracao total|tempo estimado|duracao da (?:viagem|rota|entrega)|tempo de viagem|eta|total)\b""")
+    private val combinedDistTime = Regex("""(?:km|m)\s*(?:/|em|·|•|\||-)\s*(?:\d{1,2}\s*h|\d{1,3}\s*(?:min|mins|minuto))""")
     private val timeOnly = Regex("""(?:\d{1,2}\s*h\s*)?(?:\d{1,3}\s*(?:min|minutos?|mins)|\d{1,2}\s*h)""")
 
     // A contagem de aceite e o tempo de preparo não fazem parte do deslocamento.
@@ -178,6 +185,9 @@ internal object PlatformTextParsing {
                 isPickup -> pickup.add(values.single())
                 isTrip -> trip.add(values.single())
                 totalTime.containsMatchIn(text) -> totals.add(values.single())
+                combinedDistTime.containsMatchIn(text) && extractDistancesMeters(text).isNotEmpty() -> {
+                    rowTimes.add(values.single())
+                }
                 timeOnly.matches(text) -> {
                     val row = lines.filter { it.box.top <= line.box.centerY && line.box.centerY < it.box.bottom }
                     if (row.none { nonEta.containsMatchIn(fold(it.text)) } &&
@@ -203,7 +213,7 @@ internal object PlatformTextParsing {
         if (COUNTDOWN_REGEX.containsMatchIn(folded) && !MINUTES_REGEX.containsMatchIn(folded) && !HOURS_MIN_REGEX.containsMatchIn(folded)) {
             return emptyList()
         }
-        val cleaned = UNIT_RATE_REGEX.replace(text, " ")
+        val cleaned = UNIT_RATE_REGEX.replace(normalizeUnicodeSpaces(text), " ")
         val consumedRanges = mutableListOf<IntRange>()
         val found = mutableListOf<Pair<Int, Int>>()
 

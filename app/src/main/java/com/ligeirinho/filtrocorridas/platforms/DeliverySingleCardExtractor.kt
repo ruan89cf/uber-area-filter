@@ -554,21 +554,28 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
 
     companion object {
         private val OFFER_CTA_MARKERS = listOf(
-            "aceitar", "aceitar rota", "aceitar entrega", "aceitar pedido",
+            "aceitar", "aceito", "aceitar rota", "aceitar entrega", "aceitar pedido",
+            "pegar", "pegar rota", "gerar rota", "quero esse", "grab",
             "recusar", "rejeitar", "deslize para aceitar"
         )
         private val OFFER_HEADER_MARKERS = listOf(
             "nova entrega", "nova rota", "novo pedido", "oferta de entrega",
-            "rota disponivel", "rota agrupada", "entrega dupla", "2 entregas", "2 pedidos", "3 entregas"
+            "confira nova rota", "valor da rota", "rotas disponiveis", "rota disponivel",
+            "valor (est.)", "ganhos (est.)", "pedido adicional", "aceitar adicao de pedido",
+            "rota agrupada", "entrega dupla", "2 entregas", "2 pedidos", "3 entregas"
         )
         private val HARD_NEGATIVE_SCREEN_MARKERS = listOf(
             "meus ganhos", "ganhos da semana", "ganhos do mes", "resumo financeiro",
-            "extrato", "historico de entregas", "historico de rotas", "fazer repasse",
-            "transferir saldo", "conta bancaria", "procurando pedidos", "aguardando pedidos",
-            "voce esta disponivel", "ficar offline", "ficar indisponivel",
-            "cheguei na coleta", "confirmar coleta", "confirmar entrega",
-            "codigo de confirmacao", "pedido entregue", "finalizar entrega",
-            "entrega cancelada", "pedido cancelado", "rota concluida", "oferta expirada",
+            "extrato", "extrato do saldo", "historico de entregas", "historico de rotas",
+            "fazer repasse", "repasse semanal", "transferir saldo", "conta bancaria",
+            "conta desativada", "jornada de entrega", "suas rotas", "rota finalizada",
+            "procurando pedidos", "aguardando pedidos", "voce esta disponivel",
+            "ficar online", "ficar offline", "ficar indisponivel",
+            "cheguei na coleta", "cheguei no local", "cheguei na loja", "cheguei na entrega",
+            "sair do local", "coletar pedido", "entregar pedido", "devolver pedido",
+            "confirmar coleta", "confirmar entrega", "codigo de confirmacao",
+            "pedido entregue", "finalizar entrega", "entrega cancelada", "pedido cancelado",
+            "rota concluida", "oferta expirada", "keetabox",
             "termos de uso", "politica de privacidade"
         )
         private val WALLET_HISTORY_MARKERS = listOf(
@@ -581,10 +588,15 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
             "carregando", "aguarde", "buscando pedidos", "buscando entregas", "conectando"
         )
         private val BALANCE_LINE_MARKERS = listOf(
-            "saldo", "carteira", "ganhos hoje", "ganhos do dia", "meus ganhos", "hoje:"
+            "saldo", "carteira", "ganhos hoje", "ganhos de hoje", "ganhos do dia",
+            "ganhos do horario", "ganhos mensais", "total do periodo", "rota em andamento",
+            "meus ganhos", "hoje:"
         )
         private val TIP_MARKERS = listOf("gorjeta", "tip", "caixinha")
-        private val BONUS_MARKERS = listOf("bonus", "promocao", "dinamico", "incentivo", "pico", "turbo")
+        private val BONUS_MARKERS = listOf(
+            "bonus", "promocao", "promo", "dinamico", "incentivo", "pico", "turbo",
+            "subsidio", "entrega caprichada"
+        )
         private val EXTRA_FEE_MARKERS = listOf("taxa extra", "adicional", "extra", "chuva", "espera")
         private val INCLUDED_ADDON_MARKERS = listOf("incluso", "inclusa", "incluido", "incluida", "inclui", "ja incluso")
         private val SEPARATE_ADDON_MARKERS = listOf("alem do valor", "a parte", "separado", "nao incluso")
@@ -594,17 +606,18 @@ class DeliverySingleCardExtractor : PlatformCardExtractor {
         private val PICKUP_LEG_MARKERS = listOf("ate a coleta", "ate coleta", "para coleta", "ate a loja", "ate o restaurante", "coleta:")
         private val DELIVERY_LEG_MARKERS = listOf("ate o cliente", "ate cliente", "ate entrega", "para entrega", "trecho entrega", "entrega:")
 
-        private val PICKUP_MARKERS = listOf("coleta", "retirada", "restaurante", "loja", "mercado", "farmacia")
+        private val PICKUP_MARKERS = listOf("coleta", "retirada", "restaurante", "loja", "mercado", "farmacia", "pet shop")
         private val DROPOFF_MARKERS = listOf("entrega", "destino", "cliente", "regiao", "bairro")
 
-        private val PICKUP_PREFIXES = listOf("coleta 1", "coleta 2", "coleta", "retirada", "restaurante", "loja", "estabelecimento")
+        private val PICKUP_PREFIXES = listOf("coleta 1", "coleta 2", "coleta", "retirada", "restaurante", "loja", "estabelecimento", "pet shop")
         private val DROPOFF_PREFIXES = listOf("entrega 1", "entrega 2", "entrega", "destino", "cliente", "regiao de entrega", "regiao", "bairro")
         private val NON_ADDRESS_REMAINDERS = setOf("dupla", "agrupada", "disponivel", "cancelada", "confirmada")
 
-        private val STACKED_COUNT_REGEX = Regex("""\b(\d+)\s*(?:entregas|pedidos|coletas)\b""")
+        private val STACKED_COUNT_REGEX = Regex("""\b(\d+)\s*(?:entregas|pedidos|coletas|paradas?)\b""")
         private val STACKED_KEYWORD_MARKERS = listOf(
             "rota agrupada", "pedido agrupado", "entrega agrupada", "pedidos agrupados",
-            "entregas agrupadas", "entrega dupla", "pedido duplo", "dupla", "combo",
+            "entregas agrupadas", "entrega combinada", "varias entregas", "pedido adicional",
+            "parada(s)", "entrega dupla", "pedido duplo", "dupla", "combo",
             "multiplos pedidos", "2a entrega", "2o pedido", "segunda coleta", "segunda entrega"
         )
         private val ORDER_ID_REGEX = Regex("""(?:pedido|rota|id)\s*#?\s*([A-Z0-9]{3,12})|#([0-9]{3,8})\b""", RegexOption.IGNORE_CASE)

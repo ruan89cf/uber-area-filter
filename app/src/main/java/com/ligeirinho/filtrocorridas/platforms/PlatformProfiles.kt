@@ -204,13 +204,16 @@ class PlatformProfileRegistry(
             enabledByDefault = true,
             readyForPilot = true,
             positiveMarkers = listOf(
-                "aceitar", "aceitar rota", "aceitar entrega", "nova entrega", "nova rota",
+                "aceitar", "aceito", "aceitar rota", "aceitar entrega", "nova entrega", "nova rota",
+                "confira nova rota", "valor da rota", "rotas disponiveis", "pegar rota", "gerar rota",
                 "coleta", "retirada", "recusar", "rejeitar", "rota agrupada"
             ),
             negativeMarkers = listOf(
-                "saldo", "carteira", "ganhos", "extrato", "historico", "repasse",
-                "procurando pedidos", "aguardando pedidos", "ficar offline",
-                "cheguei na coleta", "confirmar coleta", "confirmar entrega",
+                "saldo", "carteira", "ganhos", "extrato", "historico", "repasse", "repasse semanal",
+                "procurando pedidos", "aguardando pedidos", "ficar offline", "jornada de entrega",
+                "suas rotas", "rota finalizada", "conta desativada",
+                "cheguei na coleta", "cheguei no local", "sair do local", "coletar pedido",
+                "entregar pedido", "devolver pedido", "confirmar coleta", "confirmar entrega",
                 "entrega cancelada", "pedido cancelado", "finalizar entrega"
             )
         )
@@ -237,11 +240,13 @@ class PlatformProfileRegistry(
             readyForPilot = true,
             positiveMarkers = listOf(
                 "aceitar", "aceitar por", "oferecer", "oferecer sua tarifa",
+                "ofereca sua tarifa", "sugira sua tarifa",
                 "solicitacoes", "pedidos", "contraproposta"
             ),
             negativeMarkers = listOf(
                 "meus ganhos", "saldo", "carteira", "historico", "minhas viagens",
-                "nenhuma solicitacao", "sem corridas", "procurando corridas",
+                "nenhuma solicitacao", "sem corridas", "procurando corridas", "procurando pedidos",
+                "voce ofereceu", "oferta enviada", "estou aqui", "comecar a viagem", "viagem concluida",
                 "a caminho", "cheguei", "iniciar corrida", "finalizar corrida",
                 "corrida cancelada", "configuracoes", "modo passageiro"
             )
@@ -267,8 +272,16 @@ class PlatformProfileRegistry(
             distanceUnits = setOf("km", "m"),
             enabledByDefault = true,
             readyForPilot = true,
-            positiveMarkers = listOf("aceitar", "nova entrega", "coleta", "retirada", "recusar"),
-            negativeMarkers = listOf("saldo", "carteira", "ganhos", "historico", "procurando pedidos")
+            positiveMarkers = listOf(
+                "aceitar", "pegar", "quero esse", "grab", "nova entrega",
+                "valor (est.)", "ganhos (est.)", "entrega combinada", "pedido adicional",
+                "coleta", "retirada", "recusar"
+            ),
+            negativeMarkers = listOf(
+                "saldo", "extrato do saldo", "carteira", "ganhos", "historico",
+                "procurando pedidos", "cheguei na loja", "cheguei na entrega",
+                "keetabox", "ficar online", "ficar offline"
+            )
         )
 
         val URBANO_NORTE_PROFILE = PlatformProfile(
@@ -290,7 +303,9 @@ class PlatformProfileRegistry(
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
             enabledByDefault = true,
-            readyForPilot = true
+            readyForPilot = true,
+            positiveMarkers = listOf("aceitar", "arraste para aceitar", "ganho por km", "por km"),
+            negativeMarkers = listOf("nenhuma corrida no momento", "saldo", "carteira", "ganhos", "historico")
         )
 
         val LADY_DRIVER_PROFILE = PlatformProfile(
@@ -312,7 +327,9 @@ class PlatformProfileRegistry(
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
             enabledByDefault = true,
-            readyForPilot = true
+            readyForPilot = true,
+            positiveMarkers = listOf("aceitar", "nova corrida", "viagens"),
+            negativeMarkers = listOf("saldo", "carteira", "ganhos", "historico")
         )
 
         val MACHINE_WL_PROFILE = PlatformProfile(
@@ -334,7 +351,9 @@ class PlatformProfileRegistry(
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
             enabledByDefault = true,
-            readyForPilot = true
+            readyForPilot = true,
+            positiveMarkers = listOf("aceitar", "arraste para aceitar", "ganho por km", "por km"),
+            negativeMarkers = listOf("nenhuma corrida no momento", "saldo", "carteira", "ganhos", "historico")
         )
 
         val FABRICA704_WL_PROFILE = PlatformProfile(
@@ -356,7 +375,9 @@ class PlatformProfileRegistry(
             currencyCode = "BRL",
             distanceUnits = setOf("km", "m"),
             enabledByDefault = true,
-            readyForPilot = true
+            readyForPilot = true,
+            positiveMarkers = listOf("aceitar", "valor de referencia", "valor do lance", "estimativa (cliente)", "estimativa (viagem)"),
+            negativeMarkers = listOf("saldo", "carteira", "ganhos", "historico")
         )
 
         fun default(): PlatformProfileRegistry = PlatformProfileRegistry(

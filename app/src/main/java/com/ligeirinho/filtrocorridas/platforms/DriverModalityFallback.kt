@@ -35,7 +35,7 @@ object DriverModalityFallback {
     private val deliveryHeader = Regex("""^uber\s*(?:direct|eats|delivery)(?:$|\s*[·•|:\-]|\s+entrega\b)""")
     private val foodHeader = Regex("""^99\s*food(?:$|\s*[·•|:\-]|\s+nova entrega\b)""")
     private val optionsHeader = Regex("""^(?:99\s+)?(?:opcoes de corridas?|radar de corridas|corridas disponiveis|escolher corrida)\b""")
-    private val passengerHeader = Regex("""^(uber\s?x|uber moto|comfort|uber black|moto flash|99\s?(?:pop|moto|negocia))\b""")
+    private val passengerHeader = Regex("""^(uber\s?(?:x|moto|comfort|black|flash|bag|pet|xl|prioridade|priority)|comfort|moto flash|99\s?(?:pop|plus|comfort|moto|negocia|electric|expresso))\b""")
 
     fun detectHeader(parentApp: String, texts: List<String>): DriverFallbackModality? {
         for (line in texts) {

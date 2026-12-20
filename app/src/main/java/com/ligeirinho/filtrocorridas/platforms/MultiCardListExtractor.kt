@@ -280,10 +280,11 @@ object CardRegionSegmenter {
         "corridas", "ganhos", "carteira", "perfil", "configuracoes", "corridas ganhos perfil"
     )
     private val BOTTOM_NAV_TOKENS = setOf("corridas", "pedidos", "ganhos", "carteira", "perfil", "conta", "menu")
-    private val CTA_ROW_MARKERS = listOf("aceitar", "aceitar por", "recusar", "ocultar", "oferecer", "ver detalhes")
-    private val COUNTER_OFFER_PREFIXES = listOf("oferecer", "propor", "contraproposta")
+    private val CTA_ROW_MARKERS = listOf("aceitar", "aceitar por", "recusar", "ocultar", "oferecer", "ofereca", "sugira", "ver detalhes")
+    private val COUNTER_OFFER_PREFIXES = listOf("oferecer", "ofereca", "sugira", "propor", "contraproposta")
     private val NEGOTIATION_HEADER_MARKERS = listOf(
-        "oferecer sua tarifa", "oferecer tarifa", "sua tarifa", "contraproposta",
+        "oferecer sua tarifa", "ofereca sua tarifa", "sugira sua tarifa",
+        "oferecer tarifa", "sua tarifa", "contraproposta",
         "passageiro oferece", "aceitar por r$"
     )
 }
@@ -477,6 +478,8 @@ class InDriveExtractor : PlatformCardExtractor {
         val visualRows = groupIntoRows(cardLines)
         var acceptForPriceCents: Int? = null
         var passengerProposedCents: Int? = null
+        var bidPriceCents: Int? = null
+        var referencePriceCents: Int? = null
         val heroCandidates = mutableListOf<Pair<OcrLine, Int>>()
         val quickOfferOptions = mutableListOf<Int>()
         val incrementOptions = mutableListOf<Int>()
@@ -487,7 +490,10 @@ class InDriveExtractor : PlatformCardExtractor {
             val rowJoined = row.joinToString(" ") { it.text.trim() }
             val rowFolded = PlatformTextParsing.fold(rowJoined)
 
-            if ("oferecer sua tarifa" in rowFolded || "contraproposta" in rowFolded || "sua tarifa" in rowFolded) {
+            if ("oferecer sua tarifa" in rowFolded || "ofereca sua tarifa" in rowFolded ||
+                "sugira sua tarifa" in rowFolded || "contraproposta" in rowFolded ||
+                "sua tarifa" in rowFolded
+            ) {
                 hasNegotiationCue = true
                 seenOfferHeader = true
             }
@@ -496,7 +502,29 @@ class InDriveExtractor : PlatformCardExtractor {
                 PlatformTextParsing.extractMoneyMatches(line.text).map { line to it }
             }
             if (rowMatches.isEmpty()) {
-                if (rowFolded == "oferecer" || rowFolded.startsWith("oferecer ")) hasNegotiationCue = true
+                if (rowFolded == "oferecer" || rowFolded.startsWith("oferecer ") ||
+                    rowFolded == "ofereca" || rowFolded.startsWith("ofereca ") ||
+                    rowFolded == "sugira" || rowFolded.startsWith("sugira ")
+                ) {
+                    hasNegotiationCue = true
+                }
+                continue
+            }
+
+            // 0. Fabrica 704 (#listTripBidOffer): "Valor do Lance" prevalece sobre "Valor de referencia".
+            if ("valor do lance" in rowFolded) {
+                val first = rowMatches.firstOrNull { !it.second.hasPlusPrefix }
+                if (first != null) {
+                    bidPriceCents = first.second.cents
+                    hasNegotiationCue = true
+                }
+                continue
+            }
+            if ("valor de referencia" in rowFolded) {
+                val first = rowMatches.firstOrNull { !it.second.hasPlusPrefix }
+                if (first != null) {
+                    referencePriceCents = first.second.cents
+                }
                 continue
             }
 
@@ -534,7 +562,10 @@ class InDriveExtractor : PlatformCardExtractor {
                 incrementOptions.addAll(pluses.map { it.second.cents })
                 hasNegotiationCue = true
             }
-            if (nonPlus.size >= 2 || rowFolded.startsWith("oferecer") || rowFolded.startsWith("propor") || seenOfferHeader) {
+            if (nonPlus.size >= 2 || rowFolded.startsWith("oferecer") || rowFolded.startsWith("ofereca") ||
+                rowFolded.startsWith("sugira") || rowFolded.startsWith("propor") ||
+                (seenOfferHeader && (heroCandidates.isNotEmpty() || acceptForPriceCents != null || passengerProposedCents != null))
+            ) {
                 quickOfferOptions.addAll(nonPlus.map { it.second.cents })
                 hasNegotiationCue = true
                 continue
@@ -548,7 +579,9 @@ class InDriveExtractor : PlatformCardExtractor {
 
         val resolvedPrimaryCents = acceptForPriceCents
             ?: passengerProposedCents
+            ?: bidPriceCents
             ?: heroCandidates.maxByOrNull { it.first.box.height }?.second
+            ?: referencePriceCents
 
         if (resolvedPrimaryCents == null) {
             return PayoutBreakdown.MISSING.copy(currencyCode = currencyCode) to null
@@ -588,10 +621,12 @@ class InDriveExtractor : PlatformCardExtractor {
 
             when {
                 "total" in folded -> explicitTotal = dists.first()
-                ("embarque" in folded || "ate voce" in folded || "ate o passageiro" in folded || "distancia ate" in folded) -> {
+                ("embarque" in folded || "ate voce" in folded || "ate o passageiro" in folded ||
+                    "distancia ate" in folded || "estimativa (cliente)" in folded) -> {
                     if (toPickup == null) toPickup = dists.first()
                 }
-                ("corrida" in folded || "viagem" in folded || "destino" in folded || "trajeto" in folded) -> {
+                ("corrida" in folded || "viagem" in folded || "destino" in folded ||
+                    "trajeto" in folded || "estimativa (viagem)" in folded) -> {
                     if (rideDist == null) rideDist = dists.first()
                 }
                 else -> unlabeled.addAll(dists)
@@ -770,6 +805,8 @@ class InDriveExtractor : PlatformCardExtractor {
         private val INDRIVE_HARD_NEGATIVE_MARKERS = listOf(
             "meus ganhos", "minhas viagens", "historico de viagens", "historico",
             "nenhuma solicitacao", "sem corridas no momento", "procurando corridas",
+            "procurando pedidos", "estou aqui", "comecar a viagem", "viagem concluida",
+            "oferta enviada", "voce ofereceu",
             "a caminho do passageiro", "cheguei ao local", "iniciar corrida", "finalizar corrida",
             "corrida cancelada", "corrida concluida", "modo passageiro", "configuracoes"
         )
@@ -777,8 +814,9 @@ class InDriveExtractor : PlatformCardExtractor {
         private val INDRIVE_LOADING_MARKERS = listOf("carregando", "atualizando solicitacoes", "aguarde")
 
         private val NON_ADDRESS_CARD_MARKERS = listOf(
-            "aceitar", "recusar", "oferecer", "ocultar", "dinheiro", "pix", "cartao",
-            "contraproposta", "passageiro", "oferecer sua tarifa", "sua tarifa", "ver detalhes"
+            "aceitar", "recusar", "oferecer", "ofereca", "sugira", "ocultar", "dinheiro", "pix", "cartao",
+            "contraproposta", "passageiro", "oferecer sua tarifa", "ofereca sua tarifa",
+            "sugira sua tarifa", "sua tarifa", "ver detalhes"
         )
         private val ADDRESS_HINT_REGEX = Regex(
             """\b(?:rua|r\.|av\.?|avenida|travessa|alameda|estrada|rodovia|praca|largo|bairro|centro|vila|jardim|parque|shopping|terminal|aeroporto|estacao)\b""",
@@ -801,6 +839,11 @@ class WhiteLabelRideExtractor : PlatformCardExtractor {
         profile: PlatformProfile
     ): PlatformExtractionResult {
         val result = delegate.extract(observation, profile)
+        if (profile.platformId == PlatformId.FABRICA704_WL && result.offers.size >= 2) {
+            return result.copy(
+                offers = result.offers.map { it.copy(surface = OfferSurface.MULTI_OFFER_LIST) }
+            )
+        }
         return result.copy(
             offers = result.offers.take(1).map { it.copy(surface = OfferSurface.SINGLE_CARD) }
         )
